@@ -1,0 +1,147 @@
+{
+  "manifest_version": 3,
+  "name": "PinyinStream — Local Mandarin Immersion",
+  "version": "2.0.0",
+  "description": "Local Mandarin ASR, tone-colored Pinyin, CC-CEDICT hover dictionary, karaoke spotlight, Drama Vault & Anki clipping, and Kisskh Theater Mode for HTML5 video.",
+  "icons": {
+    "48": "icons/icon.svg",
+    "96": "icons/icon.svg"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "pinyin-stream@local.dev",
+      "strict_min_version": "109.0"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' ws://127.0.0.1:8766 ws://localhost:8766 http://127.0.0.1:8766 http://localhost:8766 https:"
+  },
+  "permissions": ["storage", "activeTab", "tabs"],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "*://kisskh.co/*",
+    "*://*.kisskh.co/*",
+    "*://kisskh.do/*",
+    "*://*.kisskh.do/*",
+    "*://kisskh.ovh/*",
+    "*://*.kisskh.ovh/*",
+    "*://kisskh.la/*",
+    "*://*.kisskh.la/*",
+    "*://kisskh.me/*",
+    "*://*.kisskh.me/*",
+    "*://youtube.com/*",
+    "*://*.youtube.com/*",
+    "*://bilibili.com/*",
+    "*://*.bilibili.com/*",
+    "*://viki.com/*",
+    "*://*.viki.com/*",
+    "*://iq.com/*",
+    "*://*.iq.com/*",
+    "*://iqiyi.com/*",
+    "*://*.iqiyi.com/*",
+    "https://v3.sg.media-imdb.com/*",
+    "https://opensubtitles-v3.strem.io/*",
+    "https://*.strem.io/*",
+    "https://www.subtitlecat.com/*",
+    "https://sub.wyzie.io/*"
+  ],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "action": {
+    "default_title": "PinyinStream — Local Mandarin Immersion",
+    "default_icon": {
+      "48": "icons/icon.svg"
+    },
+    "default_popup": "popup.html"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["hls-hook.js"],
+      "matches": [
+        "*://kisskh.co/*",
+        "*://*.kisskh.co/*",
+        "*://kisskh.do/*",
+        "*://*.kisskh.do/*",
+        "*://kisskh.ovh/*",
+        "*://*.kisskh.ovh/*",
+        "*://kisskh.la/*",
+        "*://*.kisskh.la/*",
+        "*://kisskh.me/*",
+        "*://*.kisskh.me/*",
+        "*://youtube.com/*",
+        "*://*.youtube.com/*",
+        "*://bilibili.com/*",
+        "*://*.bilibili.com/*",
+        "*://viki.com/*",
+        "*://*.viki.com/*",
+        "*://iq.com/*",
+        "*://*.iq.com/*",
+        "*://iqiyi.com/*",
+        "*://*.iqiyi.com/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ]
+    }
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://kisskh.co/*",
+        "*://*.kisskh.co/*",
+        "*://kisskh.do/*",
+        "*://*.kisskh.do/*",
+        "*://kisskh.ovh/*",
+        "*://*.kisskh.ovh/*",
+        "*://kisskh.la/*",
+        "*://*.kisskh.la/*",
+        "*://kisskh.me/*",
+        "*://*.kisskh.me/*",
+        "*://youtube.com/*",
+        "*://*.youtube.com/*",
+        "*://bilibili.com/*",
+        "*://*.bilibili.com/*",
+        "*://viki.com/*",
+        "*://*.viki.com/*",
+        "*://iq.com/*",
+        "*://*.iq.com/*",
+        "*://iqiyi.com/*",
+        "*://*.iqiyi.com/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": ["early-inject.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://kisskh.co/*",
+        "*://*.kisskh.co/*",
+        "*://kisskh.do/*",
+        "*://*.kisskh.do/*",
+        "*://kisskh.ovh/*",
+        "*://*.kisskh.ovh/*",
+        "*://kisskh.la/*",
+        "*://*.kisskh.la/*",
+        "*://kisskh.me/*",
+        "*://*.kisskh.me/*",
+        "*://youtube.com/*",
+        "*://*.youtube.com/*",
+        "*://bilibili.com/*",
+        "*://*.bilibili.com/*",
+        "*://viki.com/*",
+        "*://*.viki.com/*",
+        "*://iq.com/*",
+        "*://*.iq.com/*",
+        "*://iqiyi.com/*",
+        "*://*.iqiyi.com/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

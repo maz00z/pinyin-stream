@@ -1,0 +1,341 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any, cast
+
+from aiohttp import WSMsgType, web
+from pydantic import ValidationError
+
+from .clipper import SceneClipper
+from .dictionary import CedictDictionary
+from .engine import EngineConfig, LiveMandarinEngine, LiveModeChoice
+from .lookahead import VodLookaheadEngine
+from .protocol import (
+    CaptionEvent,
+    ClipRequest,
+    LookaheadCuesEvent,
+    LookaheadStatusEvent,
+    SaveClipWsCommand,
+    StatusEvent,
+    SyncPlaybackCommand,
+)
+from .transcriber import EngineChoice
+
+CORS_HEADERS: dict[str, str] = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Cache-Control": "no-store",
+}
+
+
+@web.middleware
+async def _cors_middleware(
+    request: web.Request,
+    handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
+) -> web.StreamResponse:
+    if request.method == "OPTIONS":
+        return web.Response(status=204, headers=CORS_HEADERS)
+    try:
+        response = await handler(request)
+    except web.HTTPException as exc:
+        for key, value in CORS_HEADERS.items():
+            exc.headers.setdefault(key, value)
+        raise
+    if isinstance(response, web.Response) and not response.prepared:
+        for key, value in CORS_HEADERS.items():
+            response.headers.setdefault(key, value)
+    return response
+
+
+class AsrWebSocketServer:
+    def __init__(
+        self,
+        models_root: Path,
+        host: str = "127.0.0.1",
+        port: int = 8766,
+        engine_name: EngineChoice = "sensevoice",
+        whisper_model: str = "large-v3-turbo",
+        live_mode: LiveModeChoice = "sensevoice",
+        clips_dir: Path | None = None,
+        anki_url: str = "http://127.0.0.1:8765",
+        auto_download_dict: bool = True,
+    ) -> None:
+        self._host = host
+        self._port = port
+        self._engine_name: EngineChoice = engine_name
+        self._live_mode: LiveModeChoice = live_mode
+        self._clients: set[web.WebSocketResponse] = set()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._seq = 0
+        self._last_caption: CaptionEvent | None = None
+        self._last_lookahead_status = LookaheadStatusEvent(
+            episode_key="",
+            state="idle",
+            covered_until_sec=0.0,
+            total_cues=0,
+            detail="Waiting for video URL",
+        )
+        self._http_client_logged = False
+        self._last_status = StatusEvent(
+            state="ready",
+            device_name="initializing",
+            model_name=(
+                "StreamingZipformer-zh-en"
+                if live_mode == "streaming"
+                else "SenseVoiceSmall-int8"
+            ),
+            detail="Loading models...",
+        )
+        self._engine = LiveMandarinEngine(
+            config=EngineConfig(models_root=models_root, live_mode=live_mode),
+            on_caption=self._handle_caption_threadsafe,
+            on_status=self._handle_status_threadsafe,
+        )
+        self._lookahead = VodLookaheadEngine(
+            models_root=models_root,
+            cache_dir=models_root.parent / "cache",
+            on_cues=self._handle_lookahead_cues_threadsafe,
+            on_status=self._handle_lookahead_status_threadsafe,
+            engine_name=engine_name,
+            whisper_model=whisper_model,
+        )
+        self._dictionary = CedictDictionary(
+            cedict_path=models_root / "cedict_ts.u8",
+            auto_download=auto_download_dict,
+        )
+        self._clipper = SceneClipper(
+            clips_dir=clips_dir or (models_root.parent / "clips"),
+            anki_url=anki_url,
+        )
+
+    @property
+    def port(self) -> int:
+        return self._port
+
+    @property
+    def dictionary(self) -> CedictDictionary:
+        return self._dictionary
+
+    @property
+    def clipper(self) -> SceneClipper:
+        return self._clipper
+
+    def _schedule_broadcast(self, payload: str) -> None:
+        loop = self._loop
+        if loop is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(asyncio.create_task, self._broadcast(payload))
+
+    def _handle_caption_threadsafe(self, event: CaptionEvent) -> None:
+        self._seq += 1
+        self._last_caption = event
+        self._schedule_broadcast(event.model_dump_json())
+
+    def _handle_status_threadsafe(self, event: StatusEvent) -> None:
+        self._last_status = event
+        self._schedule_broadcast(event.model_dump_json())
+
+    def _handle_lookahead_cues_threadsafe(self, event: LookaheadCuesEvent) -> None:
+        self._seq += 1
+        self._schedule_broadcast(event.model_dump_json())
+
+    def _handle_lookahead_status_threadsafe(self, event: LookaheadStatusEvent) -> None:
+        self._last_lookahead_status = event
+        self._schedule_broadcast(event.model_dump_json())
+
+    async def _broadcast(self, payload: str) -> None:
+        if not self._clients:
+            return
+        stale: list[web.WebSocketResponse] = []
+        for client in list(self._clients):
+            try:
+                await client.send_str(payload)
+            except Exception:
+                stale.append(client)
+        for client in stale:
+            self._clients.discard(client)
+
+    async def _handle_root(self, request: web.Request) -> web.StreamResponse:
+        if request.headers.get("Upgrade", "").lower() == "websocket":
+            return await self._handle_ws(request)
+        return web.json_response(
+            {
+                "ok": True,
+                "service": "kisskh-asr-sidecar",
+                "host": self._host,
+                "port": self._port,
+                "engine": self._engine_name,
+                "live_mode": self._live_mode,
+                "dict_ready": self._dictionary.is_ready,
+            }
+        )
+
+    async def _handle_state(self, _request: web.Request) -> web.Response:
+        if not self._http_client_logged:
+            self._http_client_logged = True
+            print("[asr-sidecar] HTTP /state client connected", flush=True)
+        status, cues = self._lookahead.get_snapshot()
+        return web.json_response(
+            {
+                "seq": self._seq,
+                "status": self._last_status.model_dump(),
+                "caption": self._last_caption.model_dump() if self._last_caption else None,
+                "lookahead_status": status.model_dump(),
+                "lookahead_cues_count": len(cues),
+                "dict_ready": self._dictionary.is_ready,
+                "engine": self._engine_name,
+                "live_mode": self._live_mode,
+            }
+        )
+
+    async def _handle_dict(self, request: web.Request) -> web.Response:
+        text = request.query.get("text", "")
+        segments = self._dictionary.segment_and_lookup(text)
+        return web.json_response(
+            {
+                "ok": True,
+                "ready": self._dictionary.is_ready,
+                "segments": [seg.model_dump() for seg in segments],
+            }
+        )
+
+    async def _handle_post_clip(self, request: web.Request) -> web.Response:
+        try:
+            body: Any = await request.json()
+        except Exception as exc:
+            return web.json_response(
+                {"ok": False, "error": f"Invalid JSON body: {exc}"},
+                status=400,
+            )
+
+        try:
+            clip_req = ClipRequest.model_validate(body)
+        except ValidationError as exc:
+            return web.json_response(
+                {"ok": False, "error": str(exc)},
+                status=400,
+            )
+
+        result = await asyncio.to_thread(self._clipper.save_clip, clip_req)
+        return web.json_response(result.model_dump())
+
+    async def _handle_get_clips(self, request: web.Request) -> web.Response:
+        raw_limit = request.query.get("limit", "50")
+        try:
+            limit = max(1, min(200, int(raw_limit)))
+        except ValueError:
+            limit = 50
+        clips, total = await asyncio.to_thread(self._clipper.list_clips, limit)
+        return web.json_response(
+            {
+                "ok": True,
+                "clips": [item.model_dump() for item in clips],
+                "total": total,
+            }
+        )
+
+    async def _handle_ws_message(self, ws: web.WebSocketResponse, raw: str) -> None:
+        try:
+            parsed: Any = json.loads(raw)
+        except json.JSONDecodeError:
+            return
+        if not isinstance(parsed, dict):
+            return
+
+        data = cast(dict[str, Any], parsed)
+        msg_type = data.get("type")
+        if msg_type == "sync_playback":
+            try:
+                cmd = SyncPlaybackCommand.model_validate(data)
+            except ValidationError:
+                return
+            self._lookahead.sync_playback(cmd)
+        elif msg_type == "save_clip":
+            try:
+                clip_cmd = SaveClipWsCommand.model_validate(data)
+            except ValidationError as exc:
+                await ws.send_str(
+                    json.dumps(
+                        {
+                            "type": "clip_result",
+                            "request_id": str(data.get("request_id", "")),
+                            "ok": False,
+                            "error": str(exc),
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+                return
+            result = await asyncio.to_thread(self._clipper.save_clip, clip_cmd.payload)
+            await ws.send_str(
+                json.dumps(
+                    {
+                        "type": "clip_result",
+                        "request_id": clip_cmd.request_id,
+                        **result.model_dump(),
+                    },
+                    ensure_ascii=False,
+                )
+            )
+
+    async def _handle_ws(self, request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse(heartbeat=30.0)
+        await ws.prepare(request)
+        self._clients.add(ws)
+        print(f"[asr-sidecar] WS client connected (total={len(self._clients)})", flush=True)
+        try:
+            await ws.send_str(self._last_status.model_dump_json())
+            await ws.send_str(self._last_lookahead_status.model_dump_json())
+            if self._last_caption is not None:
+                await ws.send_str(self._last_caption.model_dump_json())
+
+            async for msg in ws:
+                if msg.type == WSMsgType.TEXT:
+                    await self._handle_ws_message(ws, str(msg.data))
+                elif msg.type == WSMsgType.ERROR:
+                    break
+        finally:
+            self._clients.discard(ws)
+            print(f"[asr-sidecar] WS client disconnected (total={len(self._clients)})", flush=True)
+        return ws
+
+    def build_app(self) -> web.Application:
+        app = web.Application(middlewares=[_cors_middleware], client_max_size=12 * 1024 * 1024)
+        app.router.add_get("/", self._handle_root)
+        app.router.add_get("/ws", self._handle_ws)
+        app.router.add_get("/state", self._handle_state)
+        app.router.add_get("/dict", self._handle_dict)
+        app.router.add_post("/clip", self._handle_post_clip)
+        app.router.add_get("/clips", self._handle_get_clips)
+        return app
+
+    async def run(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        self._dictionary.start_background_load()
+        self._engine.prepare()
+        self._engine.start()
+        self._lookahead.start()
+
+        app = self.build_app()
+        runner = web.AppRunner(app, access_log=None)
+        await runner.setup()
+        site = web.TCPSite(runner, self._host, self._port)
+        await site.start()
+
+        print(
+            f"[asr-sidecar] Server ready at ws://{self._host}:{self._port} "
+            f"(engine={self._engine_name}, live_mode={self._live_mode})",
+            flush=True,
+        )
+        try:
+            await asyncio.Future()
+        finally:
+            for client in list(self._clients):
+                await client.close()
+            self._clients.clear()
+            await runner.cleanup()
+            self._lookahead.stop()
+            self._engine.stop()

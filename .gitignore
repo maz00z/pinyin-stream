@@ -1,0 +1,26 @@
+# Node / WebExtension build outputs
+node_modules/
+dist/
+release/
+*.xpi
+
+# Python sidecar virtualenvs, models, runtime caches & clips
+asr-sidecar/.venv/
+asr-sidecar/models/
+asr-sidecar/cache/
+asr-sidecar/clips/
+
+# Python caches & bytecode
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Environment secrets & logs
+.env*
+*.log
+
+# OS & temporary files
+*.tmp
+.DS_Store
+Thumbs.db

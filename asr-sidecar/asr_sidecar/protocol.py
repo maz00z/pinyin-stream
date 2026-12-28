@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import re
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+CJK_PATTERN = re.compile(r"[\u4e00-\u9fff]")
+SENSEVOICE_TAG_PATTERN = re.compile(r"<\|[^|]+\|>")
+
+
+class CaptionEvent(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    type: Literal["caption"] = "caption"
+    text: str = Field(min_length=1)
+    is_final: bool
+    latency_ms: int = Field(ge=0)
+    timestamp_ms: int = Field(ge=0)
+
+
+class StatusEvent(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    type: Literal["status"] = "status"
+    state: Literal["ready", "listening", "error"]
+    device_name: str
+    model_name: str
+    detail: str = ""
+
+
+class TimedTokenSpan(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    text: str = Field(min_length=1)
+    start_sec: float = Field(ge=0.0)
+    end_sec: float = Field(ge=0.0)
+
+
+def _empty_token_spans() -> list[TimedTokenSpan]:
+    return []
+
+
+class TimedCue(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    start_sec: float = Field(ge=0.0)
+    end_sec: float = Field(ge=0.0)
+    text: str = Field(min_length=1)
+    tokens: list[TimedTokenSpan] = Field(default_factory=_empty_token_spans)
+
+
+class LookaheadCuesEvent(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    type: Literal["lookahead_cues"] = "lookahead_cues"
+    episode_key: str = Field(min_length=1)
+    chunk_start_sec: float = Field(ge=0.0)
+    chunk_end_sec: float = Field(ge=0.0)
+    covered_until_sec: float = Field(ge=0.0)
+    cues: list[TimedCue]
+    decode_ms: int = Field(ge=0)
+
+
+class LookaheadStatusEvent(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    type: Literal["lookahead_status"] = "lookahead_status"
+    episode_key: str
+    state: Literal["idle", "fetching", "ready", "error"]
+    covered_until_sec: float = Field(ge=0.0)
+    total_cues: int = Field(ge=0)
+    detail: str = ""
+
+
+class SyncPlaybackCommand(BaseModel):
+    type: Literal["sync_playback"]
+    episode_key: str = Field(min_length=1)
+    video_url: str = Field(min_length=8)
+    current_time: float = Field(ge=0.0)
+    duration: float = Field(ge=0.0)
+    page_origin: str = "https://kisskh.co"
+    glossary: str = ""
+
+
+class DictSegment(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    text: str = Field(min_length=1)
+    traditional: str
+    pinyin: str
+    definitions: list[str]
+    hsk_level: int | None = None
+
+
+class ClipRequest(BaseModel):
+    show_title: str = ""
+    episode: str = ""
+    start_sec: float = Field(ge=0.0)
+    end_sec: float = Field(ge=0.0)
+    zh_text: str = Field(min_length=1)
+    pinyin: str = ""
+    en_text: str = ""
+    video_url: str = ""
+    page_origin: str = "https://kisskh.co"
+    frame_data_url: str | None = None
+    send_to_anki: bool = False
+    anki_deck: str = "Mandarin::Drama Mining"
+
+
+class ClipRecord(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    clip_id: str = Field(min_length=1)
+    created_at_ms: int = Field(ge=0)
+    show_title: str
+    episode: str
+    start_sec: float = Field(ge=0.0)
+    end_sec: float = Field(ge=0.0)
+    zh_text: str = Field(min_length=1)
+    pinyin: str
+    en_text: str
+    video_url: str
+    page_origin: str
+    audio_path: str
+    image_path: str
+    anki_note_id: int | None = None
+    anki_status: str = "skipped"
+
+
+class ClipResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    ok: bool = True
+    clip_id: str = Field(min_length=1)
+    audio_path: str
+    image_path: str = ""
+    vault_count: int = Field(ge=0)
+    anki_note_id: int | None = None
+    anki_status: str
+
+
+class SaveClipWsCommand(BaseModel):
+    type: Literal["save_clip"]
+    request_id: str = ""
+    payload: ClipRequest
+
+
+def clean_sensevoice_text(raw: str) -> str:
+    stripped = SENSEVOICE_TAG_PATTERN.sub("", raw)
+    return " ".join(stripped.split()).strip()
+
+
+def contains_hanzi(text: str) -> bool:
+    return CJK_PATTERN.search(text) is not None

@@ -1,0 +1,43 @@
+[project]
+name = "kisskh-asr-sidecar"
+version = "0.1.0"
+description = "Local Windows WASAPI loopback + SenseVoiceSmall Mandarin live ASR WebSocket sidecar"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "aiohttp>=3.11.0",
+  "numpy>=2.1.0",
+  "pyaudiowpatch>=0.2.12.7",
+  "pydantic>=2.10.0",
+  "sherpa-onnx>=1.10.30",
+]
+
+[project.optional-dependencies]
+cuda = [
+  "faster-whisper>=1.1.0",
+]
+
+[dependency-groups]
+dev = [
+  "pyright>=1.1.390",
+  "pytest>=8.3.4",
+  "ruff>=0.8.4",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["models"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pyright]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
+venvPath = "."
+venv = ".venv"
+exclude = ["models", ".venv"]
+reportMissingTypeStubs = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

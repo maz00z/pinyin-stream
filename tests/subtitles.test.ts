@@ -1,0 +1,212 @@
+import { JSDOM } from "jsdom";
+import { describe, expect, it } from "vitest";
+import { MandarinSubtitleOverlay } from "../src/content/subtitles";
+import {
+  alignAnnotatedTokensToTimings,
+  annotateMandarin,
+  classifyKaraokeTokenState,
+  classifyTrackLanguage,
+  containsChinese,
+  findActiveCue,
+  formatAnnotatedPinyin,
+  parseSubtitleText
+} from "../src/core/subtitles";
+
+describe("Mandarin subtitle parser and pinyin annotator", () => {
+  it("parses SRT and WebVTT formats cleanly", () => {
+    const srt = `1
+00:00:01,500 --> 00:00:04,200
+<i>你好</i>，今天没时间。
+
+2
+00:00:05,000 --> 00:00:08,000
+{\\an8}我想喝手冲咖啡。
+`;
+    const cues = parseSubtitleText(srt);
+    expect(cues).toHaveLength(2);
+    expect(cues[0]).toEqual({
+      startSec: 1.5,
+      endSec: 4.2,
+      text: "你好，今天没时间。"
+    });
+    expect(cues[1]?.text).toBe("我想喝手冲咖啡。");
+
+    const vtt = `WEBVTT
+
+01:02.250 --> 01:05.000 align:center
+可以吗？
+`;
+    const vttCues = parseSubtitleText(vtt);
+    expect(vttCues).toHaveLength(1);
+    expect(vttCues[0]?.startSec).toBeCloseTo(62.25, 2);
+    expect(vttCues[0]?.text).toBe("可以吗？");
+  });
+
+  it("finds active cue with sync offset", () => {
+    const cues = parseSubtitleText(`1
+00:00:10,000 --> 00:00:13,000
+第一句
+
+2
+00:00:15,000 --> 00:00:18,000
+第二句
+`);
+    expect(findActiveCue(cues, 11.2, 0)?.text).toBe("第一句");
+    expect(findActiveCue(cues, 14.0, 0)).toBeNull();
+    expect(findActiveCue(cues, 14.0, 1.5)?.text).toBe("第一句");
+  });
+
+  it("annotates Mandarin with accurate tones and polyphone resolution", () => {
+    const tokens = annotateMandarin("今天没时间。");
+    const zhTokens = tokens.filter((t) => t.isZh);
+    expect(zhTokens.map((t) => t.pinyin)).toEqual(["jīn", "tiān", "méi", "shí", "jiān"]);
+    expect(zhTokens.map((t) => t.tone)).toEqual([1, 1, 2, 2, 1]);
+    expect(formatAnnotatedPinyin("今天没时间。")).toBe("jīn tiān méi shí jiān");
+    expect(containsChinese("今天")).toBe(true);
+    expect(containsChinese("hello")).toBe(false);
+  });
+
+  it("classifies subtitle track languages reliably", () => {
+    expect(classifyTrackLanguage("Chinese (Simplified)", "zh-CN")).toBe("zh");
+    expect(classifyTrackLanguage("中文", "")).toBe("zh");
+    expect(classifyTrackLanguage("English", "en")).toBe("en");
+    expect(classifyTrackLanguage("Indonesian", "id")).toBe("other");
+  });
+
+  it("classifies karaoke token states and aligns per-character timings", () => {
+    expect(classifyKaraokeTokenState(10.0, 10.4, 9.8, 0)).toBe("upcoming");
+    expect(classifyKaraokeTokenState(10.0, 10.4, 10.2, 0)).toBe("active");
+    expect(classifyKaraokeTokenState(10.0, 10.4, 10.6, 0)).toBe("spoken");
+    expect(classifyKaraokeTokenState(10.0, 10.4, 10.8, 0.5)).toBe("active");
+
+    const annotated = annotateMandarin("你好，世界！");
+    const aligned = alignAnnotatedTokensToTimings(annotated, [
+      { text: "你好", startSec: 1.0, endSec: 1.6 },
+      { text: "世", startSec: 1.7, endSec: 2.0 },
+      { text: "界", startSec: 2.0, endSec: 2.3 }
+    ]);
+
+    expect(aligned[0]?.startSec).toBeCloseTo(1.0, 2);
+    expect(aligned[0]?.endSec).toBeCloseTo(1.3, 2);
+    expect(aligned[1]?.startSec).toBeCloseTo(1.3, 2);
+    expect(aligned[1]?.endSec).toBeCloseTo(1.6, 2);
+    expect(aligned[2]).toBeNull();
+    expect(aligned[3]?.startSec).toBeCloseTo(1.7, 2);
+    expect(aligned[4]?.endSec).toBeCloseTo(2.3, 2);
+  });
+
+  it("renders karaoke token spans and updates active/spoken classes smoothly", () => {
+    const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="host"><video></video></div></body></html>`);
+    const { document } = dom.window;
+    const host = document.getElementById("host");
+    const video = document.querySelector("video");
+    if (!host || !video) {
+      throw new Error("Expected fixture host and video elements");
+    }
+    Object.defineProperty(video, "currentTime", { value: 10.1, writable: true });
+
+    const overlay = new MandarinSubtitleOverlay();
+    overlay.mergeLookaheadCues("ep-1", 0, 60, 60, [
+      {
+        startSec: 10.0,
+        endSec: 11.2,
+        text: "你好",
+        tokens: [
+          { text: "你", startSec: 10.0, endSec: 10.5 },
+          { text: "好", startSec: 10.5, endSec: 11.2 }
+        ]
+      }
+    ]);
+
+    overlay.render(
+      document,
+      video,
+      {
+        enabled: true,
+        mode: "pinyin_hanzi",
+        toneColors: true,
+        offsetSec: 0,
+        liveAsrEnabled: true,
+        hoverPauseEnabled: true,
+        hoverDictEnabled: false,
+        karaokeEnabled: true
+      },
+      host
+    );
+
+    const rubies = host.querySelectorAll<HTMLElement>("ruby.kkx-sub-ruby");
+    expect(rubies).toHaveLength(2);
+    expect(rubies[0]?.dataset["start"]).toBe("10.000");
+    expect(rubies[0]?.classList.contains("kkx-tok-active")).toBe(true);
+    expect(rubies[1]?.classList.contains("kkx-tok-active")).toBe(false);
+
+    overlay.updateKaraokeHighlight(10.8, 0, true);
+    expect(rubies[0]?.classList.contains("kkx-tok-spoken")).toBe(true);
+    expect(rubies[0]?.classList.contains("kkx-tok-active")).toBe(false);
+    expect(rubies[1]?.classList.contains("kkx-tok-active")).toBe(true);
+  });
+
+  it("pauses video on subtitle box hover and resumes only when paused by hover", () => {
+    const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="host"><video></video></div></body></html>`);
+    const { document } = dom.window;
+    const host = document.getElementById("host");
+    const video = document.querySelector("video");
+    if (!host || !video) {
+      throw new Error("Expected fixture host and video elements");
+    }
+
+    let isPaused = false;
+    let pauseCalls = 0;
+    let playCalls = 0;
+    Object.defineProperty(video, "currentTime", { value: 10.2, writable: true });
+    Object.defineProperty(video, "paused", { get: () => isPaused });
+    Object.defineProperty(video, "ended", { get: () => false });
+    video.pause = () => {
+      pauseCalls += 1;
+      isPaused = true;
+    };
+    video.play = () => {
+      playCalls += 1;
+      isPaused = false;
+      return Promise.resolve();
+    };
+
+    const overlay = new MandarinSubtitleOverlay();
+    overlay.mergeLookaheadCues("ep-hover", 0, 60, 60, [
+      { startSec: 10.0, endSec: 12.0, text: "你好" }
+    ]);
+    overlay.render(
+      document,
+      video,
+      {
+        enabled: true,
+        mode: "pinyin_hanzi",
+        toneColors: true,
+        offsetSec: 0,
+        liveAsrEnabled: true,
+        hoverPauseEnabled: true,
+        hoverDictEnabled: false,
+        karaokeEnabled: false
+      },
+      host
+    );
+
+    const box = host.querySelector<HTMLElement>(".kkx-sub-box");
+    expect(box).not.toBeNull();
+
+    box?.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: false }));
+    expect(pauseCalls).toBe(1);
+    expect(overlay.isPausedByHover()).toBe(true);
+
+    box?.dispatchEvent(new dom.window.MouseEvent("mouseleave", { bubbles: false }));
+    expect(playCalls).toBe(1);
+    expect(overlay.isPausedByHover()).toBe(false);
+
+    isPaused = true;
+    box?.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: false }));
+    expect(pauseCalls).toBe(1);
+    expect(overlay.isPausedByHover()).toBe(false);
+    box?.dispatchEvent(new dom.window.MouseEvent("mouseleave", { bubbles: false }));
+    expect(playCalls).toBe(1);
+  });
+});

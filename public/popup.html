@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PinyinStream — Local Mandarin Immersion</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="brand">
+        <span class="dot" id="status-dot"></span>
+        <div>
+          <h1>PinyinStream</h1>
+          <p class="subtitle" id="status-text">Checking active tab...</p>
+        </div>
+      </div>
+    </header>
+
+    <section class="metrics" id="metrics-panel" hidden>
+      <div class="metric">
+        <span class="metric-label">Episode</span>
+        <span class="metric-value" id="metric-episode">—</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">Playback</span>
+        <span class="metric-value" id="metric-playback">—</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">Recoveries</span>
+        <span class="metric-value" id="metric-recoveries">0</span>
+      </div>
+    </section>
+
+    <section class="toggles section-mandarin">
+      <div class="section-title">Mandarin Immersion &amp; ASR</div>
+
+      <label class="toggle-row">
+        <div>
+          <span class="toggle-title">Live Mandarin Audio ASR</span>
+          <span class="toggle-hint" id="live-asr-hint">Connects to local sidecar (port 8766)</span>
+        </div>
+        <input type="checkbox" id="toggle-live-asr" />
+      </label>
+
+      <label class="toggle-row">
+        <div>
+          <span class="toggle-title">Pinyin / Hanzi Overlay</span>
+          <span class="toggle-hint">Keys: P toggle • R replay • E blur EN • S clip</span>
+        </div>
+        <input type="checkbox" id="toggle-pinyin" />
+      </label>
+
+      <label class="toggle-row">
+        <div>
+          <span class="toggle-title">Tone Color-Coding</span>
+          <span class="toggle-hint">1 Red • 2 Amber • 3 Green • 4 Blue</span>
+        </div>
+        <input type="checkbox" id="toggle-tone-colors" />
+      </label>
+
+      <label class="toggle-row">
+        <div>
+          <span class="toggle-title">Karaoke Word Spotlight</span>
+          <span class="toggle-hint">Highlight each spoken syllable in sync</span>
+        </div>
+        <input type="checkbox" id="toggle-karaoke" />
+      </label>
+
+      <label class="toggle-row">
+        <div>
+          <span class="toggle-title">Hover-Pause &amp; Offline Dictionary</span>
+          <span class="toggle-hint">Auto-pause on hover + CC-CEDICT popover</span>
+        </div>
+        <div class="dual-checks">
+          <input type="checkbox" id="toggle-hover-pause" title="Auto-pause on hover" />
+          <input type="checkbox" id="toggle-hover-dict" title="CC-CEDICT hover dictionary" />
+        </div>
+      </label>
+
+      <label class="toggle-row">
+        <div>
+          <span class="toggle-title">Blur English Subtitles (E)</span>
+          <span class="toggle-hint">Blur soft English until hovered</span>
+        </div>
+        <input type="checkbox" id="toggle-blur-english" />
+      </label>
+
+      <div class="select-row">
+        <label for="select-pinyin-mode" class="toggle-title">Caption Mode</label>
+        <select id="select-pinyin-mode" class="select-input">
+          <option value="pinyin_hanzi">Pinyin + Hanzi (Best w/ Hard EN)</option>
+          <option value="pinyin_only">Pinyin Only (w/ Hard Hanzi)</option>
+          <option value="pinyin_hanzi_en">Pinyin + Hanzi + Soft EN</option>
+          <option value="hanzi_only">Hanzi Only (No Pinyin)</option>
+        </select>
+      </div>
+
+      <div class="compact-field">
+        <label for="input-glossary" class="field-label">Drama Character Glossary</label>
+        <div class="api-row">
+          <input
+            type="text"
+            id="input-glossary"
+            class="text-input"
+            placeholder="苏在在, 张陆让, 顾然, 张龙曼=>张陆让"
+          />
+          <button type="button" class="mini-btn" id="btn-save-glossary">Save</button>
+        </div>
+      </div>
+
+      <div class="sub-file-row">
+        <span class="sub-status" id="sub-status">Listening for Live Mandarin Audio or native .srt</span>
+
+        <div class="candidate-row" id="candidate-row" hidden>
+          <select id="select-candidate" class="select-input select-full"></select>
+        </div>
+
+        <div class="sub-buttons">
+          <button type="button" class="mini-btn mini-btn-accent" id="btn-save-clip">Save Clip (S)</button>
+          <button type="button" class="mini-btn" id="btn-find-subs">Find .srt</button>
+          <label class="mini-btn" for="input-srt-file">Load .srt</label>
+          <input type="file" id="input-srt-file" accept=".srt,.vtt,.txt" hidden />
+          <button type="button" class="mini-btn" id="btn-preview-pinyin">Preview</button>
+          <button type="button" class="mini-btn" id="btn-clear-srt" hidden>Clear</button>
+        </div>
+
+        <div class="fallback-links" id="fallback-links" hidden>
+          <span>Manual .srt:</span>
+          <a id="link-subdl" target="_blank" rel="noreferrer">SubDL</a>
+          <a id="link-subhd" target="_blank" rel="noreferrer">SubHD</a>
+          <a id="link-zimuku" target="_blank" rel="noreferrer">Zimuku</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="toggles section-divider">
+      <div class="section-title">Drama Vault &amp; AnkiConnect</div>
+
+      <label class="toggle-row">
+        <div>
+          <span class="toggle-title">Send Clips to AnkiConnect</span>
+          <span class="toggle-hint">Export audio + frame + sentence to Anki (port 8765)</span>
+        </div>
+        <input type="checkbox" id="toggle-anki" />
+      </label>
+
+      <div class="compact-field">
+        <div class="api-row">
+          <input
+            type="text"
+            id="input-anki-deck"
+            class="text-input"
+            placeholder="Mandarin::Drama Mining"
+          />
+          <button type="button" class="mini-btn" id="btn-save-anki">Save</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="toggles section-divider">
+      <div class="section-title">Player &amp; Stream</div>
+
+      <label class="toggle-row">
+        <div>
+          <span class="toggle-title">Theater Mode (Kisskh)</span>
+          <span class="toggle-hint">Full-width player, sidebar below (key: T)</span>
+        </div>
+        <input type="checkbox" id="toggle-theater" />
+      </label>
+
+      <label class="toggle-row">
+        <div>
+          <span class="toggle-title">Hide Sidebar Completely</span>
+          <span class="toggle-hint">Pure cinema view in Theater Mode</span>
+        </div>
+        <input type="checkbox" id="toggle-hide-sidebar" />
+      </label>
+
+      <label class="toggle-row">
+        <div>
+          <span class="toggle-title">Stall Auto-Recovery</span>
+          <span class="toggle-hint">HLS buffer tune + 3-tier stall recovery</span>
+        </div>
+        <input type="checkbox" id="toggle-watchdog" />
+      </label>
+
+      <label class="toggle-row">
+        <div>
+          <span class="toggle-title">Autoplay Next Episode</span>
+          <span class="toggle-hint">3s countdown when an episode ends</span>
+        </div>
+        <input type="checkbox" id="toggle-autoplay" />
+      </label>
+
+      <label class="toggle-row">
+        <div>
+          <span class="toggle-title">Auto-Resume Timestamp</span>
+          <span class="toggle-hint">Restores exact time after reloads</span>
+        </div>
+        <input type="checkbox" id="toggle-resume" />
+      </label>
+
+      <details class="api-details">
+        <summary>Advanced: Native .srt Auto-Search &amp; Wyzie Key</summary>
+        <label class="toggle-row">
+          <div>
+            <span class="toggle-title">Auto-Find Native .srt</span>
+            <span class="toggle-hint">Native Chinese only (never back-translated)</span>
+          </div>
+          <input type="checkbox" id="toggle-auto-search" />
+        </label>
+        <div class="api-row">
+          <input
+            type="password"
+            id="input-wyzie-key"
+            class="text-input"
+            placeholder="Optional key from sub.wyzie.io/redeem"
+          />
+          <button type="button" class="mini-btn" id="btn-save-wyzie">Save</button>
+        </div>
+      </details>
+    </section>
+
+    <section class="actions">
+      <button type="button" class="btn btn-primary" id="btn-recover">Recover Stream</button>
+      <button type="button" class="btn" id="btn-next">Next Episode</button>
+    </section>
+
+    <footer class="footer">
+      <button type="button" class="link-btn" id="btn-copy-debug">Copy Debug Snapshot</button>
+      <span class="feedback" id="feedback"></span>
+    </footer>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
