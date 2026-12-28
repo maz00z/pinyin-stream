@@ -2,10 +2,27 @@ import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "n
 import { join, relative, resolve } from "node:path";
 import { deflateRawSync } from "node:zlib";
 
+function parseTarget(argv) {
+  for (const arg of argv) {
+    if (arg.startsWith("--target=")) {
+      const val = arg.slice("--target=".length);
+      if (val === "firefox" || val === "chrome") {
+        return val;
+      }
+      throw new Error(`Unsupported package target "${val}". Use --target=firefox or --target=chrome.`);
+    }
+  }
+  return "firefox";
+}
+
+const target = parseTarget(process.argv.slice(2));
 const root = resolve(import.meta.dirname, "..");
-const distDir = resolve(root, "dist");
+const distDirName = target === "chrome" ? "dist-chrome" : "dist";
+const distDir = resolve(root, distDirName);
 const releaseDir = resolve(root, "release");
-const outputPath = resolve(releaseDir, "pinyin-stream-firefox.xpi");
+const outputFileName =
+  target === "chrome" ? "pinyin-stream-chrome.zip" : "pinyin-stream-firefox.xpi";
+const outputPath = resolve(releaseDir, outputFileName);
 
 const crcTable = new Uint32Array(256);
 for (let i = 0; i < 256; i += 1) {
@@ -120,12 +137,12 @@ function buildZip(baseDir, filePaths) {
 
 const files = collectFiles(distDir);
 if (files.length === 0) {
-  throw new Error("dist/ is empty; run `npm run build` before packaging.");
+  throw new Error(`${distDirName}/ is empty; run \`npm run build:${target}\` before packaging.`);
 }
 
 mkdirSync(releaseDir, { recursive: true });
 const archive = buildZip(distDir, files);
 writeFileSync(outputPath, archive);
 console.log(
-  `Packaged ${files.length} files (${archive.length} bytes) -> release/pinyin-stream-firefox.xpi`
+  `Packaged ${files.length} files (${archive.length} bytes) -> release/${outputFileName}`
 );

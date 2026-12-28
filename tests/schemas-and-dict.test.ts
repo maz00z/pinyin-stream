@@ -18,6 +18,7 @@ describe("Tier 1 + Tier 2 schemas and dictionary helpers", () => {
     expect(parsed.hoverPauseEnabled).toBe(true);
     expect(parsed.hoverDictEnabled).toBe(true);
     expect(parsed.liveAudioFallbackEnabled).toBe(false);
+    expect(parsed.sidecarUrl).toBe("http://127.0.0.1:8766");
     expect(parsed.blurEnglish).toBe(false);
     expect(parsed.karaokeEnabled).toBe(true);
     expect(parsed.ankiEnabled).toBe(false);
@@ -134,6 +135,7 @@ describe("Tier 1 + Tier 2 schemas and dictionary helpers", () => {
     expect(liveAsrReq.type).toBe("configure_live_asr");
     if (liveAsrReq.type === "configure_live_asr") {
       expect(liveAsrReq.liveAudioFallback).toBe(false);
+      expect(liveAsrReq.sidecarUrl).toBe("http://127.0.0.1:8766");
     }
 
     const dictReq = BackgroundRequestSchema.parse({

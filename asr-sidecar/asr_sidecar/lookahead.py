@@ -84,10 +84,18 @@ def plan_next_chunk(
     for start, end in merged:
         if end <= cursor:
             continue
+        if start >= target_limit:
+            break
         if start > cursor + 0.5:
             chunk_len = INITIAL_CHUNK_SEC if abs(cursor - current_time) < 2.0 else STEADY_CHUNK_SEC
             chunk_end = min(start + BOUNDARY_OVERLAP_SEC, cursor + chunk_len, target_limit)
-            return (cursor, chunk_end)
+            is_sliver = (
+                cursor > current_time + 20.0
+                and (chunk_end - cursor) < 15.0
+                and (duration <= 1.0 or chunk_end < duration - 0.5)
+            )
+            if not is_sliver:
+                return (cursor, chunk_end)
         cursor = max(cursor, end)
         if cursor >= target_limit - 0.5:
             return None
@@ -95,7 +103,6 @@ def plan_next_chunk(
     if cursor < target_limit - 0.5:
         remaining = target_limit - cursor
         at_video_end = duration > 1.0 and target_limit >= duration - 0.5
-        # Avoid spawning 1–5s ffmpeg slivers as current_time creeps forward; wait for >=15s gap.
         if cursor > current_time + 20.0 and remaining < 15.0 and not at_video_end:
             return None
         chunk_len = INITIAL_CHUNK_SEC if abs(cursor - current_time) < 2.0 else STEADY_CHUNK_SEC

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
@@ -29,6 +30,7 @@ CORS_HEADERS: dict[str, str] = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Private-Network": "true",
     "Cache-Control": "no-store",
 }
 
@@ -122,6 +124,10 @@ class AsrWebSocketServer:
         )
 
     @property
+    def host(self) -> str:
+        return self._host
+
+    @property
     def port(self) -> int:
         return self._port
 
@@ -139,14 +145,19 @@ class AsrWebSocketServer:
 
     async def set_live_audio(self, enabled: bool) -> None:
         async with self._live_audio_lock:
-            self._enable_live_audio = enabled
             if enabled:
+                if not self._engine.is_available:
+                    self._enable_live_audio = False
+                    self._engine.start()
+                    return
+                self._enable_live_audio = True
                 if not self._live_audio_running:
                     await asyncio.to_thread(self._engine.prepare)
                     await asyncio.to_thread(self._engine.start)
                     self._live_audio_running = True
                     print("[asr-sidecar] Live WASAPI speaker audio enabled", flush=True)
             else:
+                self._enable_live_audio = False
                 if self._live_audio_running:
                     await asyncio.to_thread(self._engine.stop)
                     self._live_audio_running = False
@@ -202,7 +213,7 @@ class AsrWebSocketServer:
         return web.json_response(
             {
                 "ok": True,
-                "service": "kisskh-asr-sidecar",
+                "service": "pinyin-stream-sidecar",
                 "host": self._host,
                 "port": self._port,
                 "engine": self._engine_name,
@@ -259,7 +270,13 @@ class AsrWebSocketServer:
                 status=400,
             )
 
-        result = await asyncio.to_thread(self._clipper.save_clip, clip_req)
+        try:
+            result = await asyncio.to_thread(self._clipper.save_clip, clip_req)
+        except sqlite3.IntegrityError as exc:
+            return web.json_response(
+                {"ok": False, "error": str(exc)},
+                status=400,
+            )
         return web.json_response(result.model_dump())
 
     async def _handle_get_clips(self, request: web.Request) -> web.Response:
@@ -362,9 +379,13 @@ class AsrWebSocketServer:
         self._loop = asyncio.get_running_loop()
         self._dictionary.start_background_load()
         if self._enable_live_audio:
-            self._engine.prepare()
-            self._engine.start()
-            self._live_audio_running = True
+            if self._engine.is_available:
+                self._engine.prepare()
+                self._engine.start()
+                self._live_audio_running = True
+            else:
+                self._enable_live_audio = False
+                self._engine.start()
         self._lookahead.start()
 
         app = self.build_app()
@@ -373,8 +394,9 @@ class AsrWebSocketServer:
         site = web.TCPSite(runner, self._host, self._port)
         await site.start()
 
+        lan_note = " (LAN/Tailscale enabled)" if self._host in ("0.0.0.0", "::") else ""
         print(
-            f"[asr-sidecar] Server ready at ws://{self._host}:{self._port} "
+            f"[asr-sidecar] Server ready at ws://{self._host}:{self._port}{lan_note} "
             f"(engine={self._engine_name}, live_mode={self._live_mode}, "
             f"live_audio={'on' if self._enable_live_audio else 'off'})",
             flush=True,

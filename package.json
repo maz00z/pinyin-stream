@@ -1,14 +1,20 @@
 {
-  "name": "kisskh-firefox-companion",
-  "version": "2.0.0",
+  "name": "pinyin-stream",
+  "version": "2.1.0",
+  "description": "Cross-browser (Firefox & Chromium MV3) local Mandarin immersion extension with SenseVoice ASR, tone-colored Pinyin, CC-CEDICT hover dictionary, karaoke spotlight, and Drama Vault / Anki clipping.",
   "private": true,
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "node build.mjs",
-    "package": "npm run build && node scripts/package-xpi.mjs",
-    "check": "npm run typecheck && npm run test && npm run build"
+    "build": "node build.mjs --target=firefox",
+    "build:firefox": "node build.mjs --target=firefox",
+    "build:chrome": "node build.mjs --target=chrome",
+    "package": "npm run package:firefox",
+    "package:firefox": "npm run build:firefox && node scripts/package-xpi.mjs --target=firefox",
+    "package:chrome": "npm run build:chrome && node scripts/package-xpi.mjs --target=chrome",
+    "package:all": "npm run package:firefox && npm run package:chrome",
+    "check": "npm run typecheck && npm run test && npm run build:firefox && npm run build:chrome"
   },
   "dependencies": {
     "pinyin-pro": "^3.29.5",
@@ -19,6 +25,7 @@
     "@types/jsdom": "^30.0.0",
     "@types/node": "^22.10.0",
     "esbuild": "^0.25.0",
+    "fast-check": "^3.23.2",
     "jsdom": "^26.0.0",
     "typescript": "^5.7.3",
     "vitest": "^3.0.5"

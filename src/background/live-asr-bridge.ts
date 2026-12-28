@@ -1,10 +1,14 @@
 import { z } from "zod";
 import {
   DEFAULT_LOOKAHEAD_STATE,
+  DEFAULT_SIDECAR_URL,
+  DEFAULT_SIDECAR_WS_URL,
+  normalizeSidecarUrls,
   type LiveAsrState,
   type LookaheadState,
   type TimedCue
 } from "../core/schemas";
+import { webext, type WebExtPort } from "../core/webext";
 
 const AsrCaptionWireSchema = z.object({
   type: z.literal("caption"),
@@ -76,9 +80,8 @@ export interface PlaybackSyncPayload {
   readonly glossary: string;
 }
 
-export const DEFAULT_WS_URL = "ws://127.0.0.1:8766";
-export const DEFAULT_HTTP_BASE_URL = "http://127.0.0.1:8766";
-const DEFAULT_HTTP_STATE_URL = `${DEFAULT_HTTP_BASE_URL}/state`;
+export const DEFAULT_WS_URL = DEFAULT_SIDECAR_WS_URL;
+export const DEFAULT_HTTP_BASE_URL = DEFAULT_SIDECAR_URL;
 const RECONNECT_DELAY_MS = 3_000;
 const HTTP_POLL_INTERVAL_MS = 350;
 
@@ -132,13 +135,14 @@ export class LiveAsrBridge {
   private connected = false;
   private transport: "none" | "ws" | "http" = "none";
   private wsUrl = DEFAULT_WS_URL;
+  private httpBaseUrl = DEFAULT_HTTP_BASE_URL;
   private socket: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private httpPollTimer: ReturnType<typeof setInterval> | null = null;
   private wsFallbackTimer: ReturnType<typeof setTimeout> | null = null;
   private lastHttpSeq = -1;
   private pendingSync: PlaybackSyncPayload | null = null;
-  private readonly ports = new Set<browser.runtime.Port>();
+  private readonly ports = new Set<WebExtPort>();
   private modelName: string | null = null;
   private deviceName: string | null = null;
   private lastLatencyMs: number | null = null;
@@ -146,7 +150,15 @@ export class LiveAsrBridge {
   private lookahead: LookaheadState = DEFAULT_LOOKAHEAD_STATE;
   private lastWsUpgradeAttemptMs = 0;
 
-  public attachPort(port: browser.runtime.Port): void {
+  public getHttpBaseUrl(): string {
+    return this.httpBaseUrl;
+  }
+
+  private getHttpStateUrl(): string {
+    return `${this.httpBaseUrl}/state`;
+  }
+
+  public attachPort(port: WebExtPort): void {
     this.ports.add(port);
     port.onDisconnect.addListener(() => {
       this.ports.delete(port);
@@ -165,7 +177,7 @@ export class LiveAsrBridge {
     return {
       enabled: this.enabled,
       connected: this.connected,
-      wsUrl: this.transport === "http" ? DEFAULT_HTTP_STATE_URL : this.wsUrl,
+      wsUrl: this.transport === "http" ? this.getHttpStateUrl() : this.wsUrl,
       modelName: this.modelName,
       deviceName: this.deviceName,
       lastLatencyMs: this.lastLatencyMs,
@@ -223,11 +235,14 @@ export class LiveAsrBridge {
   public configure(
     enabled: boolean,
     liveAudioFallback = false,
-    wsUrl = DEFAULT_WS_URL
+    sidecarUrl = DEFAULT_HTTP_BASE_URL
   ): LiveAsrState {
-    const urlChanged = wsUrl !== this.wsUrl;
+    const normalized = normalizeSidecarUrls(sidecarUrl);
+    const urlChanged =
+      normalized.wsUrl !== this.wsUrl || normalized.httpBaseUrl !== this.httpBaseUrl;
     const liveAudioChanged = liveAudioFallback !== this.liveAudioFallback;
-    this.wsUrl = wsUrl;
+    this.wsUrl = normalized.wsUrl;
+    this.httpBaseUrl = normalized.httpBaseUrl;
     this.enabled = enabled;
     this.liveAudioFallback = liveAudioFallback;
 
@@ -311,14 +326,15 @@ export class LiveAsrBridge {
   }
 
   private async pollHttpOnce(): Promise<void> {
+    const stateUrl = this.getHttpStateUrl();
     try {
-      const response = await fetch(DEFAULT_HTTP_STATE_URL, {
+      const response = await fetch(stateUrl, {
         cache: "no-store",
         signal: AbortSignal.timeout(2_000)
       });
       if (!response.ok) {
         this.connected = false;
-        this.lastError = `HTTP ${response.status} on 127.0.0.1:8766`;
+        this.lastError = `HTTP ${response.status} on ${this.httpBaseUrl}`;
         return;
       }
       const raw: unknown = await response.json();
@@ -372,7 +388,7 @@ export class LiveAsrBridge {
       return;
     }
     this.lastWsUpgradeAttemptMs = Date.now();
-    this.lastError = "Connecting to 127.0.0.1:8766...";
+    this.lastError = `Connecting to ${this.wsUrl}...`;
     this.wsFallbackTimer = setTimeout(() => {
       this.wsFallbackTimer = null;
       if (this.enabled && !this.connected) {
@@ -459,7 +475,7 @@ export class LiveAsrBridge {
       });
 
       ws.addEventListener("error", () => {
-        this.lastError = "WS error on 127.0.0.1:8766";
+        this.lastError = `WS error on ${this.wsUrl}`;
         this.startHttpFallback("ws error");
       });
 
@@ -494,11 +510,11 @@ export class LiveAsrBridge {
     }
 
     try {
-      const tabs = await browser.tabs.query({ url: SUPPORTED_TAB_URLS });
+      const tabs = await webext.tabs.query({ url: SUPPORTED_TAB_URLS });
       await Promise.all(
         tabs.map((tab) =>
           tab.id !== undefined
-            ? browser.tabs.sendMessage(tab.id, payload).catch(() => undefined)
+            ? webext.tabs.sendMessage(tab.id, payload).catch(() => undefined)
             : Promise.resolve()
         )
       );

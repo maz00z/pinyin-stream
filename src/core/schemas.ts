@@ -9,6 +9,86 @@ export const PinyinDisplayModeSchema = z.enum([
 
 export type PinyinDisplayMode = z.infer<typeof PinyinDisplayModeSchema>;
 
+export const DEFAULT_SIDECAR_URL = "http://127.0.0.1:8766";
+export const DEFAULT_SIDECAR_WS_URL = "ws://127.0.0.1:8766";
+
+export interface NormalizedSidecarUrls {
+  readonly httpBaseUrl: string;
+  readonly wsUrl: string;
+}
+
+const DEFAULT_NORMALIZED_SIDECAR_URLS: NormalizedSidecarUrls = {
+  httpBaseUrl: DEFAULT_SIDECAR_URL,
+  wsUrl: DEFAULT_SIDECAR_WS_URL
+};
+
+const SUPPORTED_SIDECAR_SCHEME_RE = /^(https?|wss?):\/\//i;
+const ANY_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
+const DISALLOWED_URL_CHARS_RE = /[\s\\\u0000-\u001f\u007f]/;
+
+export function normalizeSidecarUrls(rawUrl: string): NormalizedSidecarUrls {
+  const trimmed = rawUrl.trim();
+  if (trimmed.length === 0 || DISALLOWED_URL_CHARS_RE.test(trimmed)) {
+    return DEFAULT_NORMALIZED_SIDECAR_URLS;
+  }
+
+  let candidate: string;
+  if (SUPPORTED_SIDECAR_SCHEME_RE.test(trimmed)) {
+    candidate = trimmed;
+  } else if (ANY_SCHEME_RE.test(trimmed)) {
+    return DEFAULT_NORMALIZED_SIDECAR_URLS;
+  } else {
+    if (
+      trimmed.startsWith("/") ||
+      trimmed.startsWith("?") ||
+      trimmed.startsWith("#") ||
+      trimmed.startsWith("@") ||
+      trimmed.startsWith(":")
+    ) {
+      return DEFAULT_NORMALIZED_SIDECAR_URLS;
+    }
+    candidate = `http://${trimmed}`;
+  }
+
+  try {
+    const parsed = new URL(candidate);
+    if (
+      parsed.protocol !== "http:" &&
+      parsed.protocol !== "https:" &&
+      parsed.protocol !== "ws:" &&
+      parsed.protocol !== "wss:"
+    ) {
+      return DEFAULT_NORMALIZED_SIDECAR_URLS;
+    }
+    if (
+      parsed.username.length > 0 ||
+      parsed.password.length > 0 ||
+      parsed.hostname.length === 0 ||
+      parsed.host.length === 0
+    ) {
+      return DEFAULT_NORMALIZED_SIDECAR_URLS;
+    }
+
+    const isSecure = parsed.protocol === "https:" || parsed.protocol === "wss:";
+    const httpProtocol = isSecure ? "https:" : "http:";
+    const wsProtocol = isSecure ? "wss:" : "ws:";
+    const cleanPath = parsed.pathname.replace(/\/+$/, "");
+
+    const httpBaseUrl = `${httpProtocol}//${parsed.host}${cleanPath}`;
+    const wsUrl = `${wsProtocol}//${parsed.host}${cleanPath}`;
+
+    if (httpBaseUrl.endsWith("/") || wsUrl.endsWith("/")) {
+      return DEFAULT_NORMALIZED_SIDECAR_URLS;
+    }
+
+    new URL(httpBaseUrl);
+    new URL(wsUrl);
+    return { httpBaseUrl, wsUrl };
+  } catch {
+    return DEFAULT_NORMALIZED_SIDECAR_URLS;
+  }
+}
+
 export const UserSettingsSchema = z.object({
   theaterMode: z.boolean().default(true),
   hideSidebar: z.boolean().default(false),
@@ -23,6 +103,7 @@ export const UserSettingsSchema = z.object({
   allowTranslatedCaptions: z.boolean().default(false),
   liveAsrEnabled: z.boolean().default(true),
   liveAudioFallbackEnabled: z.boolean().default(false),
+  sidecarUrl: z.string().default(DEFAULT_SIDECAR_URL),
   wyzieApiKey: z.string().default(""),
   hoverPauseEnabled: z.boolean().default(true),
   hoverDictEnabled: z.boolean().default(true),
@@ -436,7 +517,8 @@ export const BackgroundRequestSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("configure_live_asr"),
     enabled: z.boolean(),
-    liveAudioFallback: z.boolean().default(false)
+    liveAudioFallback: z.boolean().default(false),
+    sidecarUrl: z.string().default(DEFAULT_SIDECAR_URL)
   }),
   z.object({
     type: z.literal("get_live_asr_status")

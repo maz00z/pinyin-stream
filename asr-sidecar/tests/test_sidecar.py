@@ -5,13 +5,18 @@ import base64
 import io
 import json
 import socket
+import sqlite3
 from pathlib import Path
 from typing import Any
 
 import aiohttp
 import numpy as np
+import pytest
 from aiohttp import web
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
+import asr_sidecar.engine as engine_module
 from asr_sidecar.audio import pcm16_bytes_to_mono_16k
 from asr_sidecar.clipper import SceneClipper
 from asr_sidecar.dictionary import (
@@ -19,6 +24,7 @@ from asr_sidecar.dictionary import (
     numbered_pinyin_to_marked,
     parse_cedict_lines,
 )
+from asr_sidecar.engine import EngineConfig, LiveMandarinEngine
 from asr_sidecar.glossary import (
     apply_glossary,
     apply_glossary_to_cue,
@@ -26,6 +32,7 @@ from asr_sidecar.glossary import (
     parse_glossary,
 )
 from asr_sidecar.lookahead import (
+    BOUNDARY_OVERLAP_SEC,
     covered_until,
     merge_intervals,
     merge_timed_cues,
@@ -38,14 +45,16 @@ from asr_sidecar.native_host import (
 )
 from asr_sidecar.protocol import (
     CaptionEvent,
+    ClipRecord,
     ClipRequest,
+    StatusEvent,
     SyncPlaybackCommand,
     TimedCue,
     TimedTokenSpan,
     clean_sensevoice_text,
     contains_hanzi,
 )
-from asr_sidecar.segmenter import segment_utterance_to_learner_cues
+from asr_sidecar.segmenter import HARD_MAX_HANZI, segment_utterance_to_learner_cues
 from asr_sidecar.server import AsrWebSocketServer
 
 _TINY_PNG_B64 = (
@@ -503,5 +512,303 @@ def test_aiohttp_unified_server_routes_cors_anki_and_ws(tmp_path: Path) -> None:
         finally:
             await runner.cleanup()
             await anki_runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+_MANDARIN_HANZI = (
+    "你好我他她们的了是不在有个人这中大为上个国以要来就到说们生于会着也子时年得可下自之"
+)
+_MANDARIN_PUNCT = "，。？！、；"
+
+
+@st.composite
+def _mandarin_utterance_strategy(
+    draw: st.DrawFn,
+) -> tuple[list[str], list[float], str, float, float]:
+    length = draw(st.integers(min_value=1, max_value=45))
+    chars = draw(
+        st.lists(
+            st.sampled_from(list(_MANDARIN_HANZI + _MANDARIN_PUNCT)),
+            min_size=length,
+            max_size=length,
+        )
+    )
+    if not any("\u4e00" <= ch <= "\u9fff" for ch in chars):
+        idx = draw(st.integers(min_value=0, max_value=len(chars) - 1))
+        chars[idx] = draw(st.sampled_from(list(_MANDARIN_HANZI)))
+
+    deltas = draw(
+        st.lists(
+            st.floats(min_value=0.0, max_value=0.45, allow_nan=False, allow_infinity=False),
+            min_size=len(chars),
+            max_size=len(chars),
+        )
+    )
+    timestamps: list[float] = []
+    acc = 0.0
+    for d in deltas:
+        acc += d
+        timestamps.append(round(acc, 3))
+
+    seg_start = draw(
+        st.floats(min_value=0.0, max_value=3600.0, allow_nan=False, allow_infinity=False)
+    )
+    extra_tail = draw(
+        st.floats(min_value=0.3, max_value=4.0, allow_nan=False, allow_infinity=False)
+    )
+    seg_end = round(seg_start + acc + extra_tail, 3)
+    return chars, timestamps, "".join(chars), round(seg_start, 3), seg_end
+
+
+@settings(max_examples=120, deadline=None)
+@given(data=_mandarin_utterance_strategy())
+def test_property_segment_utterance_invariants(
+    data: tuple[list[str], list[float], str, float, float],
+) -> None:
+    tokens, timestamps, text, seg_start, seg_end = data
+    cues = segment_utterance_to_learner_cues(
+        raw_tokens=tokens,
+        raw_timestamps=timestamps,
+        fallback_text=text,
+        seg_start_sec=seg_start,
+        seg_end_sec=seg_end,
+    )
+
+    expected_hanzi = "".join(ch for ch in text if "\u4e00" <= ch <= "\u9fff")
+    actual_hanzi = "".join(
+        ch for cue in cues for ch in cue.text if "\u4e00" <= ch <= "\u9fff"
+    )
+    assert actual_hanzi == expected_hanzi
+    assert len(cues) >= 1
+
+    for prev, nxt in zip(cues, cues[1:], strict=False):
+        assert prev.end_sec <= nxt.start_sec
+
+    for cue in cues:
+        assert cue.start_sec < cue.end_sec
+        cue_hanzi = sum(1 for ch in cue.text if "\u4e00" <= ch <= "\u9fff")
+        assert cue_hanzi <= HARD_MAX_HANZI
+        assert len(cue.tokens) >= 1
+        for tok in cue.tokens:
+            assert cue.start_sec <= tok.start_sec <= tok.end_sec <= cue.end_sec
+        for prev_tok, next_tok in zip(cue.tokens, cue.tokens[1:], strict=False):
+            assert prev_tok.end_sec <= next_tok.start_sec
+
+
+@st.composite
+def _lookahead_plan_strategy(
+    draw: st.DrawFn,
+) -> tuple[list[tuple[float, float]], float, float]:
+    duration = draw(
+        st.floats(min_value=5.0, max_value=3600.0, allow_nan=False, allow_infinity=False)
+    )
+    current_time = draw(
+        st.floats(min_value=0.0, max_value=duration, allow_nan=False, allow_infinity=False)
+    )
+    num_intervals = draw(st.integers(min_value=0, max_value=10))
+    raw_intervals: list[tuple[float, float]] = []
+    for _ in range(num_intervals):
+        a = draw(
+            st.floats(min_value=0.0, max_value=duration, allow_nan=False, allow_infinity=False)
+        )
+        b = draw(
+            st.floats(min_value=a, max_value=duration, allow_nan=False, allow_infinity=False)
+        )
+        if b - a >= 0.1:
+            raw_intervals.append((a, b))
+    raw_intervals.sort(key=lambda pair: (pair[0], pair[1]))
+    return raw_intervals, current_time, duration
+
+
+@settings(max_examples=200, deadline=None)
+@given(data=_lookahead_plan_strategy())
+def test_property_plan_next_chunk_invariants(
+    data: tuple[list[tuple[float, float]], float, float],
+) -> None:
+    intervals, current_time, duration = data
+    planned = plan_next_chunk(intervals, current_time=current_time, duration=duration)
+    if planned is None:
+        return
+
+    s, e = planned
+    assert 0.0 <= s < e <= duration
+    assert s >= current_time
+
+    if s > current_time + 20.0 and e < duration - 0.5:
+        assert (e - s) >= 15.0 - 1e-9
+
+    merged = merge_intervals(intervals)
+    for a, b in merged:
+        assert not (a <= s < b)
+        if a > s:
+            assert e <= a + BOUNDARY_OVERLAP_SEC + 1e-6
+
+
+def test_clipper_sqlite_vault_constraints_and_legacy_jsonl_migration(tmp_path: Path) -> None:
+    clips_dir = tmp_path / "clips"
+    clips_dir.mkdir(parents=True, exist_ok=True)
+
+    legacy_1 = ClipRecord(
+        clip_id="legacy_001",
+        created_at_ms=1_700_000_001_000,
+        show_title="Drama A",
+        episode="EP01",
+        start_sec=10.0,
+        end_sec=13.5,
+        zh_text="你好，世界。",
+        pinyin="nǐ hǎo, shì jiè.",
+        en_text="Hello, world.",
+        video_url="",
+        page_origin="https://kisskh.co",
+        audio_path="",
+        image_path="",
+        anki_note_id=None,
+        anki_status="skipped",
+    )
+    legacy_2 = ClipRecord(
+        clip_id="legacy_002",
+        created_at_ms=1_700_000_002_000,
+        show_title="Drama A",
+        episode="EP01",
+        start_sec=20.0,
+        end_sec=24.0,
+        zh_text="我们一起走吧。",
+        pinyin="wǒ men yī qǐ zǒu ba.",
+        en_text="Let's go together.",
+        video_url="",
+        page_origin="https://kisskh.co",
+        audio_path="",
+        image_path="",
+        anki_note_id=12345,
+        anki_status="added",
+    )
+    jsonl_path = clips_dir / "vault.jsonl"
+    jsonl_path.write_text(
+        legacy_1.model_dump_json() + "\nnot-valid-json\n" + legacy_2.model_dump_json() + "\n",
+        encoding="utf-8",
+    )
+
+    clipper = SceneClipper(clips_dir=clips_dir)
+    db_path = clips_dir / "vault.db"
+    assert clipper.vault_path == db_path
+    assert db_path.exists()
+
+    with sqlite3.connect(db_path) as conn:
+        journal_mode = str(conn.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+    assert journal_mode == "wal"
+
+    records, total = clipper.list_clips(limit=50)
+    assert total == 2
+    assert [r.clip_id for r in records] == ["legacy_002", "legacy_001"]
+
+    reopened = SceneClipper(clips_dir=clips_dir)
+    records_after_reopen, total_after_reopen = reopened.list_clips(limit=50)
+    assert total_after_reopen == 2
+    assert [r.clip_id for r in records_after_reopen] == ["legacy_002", "legacy_001"]
+
+    legacy_3 = legacy_2.model_copy(
+        update={
+            "clip_id": "legacy_003",
+            "created_at_ms": 1_700_000_003_000,
+            "zh_text": "明天见。",
+        }
+    )
+    with jsonl_path.open("a", encoding="utf-8") as fh:
+        fh.write(legacy_3.model_dump_json() + "\n")
+
+    reopened_incremental = SceneClipper(clips_dir=clips_dir)
+    records_inc, total_inc = reopened_incremental.list_clips(limit=50)
+    assert total_inc == 3
+    assert [r.clip_id for r in records_inc] == ["legacy_003", "legacy_002", "legacy_001"]
+
+    with pytest.raises(sqlite3.IntegrityError):
+        reopened_incremental.save_clip(
+            ClipRequest(
+                start_sec=15.0,
+                end_sec=10.0,
+                zh_text="时间顺序错误",
+            )
+        )
+
+    with pytest.raises(sqlite3.IntegrityError):
+        reopened_incremental.save_clip(
+            ClipRequest(
+                start_sec=5.0,
+                end_sec=7.0,
+                zh_text="   ",
+            )
+        )
+
+    with sqlite3.connect(db_path) as conn, pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            """
+            INSERT INTO clips (
+                clip_id, created_at_ms, show_title, episode, start_sec, end_sec,
+                zh_text, pinyin, en_text, video_url, page_origin, audio_path,
+                image_path, anki_note_id, anki_status
+            ) VALUES (
+                'legacy_001', 1, '', '', 1.0, 2.0, '重复', '', '', '', '', '', '', NULL, 'skipped'
+            )
+            """
+        )
+
+
+def test_engine_non_windows_live_audio_emits_error_without_crash(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    statuses: list[StatusEvent] = []
+    monkeypatch.setattr(engine_module, "_pyaudio", None)
+
+    engine = LiveMandarinEngine(
+        config=EngineConfig(models_root=tmp_path / "models"),
+        on_caption=lambda _ev: None,
+        on_status=statuses.append,
+    )
+    assert engine.is_available is False
+    engine.start()
+    assert len(statuses) == 1
+    assert statuses[0].state == "error"
+    assert "WASAPI" in statuses[0].detail
+
+    server = AsrWebSocketServer(
+        models_root=tmp_path / "models",
+        clips_dir=tmp_path / "clips",
+        auto_download_dict=False,
+    )
+    asyncio.run(server.set_live_audio(True))
+    assert server.live_audio_enabled is False
+
+
+def test_server_branding_and_lan_host_binding(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        server = AsrWebSocketServer(
+            models_root=tmp_path / "models",
+            host="0.0.0.0",
+            port=0,
+            clips_dir=tmp_path / "clips",
+            auto_download_dict=False,
+        )
+        assert server.host == "0.0.0.0"
+
+        app = server.build_app()
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "0.0.0.0", 0)
+        await site.start()
+        port = _bound_port(site)
+        try:
+            async with aiohttp.ClientSession() as session, session.get(
+                f"http://127.0.0.1:{port}/"
+            ) as resp:
+                assert resp.status == 200
+                assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+                payload = await resp.json()
+                assert payload["ok"] is True
+                assert payload["service"] == "pinyin-stream-sidecar"
+                assert payload["host"] == "0.0.0.0"
+        finally:
+            await runner.cleanup()
 
     asyncio.run(scenario())

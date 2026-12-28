@@ -1,6 +1,7 @@
 # Node / WebExtension build outputs
 node_modules/
 dist/
+dist-chrome/
 release/
 *.xpi
 

@@ -1,0 +1,26 @@
+name: Site Adapter Request
+description: Request a custom video site adapter (layout, episode info, or autoplay next)
+title: "[Adapter]: "
+labels: ["enhancement", "adapter"]
+body:
+  - type: input
+    id: site_name
+    attributes:
+      label: Site / Platform Name
+      placeholder: e.g., Rakuten Viki, Youku, Jellyfin
+    validations:
+      required: true
+  - type: input
+    id: example_url
+    attributes:
+      label: Example Watch Page URL Pattern
+      placeholder: https://example.com/watch/...
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What works today vs. what needs a custom adapter?
+      description: Does the generic HTML5 video adapter already detect the <video> element? Do you need custom title parsing, theater mode, or autoplay next?
+    validations:
+      required: true

@@ -21,6 +21,7 @@ import {
   stepWatchdog,
   type WatchdogState
 } from "../core/watchdog";
+import { addAsyncMessageListener, webext, type WebExtPort } from "../core/webext";
 import { resolveSiteAdapter, type SiteAdapter } from "./adapters";
 import { findDramaLayout, isEditableTarget, readBufferedRanges } from "./dom";
 import {
@@ -154,7 +155,7 @@ class PinyinStreamController {
   private pipelineCandidates: readonly CaptionCandidate[] = [];
   private selectedCandidateId: string | null = null;
   private autoSearchedEpisodeKey: string | null = null;
-  private liveAsrPort: browser.runtime.Port | null = null;
+  private liveAsrPort: WebExtPort | null = null;
 
   public async start(): Promise<void> {
     this.settings = await loadSettings();
@@ -222,9 +223,10 @@ class PinyinStreamController {
         liveAudioFallback:
           this.settings.liveAsrEnabled &&
           this.settings.pinyinEnabled &&
-          this.settings.liveAudioFallbackEnabled
+          this.settings.liveAudioFallbackEnabled,
+        sidecarUrl: this.settings.sidecarUrl
       };
-      const raw: unknown = await browser.runtime.sendMessage(req);
+      const raw: unknown = await webext.runtime.sendMessage(req);
       const parsed = BackgroundResponseSchema.safeParse(raw);
       if (parsed.success && parsed.data.ok && parsed.data.liveAsrState) {
         this.liveAsrState = parsed.data.liveAsrState;
@@ -239,7 +241,7 @@ class PinyinStreamController {
       return;
     }
     try {
-      const port = browser.runtime.connect({ name: "kkx-live-asr" });
+      const port = webext.runtime.connect({ name: "kkx-live-asr" });
       this.liveAsrPort = port;
       port.onMessage.addListener((rawMessage: unknown) => {
         const parsed = ContentRequestSchema.safeParse(rawMessage);
@@ -362,7 +364,7 @@ class PinyinStreamController {
   }
 
   private registerMessageHandler(): void {
-    browser.runtime.onMessage.addListener(
+    addAsyncMessageListener<ContentResponse>(
       (rawMessage: unknown): Promise<ContentResponse> | undefined => {
         const parsed = ContentRequestSchema.safeParse(rawMessage);
         if (!parsed.success) {
@@ -552,7 +554,7 @@ class PinyinStreamController {
         }
       };
 
-      const raw: unknown = await browser.runtime.sendMessage(req);
+      const raw: unknown = await webext.runtime.sendMessage(req);
       const parsed = BackgroundResponseSchema.safeParse(raw);
       if (!parsed.success || !parsed.data.ok || !parsed.data.clipResult) {
         const errMsg =
@@ -599,7 +601,7 @@ class PinyinStreamController {
 
   private async refreshLiveAsrStatus(): Promise<void> {
     try {
-      const raw: unknown = await browser.runtime.sendMessage({
+      const raw: unknown = await webext.runtime.sendMessage({
         type: "get_live_asr_status"
       } satisfies BackgroundRequest);
       const parsed = BackgroundResponseSchema.safeParse(raw);
@@ -694,7 +696,7 @@ class PinyinStreamController {
     };
 
     try {
-      const raw: unknown = await browser.runtime.sendMessage(bgRequest);
+      const raw: unknown = await webext.runtime.sendMessage(bgRequest);
       const parsed = BackgroundResponseSchema.safeParse(raw);
       if (!parsed.success || !parsed.data.ok || !parsed.data.searchResult) {
         this.pipelineStatus = "error";
@@ -768,7 +770,7 @@ class PinyinStreamController {
       type: "fetch_caption_url",
       url: candidate.url
     };
-    const raw: unknown = await browser.runtime.sendMessage(bgRequest);
+    const raw: unknown = await webext.runtime.sendMessage(bgRequest);
     const parsed = BackgroundResponseSchema.safeParse(raw);
     if (!parsed.success || !parsed.data.ok || !parsed.data.captionContent) {
       return false;
@@ -1060,7 +1062,7 @@ class PinyinStreamController {
       glossary: this.settings.glossary
     };
     try {
-      await browser.runtime.sendMessage(req);
+      await webext.runtime.sendMessage(req);
     } catch {
       return;
     }

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import importlib
 import queue
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -9,7 +11,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
-import pyaudiowpatch  # type: ignore[import-untyped]
 import sherpa_onnx  # type: ignore[import-untyped]
 from numpy.typing import NDArray
 
@@ -17,8 +18,22 @@ from .audio import TARGET_SAMPLE_RATE, pcm16_bytes_to_mono_16k
 from .models import ModelPaths, StreamingModelPaths, ensure_models, ensure_streaming_models
 from .protocol import CaptionEvent, StatusEvent, clean_sensevoice_text, contains_hanzi
 
-_pyaudio: Any = pyaudiowpatch
+
+def _load_pyaudio() -> Any | None:
+    if sys.platform != "win32":
+        return None
+    try:
+        return importlib.import_module("pyaudiowpatch")
+    except ImportError:
+        return None
+
+
+_pyaudio: Any = _load_pyaudio()
 _sherpa: Any = sherpa_onnx
+
+
+def is_wasapi_available() -> bool:
+    return sys.platform == "win32" and _pyaudio is not None
 
 LiveModeChoice = Literal["sensevoice", "streaming"]
 
@@ -75,6 +90,26 @@ class LiveMandarinEngine:
             )
         return self._model_paths.model_name if self._model_paths else "SenseVoiceSmall-int8"
 
+    @property
+    def is_available(self) -> bool:
+        return is_wasapi_available()
+
+    def _emit_unavailable_status(self) -> None:
+        self._device_name = "unavailable"
+        detail = (
+            f"Live WASAPI loopback audio requires Windows with pyaudiowpatch "
+            f"(platform={sys.platform}); VOD Lookahead remains active."
+        )
+        self._on_status(
+            StatusEvent(
+                state="error",
+                device_name=self._device_name,
+                model_name=self.model_name,
+                detail=detail,
+            )
+        )
+        print(f"[asr-sidecar] {detail}", flush=True)
+
     def prepare(self) -> ModelPaths:
         self._model_paths = ensure_models(self._config.models_root)
         if self._config.live_mode == "streaming":
@@ -82,6 +117,9 @@ class LiveMandarinEngine:
         return self._model_paths
 
     def start(self) -> None:
+        if not self.is_available:
+            self._emit_unavailable_status()
+            return
         if self._worker_thread is not None and self._worker_thread.is_alive():
             return
         self._stop_event.clear()
@@ -286,6 +324,10 @@ class LiveMandarinEngine:
                     self._on_caption(event)
 
     def _run_loop(self) -> None:
+        if not self.is_available:
+            self._emit_unavailable_status()
+            return
+
         paths = self._model_paths or self.prepare()
         active_model_name = self.model_name
 

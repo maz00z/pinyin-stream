@@ -1,0 +1,35 @@
+name: Bug Report
+description: Report a bug, subtitle flicker, or sidecar issue in PinyinStream
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Opening the PinyinStream popup and clicking **Copy Debug Snapshot** gives us everything needed to reproduce your bug fast.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating System & Browser
+      options:
+        - Windows + Firefox
+        - Windows + Chrome / Brave / Edge
+        - macOS + Firefox
+        - macOS + Chrome / Brave / Edge
+        - Linux + Firefox
+        - Linux + Chrome / Brave / Edge
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and how to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: debug_snapshot
+    attributes:
+      label: Debug Snapshot JSON (optional)
+      description: Click "Copy Debug Snapshot" at the bottom of the PinyinStream popup and paste here.
+      render: json

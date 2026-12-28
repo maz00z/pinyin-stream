@@ -5,12 +5,14 @@ import html
 import json
 import re
 import shutil
+import sqlite3
 import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
 import uuid
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +27,95 @@ _DATA_URL_RE = re.compile(
     r"^data:image/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$",
     re.IGNORECASE,
 )
+
+_CREATE_CLIPS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS clips (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    clip_id TEXT NOT NULL,
+    created_at_ms INTEGER NOT NULL CHECK(created_at_ms >= 0),
+    show_title TEXT NOT NULL,
+    episode TEXT NOT NULL,
+    start_sec REAL NOT NULL CHECK(start_sec >= 0.0),
+    end_sec REAL NOT NULL CHECK(end_sec >= start_sec),
+    zh_text TEXT NOT NULL CHECK(length(trim(zh_text)) > 0),
+    pinyin TEXT NOT NULL,
+    en_text TEXT NOT NULL,
+    video_url TEXT NOT NULL,
+    page_origin TEXT NOT NULL,
+    audio_path TEXT NOT NULL,
+    image_path TEXT NOT NULL,
+    anki_note_id INTEGER,
+    anki_status TEXT NOT NULL,
+    UNIQUE(clip_id)
+)
+"""
+
+_CREATE_CLIPS_INDEX_SQL = """
+CREATE INDEX IF NOT EXISTS idx_clips_created_at
+ON clips (created_at_ms DESC, id DESC)
+"""
+
+_INSERT_CLIP_SQL = """
+INSERT INTO clips (
+    clip_id,
+    created_at_ms,
+    show_title,
+    episode,
+    start_sec,
+    end_sec,
+    zh_text,
+    pinyin,
+    en_text,
+    video_url,
+    page_origin,
+    audio_path,
+    image_path,
+    anki_note_id,
+    anki_status
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+
+_INSERT_OR_IGNORE_CLIP_SQL = """
+INSERT OR IGNORE INTO clips (
+    clip_id,
+    created_at_ms,
+    show_title,
+    episode,
+    start_sec,
+    end_sec,
+    zh_text,
+    pinyin,
+    en_text,
+    video_url,
+    page_origin,
+    audio_path,
+    image_path,
+    anki_note_id,
+    anki_status
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+
+_SELECT_CLIPS_SQL = """
+SELECT
+    clip_id,
+    created_at_ms,
+    show_title,
+    episode,
+    start_sec,
+    end_sec,
+    zh_text,
+    pinyin,
+    en_text,
+    video_url,
+    page_origin,
+    audio_path,
+    image_path,
+    anki_note_id,
+    anki_status
+FROM clips
+ORDER BY created_at_ms DESC, id DESC
+LIMIT ?
+"""
 
 
 def _decode_frame_data_url(data_url: str | None) -> tuple[str, bytes] | None:
@@ -50,9 +141,13 @@ class SceneClipper:
     ) -> None:
         self._clips_dir = clips_dir
         self._clips_dir.mkdir(parents=True, exist_ok=True)
-        self._vault_path = self._clips_dir / "vault.jsonl"
+        self._vault_path = self._clips_dir / "vault.db"
+        self._legacy_jsonl_path = self._clips_dir / "vault.jsonl"
         self._anki_url = anki_url
         self._lock = threading.Lock()
+        with self._lock:
+            self._init_db_unlocked()
+            self._migrate_legacy_jsonl_unlocked()
 
     @property
     def clips_dir(self) -> Path:
@@ -61,6 +156,62 @@ class SceneClipper:
     @property
     def vault_path(self) -> Path:
         return self._vault_path
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._vault_path, timeout=5.0)
+        conn.execute("PRAGMA busy_timeout = 5000")
+        return conn
+
+    def _init_db_unlocked(self) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = NORMAL")
+            conn.execute(_CREATE_CLIPS_TABLE_SQL)
+            conn.execute(_CREATE_CLIPS_INDEX_SQL)
+            conn.commit()
+
+    @staticmethod
+    def _record_params(record: ClipRecord) -> tuple[Any, ...]:
+        return (
+            record.clip_id,
+            record.created_at_ms,
+            record.show_title,
+            record.episode,
+            record.start_sec,
+            record.end_sec,
+            record.zh_text,
+            record.pinyin,
+            record.en_text,
+            record.video_url,
+            record.page_origin,
+            record.audio_path,
+            record.image_path,
+            record.anki_note_id,
+            record.anki_status,
+        )
+
+    def _migrate_legacy_jsonl_unlocked(self) -> None:
+        if not self._legacy_jsonl_path.exists():
+            return
+        records: list[ClipRecord] = []
+        with self._legacy_jsonl_path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                try:
+                    records.append(ClipRecord.model_validate_json(stripped))
+                except ValidationError:
+                    continue
+        if not records:
+            return
+        with closing(self._connect()) as conn:
+            for record in records:
+                try:
+                    conn.execute(_INSERT_OR_IGNORE_CLIP_SQL, self._record_params(record))
+                except sqlite3.IntegrityError:
+                    continue
+            conn.commit()
 
     def _slice_audio_mp3(
         self,
@@ -260,10 +411,11 @@ class SceneClipper:
             anki_status=anki_status,
         )
 
-        with self._lock:
-            with self._vault_path.open("a", encoding="utf-8") as fh:
-                fh.write(record.model_dump_json() + "\n")
-            vault_count = self._count_vault_lines_unlocked()
+        with self._lock, closing(self._connect()) as conn:
+            conn.execute(_INSERT_CLIP_SQL, self._record_params(record))
+            conn.commit()
+            count_row = conn.execute("SELECT COUNT(*) FROM clips").fetchone()
+            vault_count = int(count_row[0]) if count_row is not None else 0
 
         return ClipResponse(
             ok=True,
@@ -275,30 +427,31 @@ class SceneClipper:
             anki_status=anki_status,
         )
 
-    def _count_vault_lines_unlocked(self) -> int:
-        if not self._vault_path.exists():
-            return 0
-        count = 0
-        with self._vault_path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                if line.strip():
-                    count += 1
-        return count
-
     def list_clips(self, limit: int = 50) -> tuple[list[ClipRecord], int]:
-        with self._lock:
-            if not self._vault_path.exists():
-                return [], 0
-            records: list[ClipRecord] = []
-            with self._vault_path.open("r", encoding="utf-8") as fh:
-                for line in fh:
-                    stripped = line.strip()
-                    if not stripped:
-                        continue
-                    try:
-                        records.append(ClipRecord.model_validate_json(stripped))
-                    except ValidationError:
-                        continue
-            total = len(records)
-            latest = list(reversed(records[-limit:]))
-            return latest, total
+        safe_limit = max(0, limit)
+        with self._lock, closing(self._connect()) as conn:
+            count_row = conn.execute("SELECT COUNT(*) FROM clips").fetchone()
+            total = int(count_row[0]) if count_row is not None else 0
+            rows = conn.execute(_SELECT_CLIPS_SQL, (safe_limit,)).fetchall()
+
+        records = [
+            ClipRecord(
+                clip_id=str(row[0]),
+                created_at_ms=int(row[1]),
+                show_title=str(row[2]),
+                episode=str(row[3]),
+                start_sec=float(row[4]),
+                end_sec=float(row[5]),
+                zh_text=str(row[6]),
+                pinyin=str(row[7]),
+                en_text=str(row[8]),
+                video_url=str(row[9]),
+                page_origin=str(row[10]),
+                audio_path=str(row[11]),
+                image_path=str(row[12]),
+                anki_note_id=int(row[13]) if row[13] is not None else None,
+                anki_status=str(row[14]),
+            )
+            for row in rows
+        ]
+        return records, total

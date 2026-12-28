@@ -1,11 +1,14 @@
 import {
   ContentResponseSchema,
   DEFAULT_SETTINGS,
+  normalizeSidecarUrls,
   PinyinDisplayModeSchema,
+  type BackgroundRequest,
   type ContentRequest,
   type DiagnosticsSnapshot,
   type UserSettings
 } from "../core/schemas";
+import { webext } from "../core/webext";
 import { loadSettings, saveSettings } from "../content/storage";
 
 interface PopupElements {
@@ -48,6 +51,8 @@ interface PopupElements {
   readonly linkSubdl: HTMLAnchorElement;
   readonly linkSubhd: HTMLAnchorElement;
   readonly linkZimuku: HTMLAnchorElement;
+  readonly inputSidecarUrl: HTMLInputElement;
+  readonly btnSaveSidecarUrl: HTMLButtonElement;
   readonly inputWyzieKey: HTMLInputElement;
   readonly btnSaveWyzie: HTMLButtonElement;
   readonly btnRecover: HTMLButtonElement;
@@ -105,6 +110,8 @@ function getElements(): PopupElements {
     linkSubdl: requireElement("link-subdl", HTMLAnchorElement),
     linkSubhd: requireElement("link-subhd", HTMLAnchorElement),
     linkZimuku: requireElement("link-zimuku", HTMLAnchorElement),
+    inputSidecarUrl: requireElement("input-sidecar-url", HTMLInputElement),
+    btnSaveSidecarUrl: requireElement("btn-save-sidecar-url", HTMLButtonElement),
     inputWyzieKey: requireElement("input-wyzie-key", HTMLInputElement),
     btnSaveWyzie: requireElement("btn-save-wyzie", HTMLButtonElement),
     btnRecover: requireElement("btn-recover", HTMLButtonElement),
@@ -115,7 +122,7 @@ function getElements(): PopupElements {
 }
 
 async function getActiveTabId(): Promise<number | null> {
-  const tabs = await browser.tabs.query({ active: true, currentWindow: true });
+  const tabs = await webext.tabs.query({ active: true, currentWindow: true });
   return tabs[0]?.id ?? null;
 }
 
@@ -127,7 +134,7 @@ async function sendToActiveTab(
     return { ok: false, diagnostics: null, message: "" };
   }
   try {
-    const raw: unknown = await browser.tabs.sendMessage(tabId, request);
+    const raw: unknown = await webext.tabs.sendMessage(tabId, request);
     const parsed = ContentResponseSchema.safeParse(raw);
     if (!parsed.success) {
       return { ok: false, diagnostics: null, message: "" };
@@ -164,12 +171,14 @@ function applySettingsToInputs(el: PopupElements, settings: UserSettings): void 
   el.inputAnkiDeck.value = settings.ankiDeck;
   el.inputGlossary.value = settings.glossary;
   el.selectPinyinMode.value = settings.pinyinMode;
+  el.inputSidecarUrl.value = settings.sidecarUrl;
   el.inputWyzieKey.value = settings.wyzieApiKey;
 }
 
 function readSettingsFromInputs(el: PopupElements, current: UserSettings): UserSettings {
   const modeParsed = PinyinDisplayModeSchema.safeParse(el.selectPinyinMode.value);
   const deck = el.inputAnkiDeck.value.trim();
+  const sidecarUrl = normalizeSidecarUrls(el.inputSidecarUrl.value).httpBaseUrl;
   return {
     theaterMode: el.toggleTheater.checked,
     hideSidebar: el.toggleHideSidebar.checked,
@@ -178,6 +187,7 @@ function readSettingsFromInputs(el: PopupElements, current: UserSettings): UserS
     autoResume: el.toggleResume.checked,
     liveAsrEnabled: el.toggleLiveAsr.checked,
     liveAudioFallbackEnabled: el.toggleLiveAudioFallback.checked,
+    sidecarUrl,
     pinyinEnabled: el.togglePinyin.checked,
     autoSearchCaptions: el.toggleAutoSearch.checked,
     allowTranslatedCaptions: current.allowTranslatedCaptions,
@@ -389,6 +399,24 @@ async function initPopup(): Promise<void> {
     void (async () => {
       await onSettingChange();
       showFeedback("Anki deck saved");
+    })();
+  });
+
+  el.btnSaveSidecarUrl.addEventListener("click", () => {
+    void (async () => {
+      await onSettingChange();
+      el.inputSidecarUrl.value = currentSettings.sidecarUrl;
+      const bgReq: BackgroundRequest = {
+        type: "configure_live_asr",
+        enabled: currentSettings.liveAsrEnabled && currentSettings.pinyinEnabled,
+        liveAudioFallback:
+          currentSettings.liveAsrEnabled &&
+          currentSettings.pinyinEnabled &&
+          currentSettings.liveAudioFallbackEnabled,
+        sidecarUrl: currentSettings.sidecarUrl
+      };
+      await webext.runtime.sendMessage(bgReq).catch(() => undefined);
+      showFeedback("Sidecar URL saved");
     })();
   });
 

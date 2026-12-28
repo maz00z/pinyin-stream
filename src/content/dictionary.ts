@@ -4,6 +4,7 @@ import {
   type DictLookupResult,
   type DictSegment
 } from "../core/schemas";
+import { webext } from "../core/webext";
 
 export interface ResolvedDictSpan {
   readonly segment: DictSegment;
@@ -120,7 +121,7 @@ export class DictionaryClient {
   private async fetchFromBackground(key: string): Promise<DictLookupOutcome> {
     try {
       const req: BackgroundRequest = { type: "lookup_dict", text: key };
-      const raw: unknown = await browser.runtime.sendMessage(req);
+      const raw: unknown = await webext.runtime.sendMessage(req);
       const parsed = BackgroundResponseSchema.safeParse(raw);
       if (!parsed.success) {
         return { ok: false, offline: true, error: "Invalid dictionary response" };

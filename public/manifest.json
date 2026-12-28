@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PinyinStream — Local Mandarin Immersion",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Local Mandarin ASR, tone-colored Pinyin, CC-CEDICT hover dictionary, karaoke spotlight, Drama Vault & Anki clipping, and Kisskh Theater Mode for HTML5 video.",
   "icons": {
     "48": "icons/icon.svg",
@@ -14,9 +14,13 @@
     }
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' ws://127.0.0.1:8766 ws://localhost:8766 http://127.0.0.1:8766 http://localhost:8766 https:"
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' http: https: ws: wss:"
   },
   "permissions": ["storage", "activeTab", "tabs"],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
   "host_permissions": [
     "http://127.0.0.1/*",
     "http://localhost/*",

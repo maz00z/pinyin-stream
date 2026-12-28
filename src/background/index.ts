@@ -6,26 +6,34 @@ import {
   type BackgroundResponse,
   type ClipSaveRequestPayload
 } from "../core/schemas";
+import { addAsyncMessageListener, webext, type WebExtMessageSender } from "../core/webext";
 import {
   fetchVerifiedCaptionUrl,
   runCaptionSearchPipeline
 } from "./caption-providers";
-import { DEFAULT_HTTP_BASE_URL, LiveAsrBridge } from "./live-asr-bridge";
+import { LiveAsrBridge } from "./live-asr-bridge";
 
 const liveAsrBridge = new LiveAsrBridge();
 
-void loadSettings().then((settings) => {
-  liveAsrBridge.configure(settings.liveAsrEnabled, settings.liveAudioFallbackEnabled);
-});
+const settingsInitPromise: Promise<void> = loadSettings()
+  .then((settings) => {
+    liveAsrBridge.configure(
+      settings.liveAsrEnabled,
+      settings.liveAudioFallbackEnabled,
+      settings.sidecarUrl
+    );
+  })
+  .catch(() => undefined);
 
-browser.runtime.onConnect.addListener((port) => {
+webext.runtime.onConnect.addListener((port) => {
   if (port.name === "kkx-live-asr") {
     liveAsrBridge.attachPort(port);
   }
 });
 
 async function handleLookupDict(text: string): Promise<BackgroundResponse> {
-  const url = `${DEFAULT_HTTP_BASE_URL}/dict?text=${encodeURIComponent(text)}`;
+  const baseUrl = liveAsrBridge.getHttpBaseUrl();
+  const url = `${baseUrl}/dict?text=${encodeURIComponent(text)}`;
   try {
     const response = await fetch(url, {
       cache: "no-store",
@@ -37,11 +45,11 @@ async function handleLookupDict(text: string): Promise<BackgroundResponse> {
     const raw: unknown = await response.json();
     const dictResult = parseSidecarDictResponse(raw, text);
     if (!dictResult) {
-      return { ok: false, error: "Invalid dictionary response from local sidecar" };
+      return { ok: false, error: "Invalid dictionary response from sidecar" };
     }
     return { ok: true, dictResult };
   } catch {
-    return { ok: false, error: "Start local sidecar for offline dictionary" };
+    return { ok: false, error: `Start sidecar (${baseUrl}) for offline dictionary` };
   }
 }
 
@@ -49,10 +57,11 @@ async function handleSaveClip(
   clip: ClipSaveRequestPayload,
   windowId?: number
 ): Promise<BackgroundResponse> {
+  const baseUrl = liveAsrBridge.getHttpBaseUrl();
   const capturePromise =
     windowId !== undefined
-      ? browser.tabs.captureVisibleTab(windowId, { format: "jpeg", quality: 75 })
-      : browser.tabs.captureVisibleTab({ format: "jpeg", quality: 75 });
+      ? webext.tabs.captureVisibleTab(windowId, { format: "jpeg", quality: 75 })
+      : webext.tabs.captureVisibleTab({ format: "jpeg", quality: 75 });
   const thumbnailDataUrl = await capturePromise.catch(() => null);
 
   const payload = {
@@ -71,7 +80,7 @@ async function handleSaveClip(
   };
 
   try {
-    const response = await fetch(`${DEFAULT_HTTP_BASE_URL}/clip`, {
+    const response = await fetch(`${baseUrl}/clip`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -87,14 +96,14 @@ async function handleSaveClip(
     }
     return { ok: true, clipResult };
   } catch {
-    return { ok: false, error: "Start local sidecar (port 8766) to save clips" };
+    return { ok: false, error: `Start sidecar (${baseUrl}) to save clips` };
   }
 }
 
-browser.runtime.onMessage.addListener(
+addAsyncMessageListener<BackgroundResponse>(
   (
     rawMessage: unknown,
-    sender: browser.runtime.MessageSender
+    sender: WebExtMessageSender
   ): Promise<BackgroundResponse> | undefined => {
     const parsed = BackgroundRequestSchema.safeParse(rawMessage);
     if (!parsed.success) {
@@ -105,6 +114,7 @@ browser.runtime.onMessage.addListener(
     const senderWindowId = sender.tab?.windowId;
     return (async (): Promise<BackgroundResponse> => {
       try {
+        await settingsInitPromise;
         switch (request.type) {
           case "search_captions": {
             const searchResult = await runCaptionSearchPipeline({
@@ -126,7 +136,8 @@ browser.runtime.onMessage.addListener(
           case "configure_live_asr": {
             const liveAsrState = liveAsrBridge.configure(
               request.enabled,
-              request.liveAudioFallback
+              request.liveAudioFallback,
+              request.sidecarUrl
             );
             return { ok: true, liveAsrState };
           }

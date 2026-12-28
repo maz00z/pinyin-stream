@@ -1,15 +1,25 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["asr_sidecar"]
+
 [project]
-name = "kisskh-asr-sidecar"
-version = "0.1.0"
-description = "Local Windows WASAPI loopback + SenseVoiceSmall Mandarin live ASR WebSocket sidecar"
+name = "pinyin-stream-sidecar"
+version = "2.1.0"
+description = "Local-first 0ms-lag Mandarin VOD lookahead ASR, offline CC-CEDICT, and Anki scene clipper sidecar"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "aiohttp>=3.11.0",
   "numpy>=2.1.0",
-  "pyaudiowpatch>=0.2.12.7",
+  "pyaudiowpatch>=0.2.12.7; sys_platform == 'win32'",
   "pydantic>=2.10.0",
   "sherpa-onnx>=1.10.30",
 ]
+
+[project.scripts]
+pinyin-stream = "asr_sidecar.__main__:main"
 
 [project.optional-dependencies]
 cuda = [
@@ -18,6 +28,7 @@ cuda = [
 
 [dependency-groups]
 dev = [
+  "hypothesis>=6.122.0",
   "pyright>=1.1.390",
   "pytest>=8.3.4",
   "ruff>=0.8.4",
