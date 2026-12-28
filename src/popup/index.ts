@@ -21,6 +21,7 @@ interface PopupElements {
   readonly toggleAutoplay: HTMLInputElement;
   readonly toggleResume: HTMLInputElement;
   readonly toggleLiveAsr: HTMLInputElement;
+  readonly toggleLiveAudioFallback: HTMLInputElement;
   readonly liveAsrHint: HTMLElement;
   readonly togglePinyin: HTMLInputElement;
   readonly toggleAutoSearch: HTMLInputElement;
@@ -77,6 +78,7 @@ function getElements(): PopupElements {
     toggleAutoplay: requireElement("toggle-autoplay", HTMLInputElement),
     toggleResume: requireElement("toggle-resume", HTMLInputElement),
     toggleLiveAsr: requireElement("toggle-live-asr", HTMLInputElement),
+    toggleLiveAudioFallback: requireElement("toggle-live-audio-fallback", HTMLInputElement),
     liveAsrHint: requireElement("live-asr-hint", HTMLElement),
     togglePinyin: requireElement("toggle-pinyin", HTMLInputElement),
     toggleAutoSearch: requireElement("toggle-auto-search", HTMLInputElement),
@@ -150,6 +152,7 @@ function applySettingsToInputs(el: PopupElements, settings: UserSettings): void 
   el.toggleAutoplay.checked = settings.autoplayNext;
   el.toggleResume.checked = settings.autoResume;
   el.toggleLiveAsr.checked = settings.liveAsrEnabled;
+  el.toggleLiveAudioFallback.checked = settings.liveAudioFallbackEnabled;
   el.togglePinyin.checked = settings.pinyinEnabled;
   el.toggleAutoSearch.checked = settings.autoSearchCaptions;
   el.toggleToneColors.checked = settings.toneColors;
@@ -174,6 +177,7 @@ function readSettingsFromInputs(el: PopupElements, current: UserSettings): UserS
     autoplayNext: el.toggleAutoplay.checked,
     autoResume: el.toggleResume.checked,
     liveAsrEnabled: el.toggleLiveAsr.checked,
+    liveAudioFallbackEnabled: el.toggleLiveAudioFallback.checked,
     pinyinEnabled: el.togglePinyin.checked,
     autoSearchCaptions: el.toggleAutoSearch.checked,
     allowTranslatedCaptions: current.allowTranslatedCaptions,
@@ -358,6 +362,7 @@ async function initPopup(): Promise<void> {
     el.toggleAutoplay,
     el.toggleResume,
     el.toggleLiveAsr,
+    el.toggleLiveAudioFallback,
     el.togglePinyin,
     el.toggleAutoSearch,
     el.toggleToneColors,

@@ -93,6 +93,11 @@ def plan_next_chunk(
             return None
 
     if cursor < target_limit - 0.5:
+        remaining = target_limit - cursor
+        at_video_end = duration > 1.0 and target_limit >= duration - 0.5
+        # Avoid spawning 1–5s ffmpeg slivers as current_time creeps forward; wait for >=15s gap.
+        if cursor > current_time + 20.0 and remaining < 15.0 and not at_video_end:
+            return None
         chunk_len = INITIAL_CHUNK_SEC if abs(cursor - current_time) < 2.0 else STEADY_CHUNK_SEC
         return (cursor, min(cursor + chunk_len, target_limit))
     return None

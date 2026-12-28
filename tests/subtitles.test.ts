@@ -1,5 +1,5 @@
 import { JSDOM } from "jsdom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MandarinSubtitleOverlay } from "../src/content/subtitles";
 import {
   alignAnnotatedTokensToTimings,
@@ -8,6 +8,7 @@ import {
   classifyTrackLanguage,
   containsChinese,
   findActiveCue,
+  findActiveCueWithLinger,
   formatAnnotatedPinyin,
   parseSubtitleText
 } from "../src/core/subtitles";
@@ -54,6 +55,9 @@ describe("Mandarin subtitle parser and pinyin annotator", () => {
     expect(findActiveCue(cues, 11.2, 0)?.text).toBe("第一句");
     expect(findActiveCue(cues, 14.0, 0)).toBeNull();
     expect(findActiveCue(cues, 14.0, 1.5)?.text).toBe("第一句");
+    expect(findActiveCueWithLinger(cues, 13.3, 0, 0.45)?.text).toBe("第一句");
+    expect(findActiveCueWithLinger(cues, 13.8, 0, 0.45)).toBeNull();
+    expect(findActiveCueWithLinger(cues, 15.1, 0, 0.45)?.text).toBe("第二句");
   });
 
   it("annotates Mandarin with accurate tones and polyphone resolution", () => {
@@ -127,6 +131,7 @@ describe("Mandarin subtitle parser and pinyin annotator", () => {
         toneColors: true,
         offsetSec: 0,
         liveAsrEnabled: true,
+        liveAudioFallbackEnabled: false,
         hoverPauseEnabled: true,
         hoverDictEnabled: false,
         karaokeEnabled: true
@@ -146,67 +151,93 @@ describe("Mandarin subtitle parser and pinyin annotator", () => {
     expect(rubies[1]?.classList.contains("kkx-tok-active")).toBe(true);
   });
 
-  it("pauses video on subtitle box hover and resumes only when paused by hover", () => {
-    const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="host"><video></video></div></body></html>`);
-    const { document } = dom.window;
-    const host = document.getElementById("host");
-    const video = document.querySelector("video");
-    if (!host || !video) {
-      throw new Error("Expected fixture host and video elements");
-    }
+  it("pauses video on subtitle box hover, freezes overlay while hovered, and debounces leave", () => {
+    vi.useFakeTimers();
+    try {
+      const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="host"><video></video></div></body></html>`);
+      const { document } = dom.window;
+      const host = document.getElementById("host");
+      const video = document.querySelector("video");
+      if (!host || !video) {
+        throw new Error("Expected fixture host and video elements");
+      }
 
-    let isPaused = false;
-    let pauseCalls = 0;
-    let playCalls = 0;
-    Object.defineProperty(video, "currentTime", { value: 10.2, writable: true });
-    Object.defineProperty(video, "paused", { get: () => isPaused });
-    Object.defineProperty(video, "ended", { get: () => false });
-    video.pause = () => {
-      pauseCalls += 1;
-      isPaused = true;
-    };
-    video.play = () => {
-      playCalls += 1;
-      isPaused = false;
-      return Promise.resolve();
-    };
+      let isPaused = false;
+      let pauseCalls = 0;
+      let playCalls = 0;
+      let currentTime = 11.95;
+      Object.defineProperty(video, "currentTime", {
+        get: () => currentTime,
+        set: (v: number) => {
+          currentTime = v;
+        }
+      });
+      Object.defineProperty(video, "paused", { get: () => isPaused });
+      Object.defineProperty(video, "ended", { get: () => false });
+      video.pause = () => {
+        pauseCalls += 1;
+        isPaused = true;
+      };
+      video.play = () => {
+        playCalls += 1;
+        isPaused = false;
+        return Promise.resolve();
+      };
 
-    const overlay = new MandarinSubtitleOverlay();
-    overlay.mergeLookaheadCues("ep-hover", 0, 60, 60, [
-      { startSec: 10.0, endSec: 12.0, text: "你好" }
-    ]);
-    overlay.render(
-      document,
-      video,
-      {
+      const overlay = new MandarinSubtitleOverlay();
+      overlay.mergeLookaheadCues("ep-hover", 0, 60, 60, [
+        { startSec: 10.0, endSec: 12.0, text: "你好" }
+      ]);
+      const baseConfig = {
         enabled: true,
-        mode: "pinyin_hanzi",
+        mode: "pinyin_hanzi" as const,
         toneColors: true,
         offsetSec: 0,
         liveAsrEnabled: true,
+        liveAudioFallbackEnabled: false,
         hoverPauseEnabled: true,
         hoverDictEnabled: false,
         karaokeEnabled: false
-      },
-      host
-    );
+      };
+      overlay.render(document, video, baseConfig, host);
 
-    const box = host.querySelector<HTMLElement>(".kkx-sub-box");
-    expect(box).not.toBeNull();
+      const overlayEl = host.querySelector<HTMLElement>("#kkx-sub-overlay");
+      const box = host.querySelector<HTMLElement>(".kkx-sub-box");
+      expect(box).not.toBeNull();
+      expect(overlayEl?.hidden).toBe(false);
 
-    box?.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: false }));
-    expect(pauseCalls).toBe(1);
-    expect(overlay.isPausedByHover()).toBe(true);
+      box?.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: false }));
+      expect(pauseCalls).toBe(1);
+      expect(overlay.isPausedByHover()).toBe(true);
 
-    box?.dispatchEvent(new dom.window.MouseEvent("mouseleave", { bubbles: false }));
-    expect(playCalls).toBe(1);
-    expect(overlay.isPausedByHover()).toBe(false);
+      currentTime = 18.0;
+      overlay.render(document, video, baseConfig, host);
+      expect(overlayEl?.hidden).toBe(false);
 
-    isPaused = true;
-    box?.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: false }));
-    expect(pauseCalls).toBe(1);
-    expect(overlay.isPausedByHover()).toBe(false);
-    box?.dispatchEvent(new dom.window.MouseEvent("mouseleave", { bubbles: false }));
-    expect(playCalls).toBe(1);
+      box?.dispatchEvent(new dom.window.MouseEvent("mouseleave", { bubbles: false }));
+      expect(playCalls).toBe(0);
+      vi.advanceTimersByTime(260);
+      expect(playCalls).toBe(1);
+      expect(overlay.isPausedByHover()).toBe(false);
+
+      isPaused = true;
+      currentTime = 10.5;
+      overlay.render(document, video, baseConfig, host);
+      box?.dispatchEvent(new dom.window.MouseEvent("mouseenter", { bubbles: false }));
+      expect(pauseCalls).toBe(1);
+      expect(overlay.isPausedByHover()).toBe(false);
+      box?.dispatchEvent(new dom.window.MouseEvent("mouseleave", { bubbles: false }));
+      vi.advanceTimersByTime(260);
+      expect(playCalls).toBe(1);
+
+      overlay.clearLookahead();
+      overlay.setLiveCaption("测试现场音频", true, 50, 10.5);
+      overlay.render(document, video, baseConfig, host);
+      expect(overlayEl?.hidden).toBe(true);
+      overlay.render(document, video, { ...baseConfig, liveAudioFallbackEnabled: true }, host);
+      expect(overlayEl?.hidden).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

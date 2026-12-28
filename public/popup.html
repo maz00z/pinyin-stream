@@ -37,10 +37,18 @@
 
       <label class="toggle-row">
         <div>
-          <span class="toggle-title">Live Mandarin Audio ASR</span>
-          <span class="toggle-hint" id="live-asr-hint">Connects to local sidecar (port 8766)</span>
+          <span class="toggle-title">VOD Lookahead (0ms Mandarin)</span>
+          <span class="toggle-hint" id="live-asr-hint">Pre-transcribes ahead via local sidecar (port 8766)</span>
         </div>
         <input type="checkbox" id="toggle-live-asr" />
+      </label>
+
+      <label class="toggle-row">
+        <div>
+          <span class="toggle-title">Live Speaker Audio Fallback</span>
+          <span class="toggle-hint">Optional: live streams / DRM only (OFF by default)</span>
+        </div>
+        <input type="checkbox" id="toggle-live-audio-fallback" />
       </label>
 
       <label class="toggle-row">

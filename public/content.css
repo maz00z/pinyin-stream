@@ -82,6 +82,13 @@ app-drama mat-video .videoplayer,
   position: relative !important;
 }
 
+.kkx-sub-overlay[hidden],
+.kkx-dict-popover[hidden],
+.kkx-sub-badge[hidden],
+.kkx-clip-btn[hidden] {
+  display: none !important;
+}
+
 .kkx-sub-overlay {
   position: absolute;
   left: 50%;
@@ -290,6 +297,15 @@ html.kkx-blur-en video::cue {
   text-align: left;
   z-index: 30;
   pointer-events: auto;
+}
+
+.kkx-dict-popover::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 14px;
 }
 
 .kkx-dict-header {

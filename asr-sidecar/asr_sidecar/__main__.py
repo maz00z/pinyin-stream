@@ -35,6 +35,12 @@ def main() -> None:
         help="Live WASAPI loopback decoder mode (default: sensevoice)",
     )
     parser.add_argument(
+        "--enable-live-audio",
+        action="store_true",
+        default=False,
+        help="Start live WASAPI speaker-loopback ASR on boot (default: off; opt-in via UI)",
+    )
+    parser.add_argument(
         "--models-dir",
         type=Path,
         default=Path(__file__).resolve().parent.parent / "models",
@@ -64,6 +70,7 @@ def main() -> None:
         engine_name=engine_choice,
         whisper_model=str(args.whisper_model),
         live_mode=live_mode,
+        enable_live_audio=bool(args.enable_live_audio),
     )
     try:
         asyncio.run(server.run())

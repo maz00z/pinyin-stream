@@ -11,7 +11,7 @@ import {
   classifyKaraokeTokenState,
   classifyTrackLanguage,
   containsChinese,
-  findActiveCue,
+  findActiveCueWithLinger,
   formatAnnotatedPinyin,
   parseSubtitleText,
   SAMPLE_MANDARIN_CUE,
@@ -25,6 +25,7 @@ export interface SubtitleOverlayConfig {
   readonly toneColors: boolean;
   readonly offsetSec: number;
   readonly liveAsrEnabled: boolean;
+  readonly liveAudioFallbackEnabled: boolean;
   readonly hoverPauseEnabled: boolean;
   readonly hoverDictEnabled: boolean;
   readonly karaokeEnabled: boolean;
@@ -90,6 +91,9 @@ interface OverlayDomParts {
 
 const OVERLAY_ID = "kkx-sub-overlay";
 const LIVE_CAPTION_TTL_MS = 6_500;
+const CUE_LINGER_PLAYING_SEC = 0.45;
+const CUE_LINGER_PAUSED_SEC = 1.2;
+const HOVER_LEAVE_DEBOUNCE_MS = 240;
 
 function readActiveCueText(
   track: TextTrack
@@ -235,6 +239,8 @@ export class MandarinSubtitleOverlay {
   private lastConfig: SubtitleOverlayConfig | null = null;
   private overlayParts: OverlayDomParts | null = null;
   private pausedByHover = false;
+  private isPointerOverBox = false;
+  private hoverLeaveTimer: ReturnType<typeof setTimeout> | null = null;
   private currentZhText = "";
   private hoveredCharIdx: number | null = null;
   private karaokeNodes: KaraokeNodeRef[] = [];
@@ -249,6 +255,11 @@ export class MandarinSubtitleOverlay {
   }
 
   public clearHoverPause(): void {
+    if (this.hoverLeaveTimer !== null) {
+      clearTimeout(this.hoverLeaveTimer);
+      this.hoverLeaveTimer = null;
+    }
+    this.isPointerOverBox = false;
     if (this.pausedByHover) {
       this.pausedByHover = false;
       this.callbacks.onHoverPauseChange?.(false);
@@ -391,8 +402,12 @@ export class MandarinSubtitleOverlay {
     return list;
   }
 
-  public getStatus(video: HTMLVideoElement | null, liveAsrEnabled: boolean): SubtitleOverlayStatus {
-    const activeSource = this.resolveActiveSource(video, liveAsrEnabled);
+  public getStatus(
+    video: HTMLVideoElement | null,
+    liveAsrEnabled: boolean,
+    liveAudioFallbackEnabled = false
+  ): SubtitleOverlayStatus {
+    const activeSource = this.resolveActiveSource(video, liveAsrEnabled, liveAudioFallbackEnabled);
     return {
       customCuesCount: this.customCues.length,
       customFileName: this.customFileName,
@@ -480,14 +495,23 @@ export class MandarinSubtitleOverlay {
 
     const parts = this.ensureOverlayElement(doc, host);
     if (!config.enabled) {
+      this.clearHoverPause();
       parts.overlay.hidden = true;
       parts.popover.hidden = true;
+      parts.contentEl.textContent = "";
+      this.currentZhText = "";
       this.lastRenderSignature = "";
+      this.karaokeNodes = [];
       return;
     }
 
     const nowMs = Date.now();
     const isPreview = nowMs < this.previewUntilMs;
+
+    if (this.isPointerOverBox && this.currentZhText.length > 0 && !isPreview) {
+      parts.overlay.hidden = false;
+      return;
+    }
 
     let zhText: string | null = null;
     let enText: string | null = null;
@@ -502,6 +526,7 @@ export class MandarinSubtitleOverlay {
       enText = SAMPLE_MANDARIN_CUE.en;
       badgeText = "PinyinStream Preview • Hover any word to define • Press S to clip";
     } else if (video) {
+      const lingerSec = video.paused ? CUE_LINGER_PAUSED_SEC : CUE_LINGER_PLAYING_SEC;
       const { zhTrack, enTrack } = this.findLanguageTracks(video);
       const lookaheadCoversNow =
         config.liveAsrEnabled &&
@@ -509,7 +534,12 @@ export class MandarinSubtitleOverlay {
         this.isTimeCoveredByLookahead(video.currentTime);
 
       if (this.customCues.length > 0) {
-        const cue = findActiveCue(this.customCues, video.currentTime, config.offsetSec);
+        const cue = findActiveCueWithLinger(
+          this.customCues,
+          video.currentTime,
+          config.offsetSec,
+          lingerSec
+        );
         if (cue) {
           zhText = cue.text;
           cueStartSec = Math.max(0, cue.startSec + config.offsetSec);
@@ -529,7 +559,12 @@ export class MandarinSubtitleOverlay {
           this.lastCueStartSec = activeZh.startSec;
         }
       } else if (lookaheadCoversNow) {
-        const cue = findActiveCue(this.lookaheadCues, video.currentTime, config.offsetSec);
+        const cue = findActiveCueWithLinger(
+          this.lookaheadCues,
+          video.currentTime,
+          config.offsetSec,
+          lingerSec
+        );
         if (cue) {
           zhText = cue.text;
           cueStartSec = Math.max(0, cue.startSec + config.offsetSec);
@@ -540,6 +575,7 @@ export class MandarinSubtitleOverlay {
         }
       } else if (
         config.liveAsrEnabled &&
+        config.liveAudioFallbackEnabled &&
         this.liveCaption !== null &&
         nowMs < this.liveCaption.expiresAtMs
       ) {
@@ -574,6 +610,9 @@ export class MandarinSubtitleOverlay {
     if (zhText === null) {
       parts.overlay.hidden = true;
       parts.popover.hidden = true;
+      parts.contentEl.textContent = "";
+      this.currentZhText = "";
+      this.hoveredCharIdx = null;
       this.lastRenderSignature = "";
       this.karaokeNodes = [];
       return;
@@ -915,7 +954,8 @@ export class MandarinSubtitleOverlay {
 
   private resolveActiveSource(
     video: HTMLVideoElement | null,
-    liveAsrEnabled: boolean
+    liveAsrEnabled: boolean,
+    liveAudioFallbackEnabled: boolean
   ): "custom_srt" | "native_zh_track" | "lookahead" | "live_asr" | "preview" | "none" {
     const now = Date.now();
     if (now < this.previewUntilMs) {
@@ -935,7 +975,12 @@ export class MandarinSubtitleOverlay {
     ) {
       return "lookahead";
     }
-    if (liveAsrEnabled && this.liveCaption !== null && now < this.liveCaption.expiresAtMs) {
+    if (
+      liveAsrEnabled &&
+      liveAudioFallbackEnabled &&
+      this.liveCaption !== null &&
+      now < this.liveCaption.expiresAtMs
+    ) {
       return "live_asr";
     }
     return "none";
@@ -1017,6 +1062,11 @@ export class MandarinSubtitleOverlay {
     box.appendChild(contentEl);
 
     box.addEventListener("mouseenter", () => {
+      if (this.hoverLeaveTimer !== null) {
+        clearTimeout(this.hoverLeaveTimer);
+        this.hoverLeaveTimer = null;
+      }
+      this.isPointerOverBox = true;
       const video = this.activeVideo;
       if (
         this.lastConfig?.hoverPauseEnabled &&
@@ -1031,16 +1081,23 @@ export class MandarinSubtitleOverlay {
     });
 
     box.addEventListener("mouseleave", () => {
-      popover.hidden = true;
-      this.hoveredCharIdx = null;
-      this.clearWordHighlights(contentEl);
-      if (this.pausedByHover) {
-        this.pausedByHover = false;
-        this.callbacks.onHoverPauseChange?.(false);
-        if (this.activeVideo && this.activeVideo.paused && !this.activeVideo.ended) {
-          void this.activeVideo.play().catch(() => undefined);
-        }
+      if (this.hoverLeaveTimer !== null) {
+        clearTimeout(this.hoverLeaveTimer);
       }
+      this.hoverLeaveTimer = setTimeout(() => {
+        this.hoverLeaveTimer = null;
+        this.isPointerOverBox = false;
+        popover.hidden = true;
+        this.hoveredCharIdx = null;
+        this.clearWordHighlights(contentEl);
+        if (this.pausedByHover) {
+          this.pausedByHover = false;
+          this.callbacks.onHoverPauseChange?.(false);
+          if (this.activeVideo && this.activeVideo.paused && !this.activeVideo.ended) {
+            void this.activeVideo.play().catch(() => undefined);
+          }
+        }
+      }, HOVER_LEAVE_DEBOUNCE_MS);
     });
 
     contentEl.addEventListener("mouseover", (event) => {

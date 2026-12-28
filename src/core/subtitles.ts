@@ -269,6 +269,52 @@ export function findActiveCue(
   return null;
 }
 
+export function findActiveCueWithLinger(
+  cues: readonly SubtitleCue[],
+  currentTimeSec: number,
+  offsetSec = 0,
+  lingerSec = 0.45
+): SubtitleCue | null {
+  const exact = findActiveCue(cues, currentTimeSec, offsetSec);
+  if (exact) {
+    return exact;
+  }
+  if (lingerSec <= 0 || cues.length === 0 || !Number.isFinite(currentTimeSec)) {
+    return null;
+  }
+
+  const target = currentTimeSec - offsetSec;
+  let lo = 0;
+  let hi = cues.length - 1;
+  let candidateIndex = -1;
+
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const cue = cues[mid];
+    if (!cue) {
+      break;
+    }
+    if (cue.startSec <= target) {
+      candidateIndex = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  if (candidateIndex < 0) {
+    return null;
+  }
+  const prev = cues[candidateIndex];
+  if (!prev) {
+    return null;
+  }
+  if (target > prev.endSec && target - prev.endSec <= lingerSec) {
+    return prev;
+  }
+  return null;
+}
+
 export const SAMPLE_MANDARIN_CUE: { readonly zh: string; readonly en: string } = {
   zh: "你好，我今天没时间喝手冲咖啡。",
   en: "Hi, I don't have time to drink pour-over coffee today."

@@ -95,6 +95,12 @@ def test_lookahead_chunk_planner_and_overlap_dedup() -> None:
     second = plan_next_chunk([(100.0, 120.0)], current_time=100.0, duration=2000.0)
     assert second == (120.0, 165.0)
 
+    sliver = plan_next_chunk([(100.0, 215.0)], current_time=100.0, duration=2000.0)
+    assert sliver is None
+
+    tail = plan_next_chunk([(1900.0, 1995.0)], current_time=1900.0, duration=2000.0)
+    assert tail == (1995.0, 2000.0)
+
     assert covered_until([(100.0, 120.0), (119.8, 165.0)], 105.0) == 165.0
     assert merge_intervals([(10.0, 20.0), (19.9, 40.0), (60.0, 80.0)]) == [
         (10.0, 40.0),
@@ -406,6 +412,8 @@ def test_aiohttp_unified_server_routes_cors_anki_and_ws(tmp_path: Path) -> None:
                     state_data = await resp.json()
                     assert state_data["engine"] == "sensevoice"
                     assert state_data["live_mode"] == "sensevoice"
+                    assert state_data["live_audio_enabled"] is False
+                    assert state_data["status"]["device_name"] == "lookahead-only"
 
                 async with session.get(
                     f"{base_url}/dict",

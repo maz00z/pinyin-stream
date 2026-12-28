@@ -17,6 +17,7 @@ describe("Tier 1 + Tier 2 schemas and dictionary helpers", () => {
     expect(parsed).toEqual(DEFAULT_SETTINGS);
     expect(parsed.hoverPauseEnabled).toBe(true);
     expect(parsed.hoverDictEnabled).toBe(true);
+    expect(parsed.liveAudioFallbackEnabled).toBe(false);
     expect(parsed.blurEnglish).toBe(false);
     expect(parsed.karaokeEnabled).toBe(true);
     expect(parsed.ankiEnabled).toBe(false);
@@ -125,6 +126,15 @@ describe("Tier 1 + Tier 2 schemas and dictionary helpers", () => {
       glossary: "苏在在, 张陆让, 张龙曼=>张陆让"
     });
     expect(syncReq.type).toBe("sync_playback");
+
+    const liveAsrReq = BackgroundRequestSchema.parse({
+      type: "configure_live_asr",
+      enabled: true
+    });
+    expect(liveAsrReq.type).toBe("configure_live_asr");
+    if (liveAsrReq.type === "configure_live_asr") {
+      expect(liveAsrReq.liveAudioFallback).toBe(false);
+    }
 
     const dictReq = BackgroundRequestSchema.parse({
       type: "lookup_dict",

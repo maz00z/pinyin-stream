@@ -128,6 +128,7 @@ function mapWireCue(wire: z.infer<typeof LookaheadTimedCueWireSchema>): TimedCue
 
 export class LiveAsrBridge {
   private enabled = false;
+  private liveAudioFallback = false;
   private connected = false;
   private transport: "none" | "ws" | "http" = "none";
   private wsUrl = DEFAULT_WS_URL;
@@ -203,10 +204,32 @@ export class LiveAsrBridge {
     }
   }
 
-  public configure(enabled: boolean, wsUrl = DEFAULT_WS_URL): LiveAsrState {
+  private flushLiveAudioSetting(): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    try {
+      this.socket.send(
+        JSON.stringify({
+          type: "set_live_audio",
+          enabled: this.liveAudioFallback
+        })
+      );
+    } catch {
+      return;
+    }
+  }
+
+  public configure(
+    enabled: boolean,
+    liveAudioFallback = false,
+    wsUrl = DEFAULT_WS_URL
+  ): LiveAsrState {
     const urlChanged = wsUrl !== this.wsUrl;
+    const liveAudioChanged = liveAudioFallback !== this.liveAudioFallback;
     this.wsUrl = wsUrl;
     this.enabled = enabled;
+    this.liveAudioFallback = liveAudioFallback;
 
     if (!enabled) {
       this.disconnect();
@@ -216,6 +239,8 @@ export class LiveAsrBridge {
     if (urlChanged || (!this.connected && this.socket === null && this.httpPollTimer === null)) {
       this.disconnect();
       this.connect();
+    } else if (liveAudioChanged) {
+      this.flushLiveAudioSetting();
     }
     return this.getState();
   }
@@ -317,7 +342,7 @@ export class LiveAsrBridge {
         void this.broadcastStatus();
       }
 
-      if (parsed.data.caption && parsed.data.seq !== this.lastHttpSeq) {
+      if (this.liveAudioFallback && parsed.data.caption && parsed.data.seq !== this.lastHttpSeq) {
         this.lastHttpSeq = parsed.data.seq;
         this.lastLatencyMs = parsed.data.caption.latency_ms;
         void this.broadcastCaption({
@@ -371,6 +396,7 @@ export class LiveAsrBridge {
         this.connected = true;
         this.transport = "ws";
         this.lastError = null;
+        this.flushLiveAudioSetting();
         this.flushPendingSync();
         void this.broadcastStatus();
       });
@@ -415,6 +441,9 @@ export class LiveAsrBridge {
               });
               return;
             case "caption":
+              if (!this.liveAudioFallback) {
+                return;
+              }
               this.lastLatencyMs = parsed.data.latency_ms;
               void this.broadcastCaption({
                 text: parsed.data.text,

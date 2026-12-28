@@ -218,7 +218,11 @@ class PinyinStreamController {
     try {
       const req: BackgroundRequest = {
         type: "configure_live_asr",
-        enabled: this.settings.liveAsrEnabled && this.settings.pinyinEnabled
+        enabled: this.settings.liveAsrEnabled && this.settings.pinyinEnabled,
+        liveAudioFallback:
+          this.settings.liveAsrEnabled &&
+          this.settings.pinyinEnabled &&
+          this.settings.liveAudioFallbackEnabled
       };
       const raw: unknown = await browser.runtime.sendMessage(req);
       const parsed = BackgroundResponseSchema.safeParse(raw);
@@ -383,7 +387,7 @@ class PinyinStreamController {
         this.applyEnglishBlurClass();
         this.applyLayout();
         await this.syncLiveAsrBridge();
-        if (!this.settings.liveAsrEnabled) {
+        if (!this.settings.liveAsrEnabled || !this.settings.liveAudioFallbackEnabled) {
           this.subtitles.clearLiveCaption();
         }
         if (glossaryChanged && this.boundVideo) {
@@ -479,7 +483,11 @@ class PinyinStreamController {
         return { ok: true };
       }
       case "live_asr_caption": {
-        if (this.settings.liveAsrEnabled && this.settings.pinyinEnabled) {
+        if (
+          this.settings.liveAsrEnabled &&
+          this.settings.liveAudioFallbackEnabled &&
+          this.settings.pinyinEnabled
+        ) {
           const videoTime = this.boundVideo ? this.boundVideo.currentTime : null;
           this.subtitles.setLiveCaption(
             request.text,
@@ -631,7 +639,11 @@ class PinyinStreamController {
       return;
     }
 
-    const status = this.subtitles.getStatus(video, this.settings.liveAsrEnabled);
+    const status = this.subtitles.getStatus(
+      video,
+      this.settings.liveAsrEnabled,
+      this.settings.liveAudioFallbackEnabled
+    );
     if (status.activeSource === "native_zh_track" || status.customCuesCount > 0) {
       this.autoSearchedEpisodeKey = episodeKey;
       return;
@@ -891,6 +903,7 @@ class PinyinStreamController {
         toneColors: this.settings.toneColors,
         offsetSec: this.settings.subtitleOffsetSec,
         liveAsrEnabled: this.settings.liveAsrEnabled,
+        liveAudioFallbackEnabled: this.settings.liveAudioFallbackEnabled,
         hoverPauseEnabled: this.settings.hoverPauseEnabled,
         hoverDictEnabled: this.settings.hoverDictEnabled,
         karaokeEnabled: this.settings.karaokeEnabled
@@ -1457,7 +1470,11 @@ class PinyinStreamController {
         ? Math.max(0, Date.now() - this.watchdogState.stalledSinceMs)
         : 0;
 
-    const subStatus = this.subtitles.getStatus(video, this.settings.liveAsrEnabled);
+    const subStatus = this.subtitles.getStatus(
+      video,
+      this.settings.liveAsrEnabled,
+      this.settings.liveAudioFallbackEnabled
+    );
 
     return {
       url: window.location.href,

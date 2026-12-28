@@ -19,6 +19,7 @@ from .protocol import (
     LookaheadCuesEvent,
     LookaheadStatusEvent,
     SaveClipWsCommand,
+    SetLiveAudioCommand,
     StatusEvent,
     SyncPlaybackCommand,
 )
@@ -60,6 +61,7 @@ class AsrWebSocketServer:
         engine_name: EngineChoice = "sensevoice",
         whisper_model: str = "large-v3-turbo",
         live_mode: LiveModeChoice = "sensevoice",
+        enable_live_audio: bool = False,
         clips_dir: Path | None = None,
         anki_url: str = "http://127.0.0.1:8765",
         auto_download_dict: bool = True,
@@ -68,6 +70,9 @@ class AsrWebSocketServer:
         self._port = port
         self._engine_name: EngineChoice = engine_name
         self._live_mode: LiveModeChoice = live_mode
+        self._enable_live_audio: bool = enable_live_audio
+        self._live_audio_running: bool = False
+        self._live_audio_lock = asyncio.Lock()
         self._clients: set[web.WebSocketResponse] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._seq = 0
@@ -82,13 +87,17 @@ class AsrWebSocketServer:
         self._http_client_logged = False
         self._last_status = StatusEvent(
             state="ready",
-            device_name="initializing",
+            device_name="lookahead-only" if not enable_live_audio else "initializing",
             model_name=(
                 "StreamingZipformer-zh-en"
                 if live_mode == "streaming"
                 else "SenseVoiceSmall-int8"
             ),
-            detail="Loading models...",
+            detail=(
+                "VOD Lookahead ready (live audio off)"
+                if not enable_live_audio
+                else "Loading models..."
+            ),
         )
         self._engine = LiveMandarinEngine(
             config=EngineConfig(models_root=models_root, live_mode=live_mode),
@@ -124,12 +133,41 @@ class AsrWebSocketServer:
     def clipper(self) -> SceneClipper:
         return self._clipper
 
+    @property
+    def live_audio_enabled(self) -> bool:
+        return self._enable_live_audio
+
+    async def set_live_audio(self, enabled: bool) -> None:
+        async with self._live_audio_lock:
+            self._enable_live_audio = enabled
+            if enabled:
+                if not self._live_audio_running:
+                    await asyncio.to_thread(self._engine.prepare)
+                    await asyncio.to_thread(self._engine.start)
+                    self._live_audio_running = True
+                    print("[asr-sidecar] Live WASAPI speaker audio enabled", flush=True)
+            else:
+                if self._live_audio_running:
+                    await asyncio.to_thread(self._engine.stop)
+                    self._live_audio_running = False
+                    print("[asr-sidecar] Live WASAPI speaker audio disabled", flush=True)
+                self._last_caption = None
+                self._last_status = StatusEvent(
+                    state="ready",
+                    device_name="lookahead-only",
+                    model_name=self._engine.model_name,
+                    detail="VOD Lookahead ready (live audio off)",
+                )
+                await self._broadcast(self._last_status.model_dump_json())
+
     def _schedule_broadcast(self, payload: str) -> None:
         loop = self._loop
         if loop is not None and not loop.is_closed():
             loop.call_soon_threadsafe(asyncio.create_task, self._broadcast(payload))
 
     def _handle_caption_threadsafe(self, event: CaptionEvent) -> None:
+        if not self._enable_live_audio:
+            return
         self._seq += 1
         self._last_caption = event
         self._schedule_broadcast(event.model_dump_json())
@@ -169,6 +207,7 @@ class AsrWebSocketServer:
                 "port": self._port,
                 "engine": self._engine_name,
                 "live_mode": self._live_mode,
+                "live_audio_enabled": self._enable_live_audio,
                 "dict_ready": self._dictionary.is_ready,
             }
         )
@@ -188,6 +227,7 @@ class AsrWebSocketServer:
                 "dict_ready": self._dictionary.is_ready,
                 "engine": self._engine_name,
                 "live_mode": self._live_mode,
+                "live_audio_enabled": self._enable_live_audio,
             }
         )
 
@@ -253,6 +293,12 @@ class AsrWebSocketServer:
             except ValidationError:
                 return
             self._lookahead.sync_playback(cmd)
+        elif msg_type == "set_live_audio":
+            try:
+                live_cmd = SetLiveAudioCommand.model_validate(data)
+            except ValidationError:
+                return
+            await self.set_live_audio(live_cmd.enabled)
         elif msg_type == "save_clip":
             try:
                 clip_cmd = SaveClipWsCommand.model_validate(data)
@@ -315,8 +361,10 @@ class AsrWebSocketServer:
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
         self._dictionary.start_background_load()
-        self._engine.prepare()
-        self._engine.start()
+        if self._enable_live_audio:
+            self._engine.prepare()
+            self._engine.start()
+            self._live_audio_running = True
         self._lookahead.start()
 
         app = self.build_app()
@@ -327,7 +375,8 @@ class AsrWebSocketServer:
 
         print(
             f"[asr-sidecar] Server ready at ws://{self._host}:{self._port} "
-            f"(engine={self._engine_name}, live_mode={self._live_mode})",
+            f"(engine={self._engine_name}, live_mode={self._live_mode}, "
+            f"live_audio={'on' if self._enable_live_audio else 'off'})",
             flush=True,
         )
         try:
@@ -338,4 +387,6 @@ class AsrWebSocketServer:
             self._clients.clear()
             await runner.cleanup()
             self._lookahead.stop()
-            self._engine.stop()
+            if self._live_audio_running:
+                self._engine.stop()
+                self._live_audio_running = False

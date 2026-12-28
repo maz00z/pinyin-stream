@@ -83,6 +83,11 @@ class SyncPlaybackCommand(BaseModel):
     glossary: str = ""
 
 
+class SetLiveAudioCommand(BaseModel):
+    type: Literal["set_live_audio"]
+    enabled: bool
+
+
 class DictSegment(BaseModel):
     model_config = ConfigDict(strict=True)
 

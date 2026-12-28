@@ -22,6 +22,7 @@ export const UserSettingsSchema = z.object({
   autoSearchCaptions: z.boolean().default(true),
   allowTranslatedCaptions: z.boolean().default(false),
   liveAsrEnabled: z.boolean().default(true),
+  liveAudioFallbackEnabled: z.boolean().default(false),
   wyzieApiKey: z.string().default(""),
   hoverPauseEnabled: z.boolean().default(true),
   hoverDictEnabled: z.boolean().default(true),
@@ -434,7 +435,8 @@ export const BackgroundRequestSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("configure_live_asr"),
-    enabled: z.boolean()
+    enabled: z.boolean(),
+    liveAudioFallback: z.boolean().default(false)
   }),
   z.object({
     type: z.literal("get_live_asr_status")

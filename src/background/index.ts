@@ -15,7 +15,7 @@ import { DEFAULT_HTTP_BASE_URL, LiveAsrBridge } from "./live-asr-bridge";
 const liveAsrBridge = new LiveAsrBridge();
 
 void loadSettings().then((settings) => {
-  liveAsrBridge.configure(settings.liveAsrEnabled);
+  liveAsrBridge.configure(settings.liveAsrEnabled, settings.liveAudioFallbackEnabled);
 });
 
 browser.runtime.onConnect.addListener((port) => {
@@ -124,7 +124,10 @@ browser.runtime.onMessage.addListener(
             return { ok: true, captionContent };
           }
           case "configure_live_asr": {
-            const liveAsrState = liveAsrBridge.configure(request.enabled);
+            const liveAsrState = liveAsrBridge.configure(
+              request.enabled,
+              request.liveAudioFallback
+            );
             return { ok: true, liveAsrState };
           }
           case "get_live_asr_status": {
