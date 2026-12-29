@@ -15,30 +15,28 @@
           <p class="subtitle" id="status-text">Checking active tab...</p>
         </div>
       </div>
-      <button type="button" class="pill-btn" id="btn-preview-pinyin" title="Show 8s sample overlay">
+      <button type="button" class="ghost-btn" id="btn-preview-pinyin" title="Show 8s sample overlay">
         Preview
       </button>
     </header>
 
-    <section class="callout-card" id="enable-site-card" hidden>
-      <div class="callout-title" id="enable-site-title">Enable on This Site</div>
+    <section class="callout" id="enable-site-card" hidden>
+      <div class="callout-title" id="enable-site-title">Enable on this site</div>
       <p class="callout-hint" id="enable-site-hint">
-        Grant one-time permission to overlay subtitles &amp; hover dictionary on this page.
+        Grant one-time permission to overlay subtitles &amp; dictionary on this page.
       </p>
       <button type="button" class="btn btn-primary btn-full" id="btn-enable-site">
         Enable on This Site
       </button>
     </section>
 
-    <section class="callout-card callout-card-warn" id="sidecar-setup-card" hidden>
-      <div class="callout-title">Local AI Engine Offline</div>
-      <p class="callout-hint">
-        Run once in a terminal for 0ms captions + offline dictionary:
-      </p>
+    <section class="callout callout-warn" id="sidecar-setup-card" hidden>
+      <div class="callout-title">Local engine offline</div>
+      <p class="callout-hint">Run once in a terminal for 0ms captions &amp; offline dictionary:</p>
       <code class="callout-code">uvx --from "git+https://github.com/maz00z/pinyin-stream#subdirectory=asr-sidecar" pinyin-stream</code>
       <div class="callout-actions">
-        <button type="button" class="mini-btn mini-btn-accent" id="btn-copy-launch-cmd">
-          Copy Launch Command
+        <button type="button" class="mini-btn mini-btn-primary" id="btn-copy-launch-cmd">
+          Copy command
         </button>
         <button type="button" class="mini-btn" id="btn-reconnect-sidecar">Reconnect</button>
       </div>
@@ -58,63 +56,47 @@
 
     <main class="tab-panels">
       <section class="tab-panel" data-panel="watch">
-        <div class="metrics" id="metrics-panel" hidden>
-          <div class="metric">
-            <span class="metric-label">Episode</span>
-            <span class="metric-value" id="metric-episode">—</span>
-          </div>
-          <div class="metric">
-            <span class="metric-label">Buffer</span>
-            <span class="metric-value" id="metric-playback">—</span>
-          </div>
-          <div class="metric">
-            <span class="metric-label">Recoveries</span>
-            <span class="metric-value" id="metric-recoveries">0</span>
-          </div>
+        <div class="meta-line" id="metrics-panel" hidden>
+          <span class="meta-item" id="metric-episode">—</span>
+          <span class="meta-sep">·</span>
+          <span class="meta-item" id="metric-playback">—</span>
+          <span class="meta-sep">·</span>
+          <span class="meta-item"><span id="metric-recoveries">0</span> recoveries</span>
         </div>
 
         <div class="primary-actions">
-          <button type="button" class="btn btn-primary" id="btn-save-clip">Save Clip (S)</button>
-          <button type="button" class="btn" id="btn-next">Next Episode</button>
+          <button type="button" class="btn btn-primary" id="btn-save-clip">
+            <span>Save clip</span>
+            <kbd>S</kbd>
+          </button>
+          <button type="button" class="btn" id="btn-next">Next episode</button>
         </div>
 
-        <div class="card">
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Subtitle Overlay (P)</span>
-              <span class="toggle-hint">Keys: P toggle • R replay • S clip</span>
-            </div>
+        <div class="group">
+          <label class="row">
+            <span class="row-label">Subtitle overlay <kbd>P</kbd></span>
             <input type="checkbox" class="switch" id="toggle-pinyin" />
           </label>
 
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Blur English (E)</span>
-              <span class="toggle-hint">Hide English until hovered</span>
-            </div>
+          <label class="row">
+            <span class="row-label">Blur English <kbd>E</kbd></span>
             <input type="checkbox" class="switch" id="toggle-blur-english" />
           </label>
 
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Tone Colors</span>
-              <span class="toggle-hint">1 Red • 2 Amber • 3 Green • 4 Blue</span>
-            </div>
+          <label class="row">
+            <span class="row-label">Tone colors</span>
             <input type="checkbox" class="switch" id="toggle-tone-colors" />
           </label>
 
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Word Spotlight</span>
-              <span class="toggle-hint">Highlight each spoken syllable</span>
-            </div>
+          <label class="row">
+            <span class="row-label">Word spotlight</span>
             <input type="checkbox" class="switch" id="toggle-karaoke" />
           </label>
         </div>
 
-        <div class="card card-compact">
-          <div class="select-row">
-            <label for="select-target-language" class="toggle-title">Language</label>
+        <div class="group">
+          <div class="row">
+            <label for="select-target-language" class="row-label">Language</label>
             <select id="select-target-language" class="select-input">
               <option value="zh">Mandarin (Pinyin)</option>
               <option value="ja">Japanese (Furigana)</option>
@@ -123,13 +105,13 @@
             </select>
           </div>
 
-          <div class="select-row">
-            <label for="select-pinyin-mode" class="toggle-title">Display</label>
+          <div class="row">
+            <label for="select-pinyin-mode" class="row-label">Display</label>
             <select id="select-pinyin-mode" class="select-input">
               <option value="pinyin_hanzi">Reading + Native</option>
-              <option value="pinyin_only">Reading Only</option>
+              <option value="pinyin_only">Reading only</option>
               <option value="pinyin_hanzi_en">Reading + Native + EN</option>
-              <option value="hanzi_only">Native Only</option>
+              <option value="hanzi_only">Native only</option>
             </select>
           </div>
         </div>
@@ -138,50 +120,39 @@
       </section>
 
       <section class="tab-panel" data-panel="learn" hidden>
-        <div class="card">
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Auto-Pause on Hover</span>
-              <span class="toggle-hint">Freeze video while reading a word</span>
-            </div>
+        <div class="group">
+          <label class="row">
+            <span class="row-label">Auto-pause on hover</span>
             <input type="checkbox" class="switch" id="toggle-hover-pause" />
           </label>
 
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Offline Dictionary</span>
-              <span class="toggle-hint">Instant definitions on word hover</span>
-            </div>
+          <label class="row">
+            <span class="row-label">Offline dictionary</span>
             <input type="checkbox" class="switch" id="toggle-hover-dict" />
           </label>
         </div>
 
-        <div class="card">
-          <div class="compact-field">
-            <label for="input-glossary" class="field-label">Character &amp; Name Glossary</label>
-            <div class="api-row">
-              <input
-                type="text"
-                id="input-glossary"
-                class="text-input"
-                placeholder="苏在在, 张陆让, 张龙曼=>张陆让"
-              />
-              <button type="button" class="mini-btn" id="btn-save-glossary">Save</button>
-            </div>
+        <div class="group group-pad">
+          <label for="input-glossary" class="field-label">Character &amp; name glossary</label>
+          <div class="field-row">
+            <input
+              type="text"
+              id="input-glossary"
+              class="text-input"
+              placeholder="苏在在, 张陆让, 张龙曼=>张陆让"
+            />
+            <button type="button" class="mini-btn" id="btn-save-glossary">Save</button>
           </div>
         </div>
 
-        <div class="card">
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Export Clips to Anki</span>
-              <span class="toggle-hint">Audio + frame via AnkiConnect</span>
-            </div>
+        <div class="group">
+          <label class="row">
+            <span class="row-label">Export clips to Anki</span>
             <input type="checkbox" class="switch" id="toggle-anki" />
           </label>
 
-          <div class="compact-field">
-            <div class="api-row">
+          <div class="group-pad-top">
+            <div class="field-row">
               <input
                 type="text"
                 id="input-anki-deck"
@@ -193,8 +164,8 @@
           </div>
         </div>
 
-        <div class="card">
-          <div class="field-label">Subtitle Files (.srt / .vtt)</div>
+        <div class="group group-pad">
+          <div class="field-label">Subtitle files (.srt / .vtt)</div>
           <div class="candidate-row" id="candidate-row" hidden>
             <select id="select-candidate" class="select-input select-full"></select>
           </div>
@@ -214,26 +185,26 @@
       </section>
 
       <section class="tab-panel" data-panel="setup" hidden>
-        <div class="card">
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">0ms Lookahead Engine</span>
-              <span class="toggle-hint" id="live-asr-hint">Pre-transcribes ahead locally</span>
-            </div>
+        <div class="group">
+          <label class="row">
+            <span class="row-stack">
+              <span class="row-label">0ms lookahead engine</span>
+              <span class="row-hint" id="live-asr-hint">Pre-transcribes ahead locally</span>
+            </span>
             <input type="checkbox" class="switch" id="toggle-live-asr" />
           </label>
 
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Live Speaker Audio</span>
-              <span class="toggle-hint">Optional fallback for live / DRM streams</span>
-            </div>
+          <label class="row">
+            <span class="row-stack">
+              <span class="row-label">Live speaker audio</span>
+              <span class="row-hint">Fallback for live or DRM streams</span>
+            </span>
             <input type="checkbox" class="switch" id="toggle-live-audio-fallback" />
           </label>
 
-          <div class="compact-field">
-            <label for="input-sidecar-url" class="field-label">Server URL (Local or LAN / Tailscale)</label>
-            <div class="api-row">
+          <div class="group-pad-top">
+            <label for="input-sidecar-url" class="field-label">Server URL (local or LAN / Tailscale)</label>
+            <div class="field-row">
               <input
                 type="url"
                 id="input-sidecar-url"
@@ -245,62 +216,44 @@
           </div>
         </div>
 
-        <div class="card">
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Theater Mode (T)</span>
-              <span class="toggle-hint">Full-width player on supported sites</span>
-            </div>
+        <div class="group">
+          <label class="row">
+            <span class="row-label">Theater mode <kbd>T</kbd></span>
             <input type="checkbox" class="switch" id="toggle-theater" />
           </label>
 
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Hide Sidebar</span>
-              <span class="toggle-hint">Cinema view in Theater Mode</span>
-            </div>
+          <label class="row">
+            <span class="row-label">Hide sidebar</span>
             <input type="checkbox" class="switch" id="toggle-hide-sidebar" />
           </label>
 
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Auto-Recover Stalls</span>
-              <span class="toggle-hint">Unstick stalled streams automatically</span>
-            </div>
+          <label class="row">
+            <span class="row-label">Auto-recover stalls</span>
             <input type="checkbox" class="switch" id="toggle-watchdog" />
           </label>
 
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Autoplay Next Episode</span>
-              <span class="toggle-hint">3s countdown when an episode ends</span>
-            </div>
+          <label class="row">
+            <span class="row-label">Autoplay next episode</span>
             <input type="checkbox" class="switch" id="toggle-autoplay" />
           </label>
 
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Resume Timestamp</span>
-              <span class="toggle-hint">Restore exact time after reloads</span>
-            </div>
+          <label class="row">
+            <span class="row-label">Resume timestamp</span>
             <input type="checkbox" class="switch" id="toggle-resume" />
           </label>
 
-          <div class="card-action-row">
-            <button type="button" class="btn btn-full" id="btn-recover">Recover Stream</button>
+          <div class="group-pad-top">
+            <button type="button" class="btn btn-full" id="btn-recover">Recover stream</button>
           </div>
         </div>
 
         <details class="api-details">
-          <summary>Advanced: Auto .srt Search &amp; Wyzie Key</summary>
-          <label class="toggle-row">
-            <div>
-              <span class="toggle-title">Auto-Find Native .srt</span>
-              <span class="toggle-hint">Native subtitles only</span>
-            </div>
+          <summary>Advanced: auto .srt search &amp; Wyzie key</summary>
+          <label class="row">
+            <span class="row-label">Auto-find native .srt</span>
             <input type="checkbox" class="switch" id="toggle-auto-search" />
           </label>
-          <div class="api-row">
+          <div class="field-row">
             <input
               type="password"
               id="input-wyzie-key"
@@ -315,8 +268,8 @@
 
     <footer class="footer">
       <div class="footer-links">
-        <button type="button" class="link-btn" id="btn-open-setup">Guided Setup</button>
-        <button type="button" class="link-btn" id="btn-copy-debug">Copy Debug</button>
+        <button type="button" class="link-btn" id="btn-open-setup">Guided setup</button>
+        <button type="button" class="link-btn" id="btn-copy-debug">Copy debug</button>
       </div>
       <span class="feedback" id="feedback"></span>
     </footer>
