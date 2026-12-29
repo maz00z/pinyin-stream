@@ -7,8 +7,8 @@ packages = ["asr_sidecar"]
 
 [project]
 name = "pinyin-stream-sidecar"
-version = "2.3.0"
-description = "Local-first 0ms-lag Mandarin VOD lookahead ASR, offline CC-CEDICT, and Anki scene clipper sidecar"
+version = "3.0.0"
+description = "Local-first 0ms-lag multi-language VOD lookahead ASR, offline CJK dictionaries (CC-CEDICT, JMdict, KengDic), and Anki scene clipper sidecar"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "aiohttp>=3.11.0",
@@ -16,6 +16,7 @@ dependencies = [
   "numpy>=2.1.0",
   "pyaudiowpatch>=0.2.12.7; sys_platform == 'win32'",
   "pydantic>=2.10.0",
+  "pykakasi>=2.3.0",
   "sherpa-onnx>=1.10.30",
   "yt-dlp>=2025.1.15",
 ]

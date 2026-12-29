@@ -13,6 +13,8 @@ from pydantic import ValidationError
 from .clipper import SceneClipper
 from .dictionary import CedictDictionary
 from .engine import EngineConfig, LiveMandarinEngine, LiveModeChoice
+from .japanese import JapaneseDictionary
+from .korean import KoreanDictionary
 from .languages import list_language_packs
 from .lookahead import VodLookaheadEngine
 from .protocol import (
@@ -26,6 +28,7 @@ from .protocol import (
     SyncPlaybackCommand,
     TabAudioControlCommand,
 )
+from .setup_api import build_setup_status, register_firefox_native_host, render_setup_html
 from .tab_audio import TabAudioDecoder, TabAudioPipeline
 from .transcriber import EngineChoice
 
@@ -74,6 +77,8 @@ class AsrWebSocketServer:
     ) -> None:
         self._host = host
         self._port = port
+        self._models_root = models_root
+        self._anki_url = anki_url
         self._engine_name: EngineChoice = engine_name
         self._live_mode: LiveModeChoice = live_mode
         self._enable_live_audio: bool = enable_live_audio
@@ -122,6 +127,14 @@ class AsrWebSocketServer:
             cedict_path=models_root / "cedict_ts.u8",
             auto_download=auto_download_dict,
         )
+        self._ja_dictionary = JapaneseDictionary(
+            models_root=models_root,
+            auto_download=auto_download_dict,
+        )
+        self._ko_dictionary = KoreanDictionary(
+            models_root=models_root,
+            auto_download=auto_download_dict,
+        )
         self._clipper = SceneClipper(
             clips_dir=clips_dir or (models_root.parent / "clips"),
             anki_url=anki_url,
@@ -144,6 +157,14 @@ class AsrWebSocketServer:
     @property
     def dictionary(self) -> CedictDictionary:
         return self._dictionary
+
+    @property
+    def ja_dictionary(self) -> JapaneseDictionary:
+        return self._ja_dictionary
+
+    @property
+    def ko_dictionary(self) -> KoreanDictionary:
+        return self._ko_dictionary
 
     @property
     def clipper(self) -> SceneClipper:
@@ -265,7 +286,11 @@ class AsrWebSocketServer:
         )
 
     async def _handle_languages(self, _request: web.Request) -> web.Response:
-        packs = list_language_packs(self._dictionary.is_ready)
+        packs = list_language_packs(
+            cedict_ready=self._dictionary.is_ready,
+            ja_ready=True,
+            ko_ready=True,
+        )
         return web.json_response(
             {
                 "ok": True,
@@ -275,14 +300,59 @@ class AsrWebSocketServer:
 
     async def _handle_dict(self, request: web.Request) -> web.Response:
         text = request.query.get("text", "")
-        segments = self._dictionary.segment_and_lookup(text)
+        lang = request.query.get("lang", "zh").strip().lower() or "zh"
+        if lang == "ja":
+            self._ja_dictionary.start_background_load()
+            segments = self._ja_dictionary.segment_and_lookup(text)
+            ready = self._ja_dictionary.is_ready
+        elif lang == "ko":
+            self._ko_dictionary.start_background_load()
+            segments = self._ko_dictionary.segment_and_lookup(text)
+            ready = self._ko_dictionary.is_ready
+        else:
+            segments = self._dictionary.segment_and_lookup(text)
+            ready = self._dictionary.is_ready
         return web.json_response(
             {
                 "ok": True,
-                "ready": self._dictionary.is_ready,
+                "language": lang,
+                "ready": ready,
                 "segments": [seg.model_dump() for seg in segments],
             }
         )
+
+    async def _handle_setup(self, _request: web.Request) -> web.Response:
+        return web.Response(
+            text=render_setup_html(),
+            content_type="text/html",
+            charset="utf-8",
+        )
+
+    async def _handle_setup_status(self, _request: web.Request) -> web.Response:
+        payload = await asyncio.to_thread(
+            build_setup_status,
+            models_root=self._models_root,
+            host=self._host,
+            port=self._port,
+            engine_name=self._engine_name,
+            cedict_ready=self._dictionary.is_ready,
+            cedict_entries=self._dictionary.entry_count,
+            ja_ready=self._ja_dictionary.is_ready,
+            ja_entries=self._ja_dictionary.entry_count,
+            ko_ready=self._ko_dictionary.is_ready,
+            ko_entries=self._ko_dictionary.entry_count,
+            extension_connected_clients=len(self._clients),
+            anki_url=self._anki_url,
+        )
+        return web.json_response(payload)
+
+    async def _handle_register_browsers(self, _request: web.Request) -> web.Response:
+        project_root = Path(__file__).resolve().parent.parent.parent
+        try:
+            result = await asyncio.to_thread(register_firefox_native_host, project_root)
+        except OSError as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=500)
+        return web.json_response(result)
 
     async def _handle_post_clip(self, request: web.Request) -> web.Response:
         try:
@@ -427,6 +497,9 @@ class AsrWebSocketServer:
         app.router.add_get("/state", self._handle_state)
         app.router.add_get("/languages", self._handle_languages)
         app.router.add_get("/dict", self._handle_dict)
+        app.router.add_get("/setup", self._handle_setup)
+        app.router.add_get("/api/setup/status", self._handle_setup_status)
+        app.router.add_post("/api/setup/register-browsers", self._handle_register_browsers)
         app.router.add_post("/clip", self._handle_post_clip)
         app.router.add_get("/clips", self._handle_get_clips)
         return app

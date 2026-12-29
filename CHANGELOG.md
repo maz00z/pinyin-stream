@@ -2,6 +2,22 @@
 
 All notable changes to **PinyinStream** are documented in this file.
 
+## [3.0.0] - 2026-12-29
+
+### Added
+- **Full Japanese (`ja`) Support — Offline Furigana + JMdict + JLPT Badges:**
+  - `asr_sidecar/japanese.py`: Offline Kanji → Hiragana Furigana & Hepburn Romaji via `pykakasi`, verb/adjective de-inflection (`食べなかった → 食べる`, `行きました → 行く`), streaming EDRDG `JMdict_e.gz` loader + ~170-word high-frequency fallback dictionary with JLPT N5–N1 levels.
+  - Extension: Real `<ruby>漢字<rt>かんじ</rt></ruby>` Furigana rendering over Kanji (keeping pure kana clean), Karaoke spotlight alignment, and JMdict hover popover with de-inflected lemma + Romaji + JLPT badge.
+- **Full Korean (`ko`) Support — Revised Romanization + KengDic + TOPIK Badges:**
+  - Pure algorithmic South Korean Revised Romanization in both TypeScript (`src/core/languages/korean.ts`, 0ms in-browser) and Python (`asr_sidecar/korean.py`, Unicode Hangul decomposition + intervocalic `ㅇ` liaison).
+  - Korean particle & verb/adjective stemmer (`먹었어요 → 먹다`, `친구가 → 친구`), lazy `KengDic` TSV loader + ~150-word K-drama fallback dictionary with TOPIK 1–6 badges, and Hangul + Romanization `<ruby>` rendering.
+- **Rust + Tauri v2 Desktop Companion Tray App & Styled Installer (`desktop-app/`):**
+  - Pure Rust (`cargo clippy -D warnings` clean, 8/8 unit tests) Tauri v2 menu-bar/system-tray app managing the sidecar lifecycle without disturbing external daemons.
+  - **4-Step Live Guided Onboarding Wizard** (Local AI Engine → Auto-detected Browsers + 1-click Native Messaging Host registration + live green-check extension ping → Languages / AnkiConnect / NVIDIA GPU / OS Audio Settings deep-links → Quiet menu-bar/tray home).
+  - Pre-configured **styled macOS drag-and-drop `.dmg`** (`1320×800` Retina arrow background pointing to `Applications`), Windows NSIS `.exe`, and Linux `.AppImage`/`.deb` bundling.
+- **Sidecar Guided Setup Web UI & API (`/setup`, `/api/setup/status`, `/api/setup/register-browsers`):**
+  - Accessible directly at `http://127.0.0.1:8766/setup` or via the **Guided Setup** button in the extension popup, with live 2s polling and 1-click cross-platform browser Native Host registration.
+
 ## [2.3.0] - 2026-12-29
 
 ### Added

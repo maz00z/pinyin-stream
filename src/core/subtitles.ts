@@ -140,17 +140,44 @@ export function alignAnnotatedTokensToTimings(
       aligned.push(null);
       continue;
     }
-    let matched: TimedTokenSpan | null = null;
-    const searchLimit = Math.min(expandedChars.length, cursor + 6);
-    for (let i = cursor; i < searchLimit; i += 1) {
-      const candidate = expandedChars[i];
-      if (candidate && candidate.ch === token.origin) {
-        matched = candidate.span;
-        cursor = i + 1;
-        break;
+    const tokenChars = Array.from(token.origin);
+    if (tokenChars.length === 0) {
+      aligned.push(null);
+      continue;
+    }
+    let firstSpan: TimedTokenSpan | null = null;
+    let lastSpan: TimedTokenSpan | null = null;
+    let nextCursor = cursor;
+
+    for (const targetCh of tokenChars) {
+      const searchLimit = Math.min(expandedChars.length, nextCursor + 6);
+      for (let i = nextCursor; i < searchLimit; i += 1) {
+        const candidate = expandedChars[i];
+        if (candidate && candidate.ch === targetCh) {
+          if (firstSpan === null) {
+            firstSpan = candidate.span;
+          }
+          lastSpan = candidate.span;
+          nextCursor = i + 1;
+          break;
+        }
       }
     }
-    aligned.push(matched);
+
+    if (firstSpan !== null && lastSpan !== null) {
+      cursor = nextCursor;
+      aligned.push(
+        tokenChars.length === 1
+          ? firstSpan
+          : {
+              text: token.origin,
+              startSec: firstSpan.startSec,
+              endSec: Math.max(firstSpan.endSec, lastSpan.endSec)
+            }
+      );
+    } else {
+      aligned.push(null);
+    }
   }
 
   return aligned;

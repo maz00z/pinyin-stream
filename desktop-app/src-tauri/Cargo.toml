@@ -1,0 +1,25 @@
+[package]
+name = "pinyin-stream-desktop"
+version = "2.3.0"
+description = "PinyinStream native desktop companion tray app and guided onboarding wizard"
+authors = ["PinyinStream"]
+edition = "2021"
+
+[lib]
+name = "pinyin_stream_desktop_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "pinyin-stream-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process"] }

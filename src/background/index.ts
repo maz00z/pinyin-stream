@@ -4,7 +4,8 @@ import {
   parseSidecarClipResponse,
   parseSidecarDictResponse,
   type BackgroundResponse,
-  type ClipSaveRequestPayload
+  type ClipSaveRequestPayload,
+  type TargetLanguage
 } from "../core/schemas";
 import { addAsyncMessageListener, webext, type WebExtMessageSender } from "../core/webext";
 import {
@@ -31,9 +32,12 @@ webext.runtime.onConnect.addListener((port) => {
   }
 });
 
-async function handleLookupDict(text: string): Promise<BackgroundResponse> {
+async function handleLookupDict(
+  text: string,
+  language: TargetLanguage
+): Promise<BackgroundResponse> {
   const baseUrl = liveAsrBridge.getHttpBaseUrl();
-  const url = `${baseUrl}/dict?text=${encodeURIComponent(text)}`;
+  const url = `${baseUrl}/dict?text=${encodeURIComponent(text)}&lang=${encodeURIComponent(language)}`;
   try {
     const response = await fetch(url, {
       cache: "no-store",
@@ -165,7 +169,7 @@ addAsyncMessageListener<BackgroundResponse>(
             return { ok: true };
           }
           case "lookup_dict": {
-            return handleLookupDict(request.text);
+            return handleLookupDict(request.text, request.language);
           }
           case "save_clip": {
             return handleSaveClip(request.clip, senderWindowId);

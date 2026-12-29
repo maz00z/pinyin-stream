@@ -1,4 +1,4 @@
-import { resolveLanguageAnnotator } from "../core/languages";
+import { resolveLanguageAnnotator, romanizeKorean } from "../core/languages";
 import type {
   DictSegment,
   PinyinDisplayMode,
@@ -15,9 +15,10 @@ import {
   findActiveCueWithLinger,
   parseSubtitleText,
   SAMPLE_MANDARIN_CUE,
+  type AnnotatedToken,
   type SubtitleCue
 } from "../core/subtitles";
-import { DictionaryClient, resolveSegmentAtCharIndex } from "./dictionary";
+import { DictionaryClient, findCodePointIndex, resolveSegmentAtCharIndex } from "./dictionary";
 
 const SAMPLE_PREVIEW_CUES: Readonly<Record<TargetLanguage, { readonly text: string; readonly en: string }>> = {
   zh: { text: SAMPLE_MANDARIN_CUE.zh, en: SAMPLE_MANDARIN_CUE.en },
@@ -222,6 +223,128 @@ function renderToneColoredPinyin(
   return wrap;
 }
 
+interface JaRenderToken {
+  readonly origin: string;
+  readonly reading: string;
+  readonly romanization: string;
+  readonly isTarget: boolean;
+  readonly charIdx: number;
+}
+
+function pushTextSplitByNewline(
+  lines: JaRenderToken[][],
+  text: string,
+  baseCharIdx: number,
+  reading: string,
+  romanization: string,
+  isTarget: boolean
+): void {
+  const parts = text.split("\n");
+  let offset = 0;
+  for (let p = 0; p < parts.length; p += 1) {
+    if (p > 0) {
+      lines.push([]);
+      offset += 1;
+    }
+    const piece = parts[p] ?? "";
+    if (piece.length > 0) {
+      const currentLine = lines[lines.length - 1];
+      if (currentLine) {
+        currentLine.push({
+          origin: piece,
+          reading: parts.length === 1 ? reading : "",
+          romanization: parts.length === 1 ? romanization : "",
+          isTarget,
+          charIdx: baseCharIdx + offset
+        });
+      }
+      offset += Array.from(piece).length;
+    }
+  }
+}
+
+function buildJapaneseSegmentLines(
+  zhText: string,
+  segments: readonly DictSegment[],
+  containsJaScript: (text: string) => boolean
+): readonly (readonly JaRenderToken[])[] {
+  const chars = Array.from(zhText);
+  const resolvedSpans: {
+    readonly startIdx: number;
+    readonly endIdx: number;
+    readonly segment: DictSegment;
+  }[] = [];
+
+  let searchCursor = 0;
+  for (const segment of segments) {
+    let startIdx: number;
+    let endIdx: number;
+    if (
+      segment.startIdx !== undefined &&
+      segment.endIdx !== undefined &&
+      segment.endIdx > segment.startIdx &&
+      segment.endIdx <= chars.length
+    ) {
+      startIdx = segment.startIdx;
+      endIdx = segment.endIdx;
+    } else {
+      const found = findCodePointIndex(zhText, segment.word, searchCursor);
+      if (found === -1) {
+        continue;
+      }
+      startIdx = found;
+      endIdx = found + Array.from(segment.word).length;
+    }
+    searchCursor = Math.max(searchCursor, endIdx);
+    resolvedSpans.push({ startIdx, endIdx, segment });
+  }
+
+  resolvedSpans.sort((a, b) => a.startIdx - b.startIdx || a.endIdx - b.endIdx);
+
+  const lines: JaRenderToken[][] = [[]];
+  let cursor = 0;
+
+  const emitGap = (gapStart: number, gapEnd: number): void => {
+    if (gapEnd <= gapStart) {
+      return;
+    }
+    const gapText = chars.slice(gapStart, gapEnd).join("");
+    pushTextSplitByNewline(lines, gapText, gapStart, "", "", containsJaScript(gapText));
+  };
+
+  for (const span of resolvedSpans) {
+    if (span.startIdx < cursor) {
+      continue;
+    }
+    emitGap(cursor, span.startIdx);
+    const segText = chars.slice(span.startIdx, span.endIdx).join("");
+    pushTextSplitByNewline(
+      lines,
+      segText,
+      span.startIdx,
+      span.segment.reading,
+      span.segment.romanization,
+      containsJaScript(segText)
+    );
+    cursor = span.endIdx;
+  }
+
+  emitGap(cursor, chars.length);
+
+  return lines.filter((line) => line.some((tok) => tok.origin.trim().length > 0));
+}
+
+function asHtmlElement(doc: Document, target: EventTarget | null): HTMLElement | null {
+  if (target === null || typeof target !== "object") {
+    return null;
+  }
+  const ctor = doc.defaultView?.HTMLElement ?? globalThis.HTMLElement;
+  if (typeof ctor === "function" && target instanceof ctor) {
+    return target;
+  }
+  return null;
+}
+
 function createBookmarkIcon(doc: Document): SVGSVGElement {
   const svgNs = "http://www.w3.org/2000/svg";
   const svg = doc.createElementNS(svgNs, "svg");
@@ -240,8 +363,12 @@ function createBookmarkIcon(doc: Document): SVGSVGElement {
 }
 
 export class MandarinSubtitleOverlay {
-  private readonly dictClient = new DictionaryClient();
+  public readonly dictClient: DictionaryClient;
   private callbacks: SubtitleOverlayCallbacks = {};
+
+  public constructor(dictClient: DictionaryClient = new DictionaryClient()) {
+    this.dictClient = dictClient;
+  }
   private customCues: readonly SubtitleCue[] = [];
   private customFileName: string | null = null;
   private lookaheadEpisodeKey: string | null = null;
@@ -669,10 +796,18 @@ export class MandarinSubtitleOverlay {
       return;
     }
 
+    const cachedJa = targetLang === "ja" ? this.dictClient.getCached(zhText, "ja") : null;
+    const cachedJaSegments =
+      cachedJa && cachedJa.segments.length > 0 ? cachedJa.segments : null;
+
     if (!isPreview) {
+      const clipReading =
+        targetLang === "ja" && cachedJaSegments !== null
+          ? cachedJaSegments.map((seg) => seg.reading || seg.word).join(" ")
+          : annotator.formatReading(zhText);
       this.lastActiveClip = {
         zhText,
-        pinyin: annotator.formatReading(zhText),
+        pinyin: clipReading,
         enText: enText ?? "",
         startSec: cueStartSec,
         endSec: cueEndSec
@@ -681,11 +816,18 @@ export class MandarinSubtitleOverlay {
 
     const effectiveToneColors = config.toneColors && annotator.info.supportsToneColors;
     const hasKaraokeTokens = config.karaokeEnabled && activeTokens !== undefined && activeTokens.length > 0;
+    const jaFuriganaSig =
+      targetLang === "ja"
+        ? cachedJaSegments !== null
+          ? `jf${cachedJaSegments.length}`
+          : "j0"
+        : "";
     const signature = [
       targetLang,
       config.mode,
       effectiveToneColors ? "c" : "p",
       hasKaraokeTokens ? `k${activeTokens?.length ?? 0}` : "nk",
+      jaFuriganaSig,
       zhText,
       showEn ? enText : "",
       isLivePartial ? "p" : "f",
@@ -704,8 +846,27 @@ export class MandarinSubtitleOverlay {
     this.hoveredCharIdx = null;
     parts.popover.hidden = true;
 
-    if (config.hoverDictEnabled && annotator.info.supportsOfflineDict && !isLivePartial) {
-      void this.dictClient.lookup(zhText);
+    if (targetLang === "ja" && !cachedJa && !isLivePartial) {
+      const requestedText = zhText;
+      void this.dictClient.lookup(requestedText, "ja").then((outcome) => {
+        if (
+          !outcome.ok ||
+          outcome.result.segments.length === 0 ||
+          this.currentZhText !== requestedText ||
+          this.isPointerOverBox ||
+          this.lastConfig === null
+        ) {
+          return;
+        }
+        this.render(doc, this.activeVideo, this.lastConfig, hostOverride);
+      });
+    } else if (
+      targetLang !== "ja" &&
+      config.hoverDictEnabled &&
+      annotator.info.supportsOfflineDict &&
+      !isLivePartial
+    ) {
+      void this.dictClient.lookup(zhText, targetLang);
     }
 
     parts.overlay.hidden = false;
@@ -719,94 +880,197 @@ export class MandarinSubtitleOverlay {
     parts.contentEl.textContent = "";
     this.karaokeNodes = [];
 
-    const zhLines = zhText.split("\n").filter((line) => line.trim().length > 0);
     const flatTokens = activeTokens ?? [];
     let tokenSliceOffset = 0;
-    let globalCharIndex = 0;
 
-    for (let lineIdx = 0; lineIdx < zhLines.length; lineIdx += 1) {
-      const line = zhLines[lineIdx];
-      if (line === undefined) {
-        continue;
+    if (targetLang === "ja" && cachedJaSegments !== null) {
+      const jaLines = buildJapaneseSegmentLines(zhText, cachedJaSegments, (t) =>
+        annotator.containsTargetScript(t)
+      );
+      for (const jaLine of jaLines) {
+        const lineEl = doc.createElement("div");
+        lineEl.className = "kkx-sub-zh-line";
+        const pseudoAnnotated: AnnotatedToken[] = jaLine.map((tok) => ({
+          origin: tok.origin,
+          pinyin: tok.reading,
+          tone: 5,
+          isZh: tok.isTarget
+        }));
+        const remainingTimings = hasKaraokeTokens ? flatTokens.slice(tokenSliceOffset) : [];
+        const aligned = hasKaraokeTokens
+          ? alignAnnotatedTokensToTimings(pseudoAnnotated, remainingTimings)
+          : jaLine.map(() => null);
+
+        let matchedCountInLine = 0;
+
+        for (let i = 0; i < jaLine.length; i += 1) {
+          const tok = jaLine[i];
+          if (!tok) {
+            continue;
+          }
+          if (!tok.isTarget) {
+            const plain = doc.createElement("span");
+            plain.className = "kkx-sub-punct";
+            plain.textContent = tok.origin;
+            lineEl.appendChild(plain);
+            continue;
+          }
+
+          const timing = aligned[i] ?? null;
+          if (timing !== null) {
+            matchedCountInLine += 1;
+          }
+
+          const hasFurigana = tok.reading.length > 0 && tok.reading !== tok.origin;
+          let tokenEl: HTMLElement;
+
+          if (config.mode === "hanzi_only") {
+            const hz = doc.createElement("span");
+            hz.className = "kkx-sub-hz-only kkx-zh-tok kkx-ja-tok";
+            hz.textContent = tok.origin;
+            tokenEl = hz;
+          } else if (config.mode === "pinyin_only") {
+            const py = doc.createElement("span");
+            py.className = "kkx-sub-py-only kkx-zh-tok kkx-ja-tok";
+            py.textContent = tok.reading || tok.romanization || tok.origin;
+            tokenEl = py;
+          } else if (hasFurigana) {
+            const ruby = doc.createElement("ruby");
+            ruby.className = "kkx-sub-ruby kkx-zh-tok kkx-ja-tok";
+            ruby.appendChild(doc.createTextNode(tok.origin));
+            const rt = doc.createElement("rt");
+            rt.className = "kkx-sub-rt";
+            rt.textContent = tok.reading;
+            ruby.appendChild(rt);
+            tokenEl = ruby;
+          } else {
+            const hz = doc.createElement("span");
+            hz.className = "kkx-sub-hz-only kkx-zh-tok kkx-ja-tok";
+            hz.textContent = tok.origin;
+            tokenEl = hz;
+          }
+
+          tokenEl.dataset["charIdx"] = String(tok.charIdx);
+          tokenEl.dataset["charLen"] = String(Array.from(tok.origin).length);
+          tokenEl.dataset["hanzi"] = tok.origin;
+
+          if (timing !== null) {
+            tokenEl.dataset["start"] = timing.startSec.toFixed(3);
+            tokenEl.dataset["end"] = timing.endSec.toFixed(3);
+            this.karaokeNodes.push({
+              el: tokenEl,
+              startSec: timing.startSec,
+              endSec: timing.endSec
+            });
+          }
+
+          lineEl.appendChild(tokenEl);
+        }
+
+        tokenSliceOffset += matchedCountInLine;
+        parts.contentEl.appendChild(lineEl);
       }
-      if (lineIdx > 0) {
-        globalCharIndex += 1;
-      }
-      const lineEl = doc.createElement("div");
-      lineEl.className = "kkx-sub-zh-line";
-      const annotated = annotator.annotate(line);
-      const remainingTimings =
-        hasKaraokeTokens ? flatTokens.slice(tokenSliceOffset) : [];
-      const aligned = hasKaraokeTokens
-        ? alignAnnotatedTokensToTimings(annotated, remainingTimings)
-        : annotated.map(() => null);
+    } else {
+      const zhLines = zhText.split("\n").filter((line) => line.trim().length > 0);
+      const langClassSuffix =
+        targetLang === "ja"
+          ? " kkx-ja-tok"
+          : targetLang === "ko"
+            ? " kkx-ko-tok"
+            : "";
+      let globalCharIndex = 0;
 
-      let matchedCountInLine = 0;
-
-      for (let i = 0; i < annotated.length; i += 1) {
-        const token = annotated[i];
-        if (!token) {
+      for (let lineIdx = 0; lineIdx < zhLines.length; lineIdx += 1) {
+        const line = zhLines[lineIdx];
+        if (line === undefined) {
           continue;
         }
-        const tokenLen = Array.from(token.origin).length;
-        const charIdx = globalCharIndex;
-        globalCharIndex += tokenLen;
+        if (lineIdx > 0) {
+          globalCharIndex += 1;
+        }
+        const lineEl = doc.createElement("div");
+        lineEl.className = "kkx-sub-zh-line";
+        const annotated = annotator.annotate(line);
+        const remainingTimings =
+          hasKaraokeTokens ? flatTokens.slice(tokenSliceOffset) : [];
+        const aligned = hasKaraokeTokens
+          ? alignAnnotatedTokensToTimings(annotated, remainingTimings)
+          : annotated.map(() => null);
 
-        if (!token.isZh) {
-          const plain = doc.createElement("span");
-          plain.className = "kkx-sub-punct";
-          plain.textContent = token.origin;
-          lineEl.appendChild(plain);
-          continue;
+        let matchedCountInLine = 0;
+
+        for (let i = 0; i < annotated.length; i += 1) {
+          const token = annotated[i];
+          if (!token) {
+            continue;
+          }
+          const tokenLen = Array.from(token.origin).length;
+          const charIdx = globalCharIndex;
+          globalCharIndex += tokenLen;
+
+          if (!token.isZh) {
+            const plain = doc.createElement("span");
+            plain.className = "kkx-sub-punct";
+            plain.textContent = token.origin;
+            lineEl.appendChild(plain);
+            continue;
+          }
+
+          const toneClassSuffix = annotator.info.supportsToneColors
+            ? ` kkx-tone-${token.tone}`
+            : "";
+          const timing = aligned[i] ?? null;
+          if (timing !== null) {
+            matchedCountInLine += 1;
+          }
+
+          let tokenEl: HTMLElement;
+
+          if (
+            !annotator.info.supportsPinyinMode ||
+            config.mode === "hanzi_only" ||
+            (config.mode !== "pinyin_only" && token.pinyin.length === 0)
+          ) {
+            const hz = doc.createElement("span");
+            hz.className = `kkx-sub-hz-only kkx-zh-tok${langClassSuffix}${toneClassSuffix}`;
+            hz.textContent = token.origin;
+            tokenEl = hz;
+          } else if (config.mode === "pinyin_only") {
+            const py = doc.createElement("span");
+            py.className = `kkx-sub-py-only kkx-zh-tok${langClassSuffix}${toneClassSuffix}`;
+            py.textContent = token.pinyin || token.origin;
+            tokenEl = py;
+          } else {
+            const ruby = doc.createElement("ruby");
+            ruby.className = `kkx-sub-ruby kkx-zh-tok${langClassSuffix}${toneClassSuffix}`;
+            ruby.appendChild(doc.createTextNode(token.origin));
+            const rt = doc.createElement("rt");
+            rt.className = `kkx-sub-rt${toneClassSuffix}`;
+            rt.textContent = token.pinyin;
+            ruby.appendChild(rt);
+            tokenEl = ruby;
+          }
+
+          tokenEl.dataset["charIdx"] = String(charIdx);
+          tokenEl.dataset["charLen"] = String(tokenLen);
+          tokenEl.dataset["hanzi"] = token.origin;
+
+          if (timing !== null) {
+            tokenEl.dataset["start"] = timing.startSec.toFixed(3);
+            tokenEl.dataset["end"] = timing.endSec.toFixed(3);
+            this.karaokeNodes.push({
+              el: tokenEl,
+              startSec: timing.startSec,
+              endSec: timing.endSec
+            });
+          }
+
+          lineEl.appendChild(tokenEl);
         }
 
-        const toneClass = `kkx-tone-${token.tone}`;
-        const timing = aligned[i] ?? null;
-        if (timing !== null) {
-          matchedCountInLine += 1;
-        }
-
-        let tokenEl: HTMLElement;
-
-        if (!annotator.info.supportsPinyinMode || config.mode === "hanzi_only") {
-          const hz = doc.createElement("span");
-          hz.className = `kkx-sub-hz-only kkx-zh-tok ${toneClass}`;
-          hz.textContent = token.origin;
-          tokenEl = hz;
-        } else if (config.mode === "pinyin_only") {
-          const py = doc.createElement("span");
-          py.className = `kkx-sub-py-only kkx-zh-tok ${toneClass}`;
-          py.textContent = token.pinyin;
-          tokenEl = py;
-        } else {
-          const ruby = doc.createElement("ruby");
-          ruby.className = `kkx-sub-ruby kkx-zh-tok ${toneClass}`;
-          ruby.appendChild(doc.createTextNode(token.origin));
-          const rt = doc.createElement("rt");
-          rt.className = `kkx-sub-rt ${toneClass}`;
-          rt.textContent = token.pinyin;
-          ruby.appendChild(rt);
-          tokenEl = ruby;
-        }
-
-        tokenEl.dataset["charIdx"] = String(charIdx);
-        tokenEl.dataset["hanzi"] = token.origin;
-
-        if (timing !== null) {
-          tokenEl.dataset["start"] = timing.startSec.toFixed(3);
-          tokenEl.dataset["end"] = timing.endSec.toFixed(3);
-          this.karaokeNodes.push({
-            el: tokenEl,
-            startSec: timing.startSec,
-            endSec: timing.endSec
-          });
-        }
-
-        lineEl.appendChild(tokenEl);
+        tokenSliceOffset += matchedCountInLine;
+        parts.contentEl.appendChild(lineEl);
       }
-
-      tokenSliceOffset += matchedCountInLine;
-      parts.contentEl.appendChild(lineEl);
     }
 
     if (showEn && enText) {
@@ -827,14 +1091,16 @@ export class MandarinSubtitleOverlay {
     if (!config || !config.hoverDictEnabled || !parts) {
       return;
     }
-    const annotator = resolveLanguageAnnotator(config.targetLanguage ?? "zh");
+    const targetLang: TargetLanguage = config.targetLanguage ?? "zh";
+    const annotator = resolveLanguageAnnotator(targetLang);
     if (!annotator.info.supportsOfflineDict) {
       return;
     }
-    if (!(target instanceof HTMLElement)) {
+    const targetEl = asHtmlElement(doc, target);
+    if (!targetEl) {
       return;
     }
-    const tokenEl = target.closest<HTMLElement>("[data-char-idx]");
+    const tokenEl = targetEl.closest<HTMLElement>("[data-char-idx]");
     if (!tokenEl) {
       return;
     }
@@ -850,19 +1116,35 @@ export class MandarinSubtitleOverlay {
     this.hoveredCharIdx = charIdx;
 
     const queryText = this.currentZhText;
-    const cached = this.dictClient.getCached(queryText);
+    const cached = this.dictClient.getCached(queryText, targetLang);
     if (cached) {
-      this.renderDictResultPopover(doc, parts, cached.segments, queryText, charIdx, hanzi, config.toneColors);
+      this.renderDictResultPopover(
+        doc,
+        parts,
+        cached.segments,
+        queryText,
+        charIdx,
+        hanzi,
+        config.toneColors,
+        targetLang
+      );
       return;
     }
 
-    void this.dictClient.lookup(queryText).then((outcome) => {
+    void this.dictClient.lookup(queryText, targetLang).then((outcome) => {
       if (this.currentZhText !== queryText || this.hoveredCharIdx !== charIdx) {
         return;
       }
       if (!outcome.ok) {
-        this.highlightCharRange(parts.contentEl, charIdx, charIdx + 1);
-        this.renderOfflineDictPopover(doc, parts.popover, hanzi, config.toneColors, outcome.error);
+        this.highlightCharRange(parts.contentEl, charIdx, charIdx + Array.from(hanzi).length);
+        this.renderOfflineDictPopover(
+          doc,
+          parts.popover,
+          hanzi,
+          config.toneColors,
+          targetLang,
+          outcome.error
+        );
         return;
       }
       this.renderDictResultPopover(
@@ -872,7 +1154,8 @@ export class MandarinSubtitleOverlay {
         queryText,
         charIdx,
         hanzi,
-        config.toneColors
+        config.toneColors,
+        targetLang
       );
     });
   }
@@ -881,7 +1164,9 @@ export class MandarinSubtitleOverlay {
     const tokens = contentEl.querySelectorAll<HTMLElement>("[data-char-idx]");
     for (const el of Array.from(tokens)) {
       const idx = Number(el.dataset["charIdx"]);
-      const active = Number.isInteger(idx) && idx >= startIdx && idx < endIdx;
+      const rawLen = Number(el.dataset["charLen"]);
+      const len = Number.isInteger(rawLen) && rawLen > 0 ? rawLen : 1;
+      const active = Number.isInteger(idx) && idx < endIdx && idx + len > startIdx;
       el.classList.toggle("kkx-word-hover", active);
     }
   }
@@ -900,17 +1185,29 @@ export class MandarinSubtitleOverlay {
     fullText: string,
     charIdx: number,
     fallbackHanzi: string,
-    toneColors: boolean
+    toneColors: boolean,
+    targetLang: TargetLanguage
   ): void {
     const resolved = resolveSegmentAtCharIndex(segments, fullText, charIdx);
     if (!resolved) {
-      this.highlightCharRange(parts.contentEl, charIdx, charIdx + 1);
+      this.highlightCharRange(
+        parts.contentEl,
+        charIdx,
+        charIdx + Array.from(fallbackHanzi).length
+      );
+      const notFoundMsg =
+        targetLang === "ja"
+          ? "No JMdict entry found for this word"
+          : targetLang === "ko"
+            ? "No KengDic entry found for this word"
+            : "No CC-CEDICT entry found for this character";
       this.renderOfflineDictPopover(
         doc,
         parts.popover,
         fallbackHanzi,
         toneColors,
-        "No CC-CEDICT entry found for this character"
+        targetLang,
+        notFoundMsg
       );
       return;
     }
@@ -938,16 +1235,49 @@ export class MandarinSubtitleOverlay {
       wordWrap.appendChild(tradEl);
     }
 
+    if (segment.lemma && segment.lemma !== segment.word) {
+      const lemmaEl = doc.createElement("span");
+      lemmaEl.className = "kkx-dict-lemma";
+      lemmaEl.textContent = `→ ${segment.lemma}`;
+      wordWrap.appendChild(lemmaEl);
+    }
+
     header.appendChild(wordWrap);
 
     const metaWrap = doc.createElement("div");
     metaWrap.className = "kkx-dict-meta";
-    metaWrap.appendChild(renderToneColoredPinyin(doc, segment.word, segment.pinyin, toneColors));
 
-    if (segment.hsk !== null) {
+    if (targetLang === "ja") {
+      if (segment.reading.length > 0) {
+        const furiganaEl = doc.createElement("span");
+        furiganaEl.className = "kkx-dict-pinyin";
+        furiganaEl.textContent = segment.reading;
+        metaWrap.appendChild(furiganaEl);
+      }
+      if (segment.romanization.length > 0) {
+        const romajiEl = doc.createElement("span");
+        romajiEl.className = "kkx-dict-romaji";
+        romajiEl.textContent = segment.romanization;
+        metaWrap.appendChild(romajiEl);
+      }
+    } else if (targetLang === "ko") {
+      const koReading = segment.romanization || segment.reading || romanizeKorean(segment.word);
+      if (koReading.length > 0) {
+        const koEl = doc.createElement("span");
+        koEl.className = "kkx-dict-pinyin";
+        koEl.textContent = koReading;
+        metaWrap.appendChild(koEl);
+      }
+    } else {
+      metaWrap.appendChild(renderToneColoredPinyin(doc, segment.word, segment.pinyin, toneColors));
+    }
+
+    const levelBadge =
+      segment.levelLabel ?? (segment.hsk !== null ? `HSK ${segment.hsk}` : null);
+    if (levelBadge !== null && levelBadge.length > 0) {
       const hskEl = doc.createElement("span");
       hskEl.className = "kkx-hsk-badge";
-      hskEl.textContent = `HSK ${segment.hsk}`;
+      hskEl.textContent = levelBadge;
       metaWrap.appendChild(hskEl);
     }
 
@@ -979,6 +1309,7 @@ export class MandarinSubtitleOverlay {
     popover: HTMLElement,
     hanzi: string,
     toneColors: boolean,
+    targetLang: TargetLanguage,
     message: string
   ): void {
     popover.textContent = "";
@@ -991,7 +1322,14 @@ export class MandarinSubtitleOverlay {
     wordEl.textContent = hanzi;
     header.appendChild(wordEl);
 
-    header.appendChild(renderToneColoredPinyin(doc, hanzi, "", toneColors));
+    if (targetLang === "ko") {
+      const koEl = doc.createElement("span");
+      koEl.className = "kkx-dict-pinyin";
+      koEl.textContent = romanizeKorean(hanzi);
+      header.appendChild(koEl);
+    } else if (targetLang === "zh" || targetLang === "yue") {
+      header.appendChild(renderToneColoredPinyin(doc, hanzi, "", toneColors));
+    }
     popover.appendChild(header);
 
     const note = doc.createElement("div");

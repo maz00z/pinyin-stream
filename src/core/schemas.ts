@@ -186,8 +186,12 @@ export const DictSegmentSchema = z.object({
   word: z.string().min(1),
   traditional: z.string().nullable().default(null),
   pinyin: z.string().default(""),
+  reading: z.string().default(""),
+  romanization: z.string().default(""),
+  lemma: z.string().nullable().default(null),
   definitions: z.array(z.string()).default([]),
   hsk: z.number().int().min(1).max(9).nullable().default(null),
+  levelLabel: z.string().nullable().default(null),
   startIdx: z.number().int().nonnegative().optional(),
   endIdx: z.number().int().nonnegative().optional()
 });
@@ -208,11 +212,20 @@ const WireDictSegmentSchema = z.object({
   text: z.string().min(1).optional(),
   traditional: z.string().nullable().optional(),
   pinyin: z.string().nullable().optional(),
+  reading: z.string().nullable().optional(),
+  furigana: z.string().nullable().optional(),
+  kana: z.string().nullable().optional(),
+  romanization: z.string().nullable().optional(),
+  romaji: z.string().nullable().optional(),
+  lemma: z.string().nullable().optional(),
+  dictionary_form: z.string().nullable().optional(),
   definitions: z.union([z.array(z.string()), z.string()]).optional(),
   glosses: z.union([z.array(z.string()), z.string()]).optional(),
   english: z.union([z.array(z.string()), z.string()]).optional(),
   hsk: z.number().int().min(1).max(9).nullable().optional(),
   hsk_level: z.number().int().min(1).max(9).nullable().optional(),
+  level_label: z.string().nullable().optional(),
+  levelLabel: z.string().nullable().optional(),
   start_idx: z.number().int().nonnegative().optional(),
   end_idx: z.number().int().nonnegative().optional(),
   start: z.number().int().nonnegative().optional(),
@@ -265,12 +278,21 @@ export function parseSidecarDictResponse(
     const defs = normalizeDefinitions(item.definitions ?? item.glosses ?? item.english);
     const startIdx = item.start_idx ?? item.start;
     const endIdx = item.end_idx ?? item.end;
+    const hsk = item.hsk ?? item.hsk_level ?? null;
+    const rawLevelLabel = item.level_label ?? item.levelLabel ?? null;
+    const trimmedLevelLabel =
+      rawLevelLabel !== null && rawLevelLabel.trim().length > 0 ? rawLevelLabel.trim() : null;
+    const levelLabel = trimmedLevelLabel ?? (hsk !== null ? `HSK ${hsk}` : null);
     const base: DictSegment = {
       word,
       traditional: item.traditional ?? null,
       pinyin: item.pinyin ?? "",
+      reading: item.reading ?? item.furigana ?? item.kana ?? "",
+      romanization: item.romanization ?? item.romaji ?? "",
+      lemma: item.lemma ?? item.dictionary_form ?? null,
       definitions: defs,
-      hsk: item.hsk ?? item.hsk_level ?? null
+      hsk,
+      levelLabel
     };
     if (startIdx !== undefined && endIdx !== undefined) {
       segments.push({ ...base, startIdx, endIdx });
@@ -550,7 +572,8 @@ export const BackgroundRequestSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("lookup_dict"),
-    text: z.string().min(1)
+    text: z.string().min(1),
+    language: TargetLanguageSchema.default("zh")
   }),
   z.object({
     type: z.literal("save_clip"),

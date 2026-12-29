@@ -98,14 +98,25 @@ class SetLiveAudioCommand(BaseModel):
     enabled: bool
 
 
+def _empty_str_list() -> list[str]:
+    return []
+
+
 class DictSegment(BaseModel):
     model_config = ConfigDict(strict=True)
 
     text: str = Field(min_length=1)
-    traditional: str
-    pinyin: str
-    definitions: list[str]
+    simplified: str = ""
+    traditional: str = ""
+    pinyin: str = ""
+    definitions: list[str] = Field(default_factory=_empty_str_list)
     hsk_level: int | None = None
+    start_idx: int = Field(default=0, ge=0)
+    end_idx: int = Field(default=0, ge=0)
+    reading: str = ""
+    romanization: str = ""
+    lemma: str | None = None
+    level_label: str | None = None
 
 
 class ClipRequest(BaseModel):

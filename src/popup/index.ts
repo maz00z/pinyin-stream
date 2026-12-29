@@ -69,6 +69,7 @@ interface PopupElements {
   readonly btnSaveWyzie: HTMLButtonElement;
   readonly btnRecover: HTMLButtonElement;
   readonly btnNext: HTMLButtonElement;
+  readonly btnOpenSetup: HTMLButtonElement;
   readonly btnCopyDebug: HTMLButtonElement;
   readonly feedback: HTMLElement;
 }
@@ -136,6 +137,7 @@ function getElements(): PopupElements {
     btnSaveWyzie: requireElement("btn-save-wyzie", HTMLButtonElement),
     btnRecover: requireElement("btn-recover", HTMLButtonElement),
     btnNext: requireElement("btn-next", HTMLButtonElement),
+    btnOpenSetup: requireElement("btn-open-setup", HTMLButtonElement),
     btnCopyDebug: requireElement("btn-copy-debug", HTMLButtonElement),
     feedback: requireElement("feedback", HTMLElement)
   };
@@ -712,6 +714,13 @@ async function initPopup(): Promise<void> {
       latestDiagnostics = res.diagnostics;
       renderDiagnostics(el, latestDiagnostics, activeTabUrl);
       showFeedback("Switching episode");
+    })();
+  });
+
+  el.btnOpenSetup.addEventListener("click", () => {
+    void (async () => {
+      const { httpBaseUrl } = normalizeSidecarUrls(currentSettings.sidecarUrl);
+      await webext.tabs.create({ url: `${httpBaseUrl}/setup` });
     })();
   });
 

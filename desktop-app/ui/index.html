@@ -1,0 +1,1108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PinyinStream — Companion & Setup</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #080b11;
+      --surface: rgba(255, 255, 255, 0.038);
+      --surface-hover: rgba(255, 255, 255, 0.062);
+      --surface-strong: rgba(17, 22, 33, 0.84);
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f3f6fc;
+      --muted: #97a3b7;
+      --dim: #69758a;
+      --emerald: #34d399;
+      --emerald-soft: rgba(52, 211, 153, 0.14);
+      --emerald-ring: rgba(52, 211, 153, 0.36);
+      --orange: #ff6b35;
+      --orange-soft: rgba(255, 107, 53, 0.15);
+      --orange-ring: rgba(255, 107, 53, 0.42);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --radius-sm: 9px;
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Inter, Roboto, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font);
+      background:
+        radial-gradient(620px 380px at 14% 8%, rgba(16, 185, 129, 0.16), transparent 62%),
+        radial-gradient(560px 360px at 88% 92%, rgba(255, 107, 53, 0.14), transparent 64%),
+        linear-gradient(165deg, #0b101b 0%, #070a10 100%);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      padding: 20px 24px 18px;
+      gap: 14px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #161d2e, #0e1320);
+      border: 1px solid rgba(255, 107, 53, 0.36);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      display: grid;
+      place-items: center;
+    }
+
+    .brand-title {
+      font-size: 15px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+
+    .brand-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      backdrop-filter: blur(12px);
+    }
+
+    .status-pill.live {
+      color: #c8f7e4;
+      background: var(--emerald-soft);
+      border-color: var(--emerald-ring);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--amber);
+      box-shadow: 0 0 10px rgba(251, 191, 36, 0.65);
+    }
+
+    .status-pill.live .dot {
+      background: var(--emerald);
+      box-shadow: 0 0 10px rgba(52, 211, 153, 0.85);
+    }
+
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .step-tab {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 11px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 550;
+      cursor: pointer;
+      transition: all 150ms ease;
+      text-align: left;
+    }
+
+    .step-tab:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .step-tab.active {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: var(--border-strong);
+      color: var(--text);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+    }
+
+    .step-tab.done {
+      border-color: rgba(52, 211, 153, 0.3);
+      color: #d7f9ea;
+    }
+
+    .step-num {
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .step-tab.active .step-num {
+      background: linear-gradient(135deg, #34d399, #ff6b35);
+      color: #081018;
+    }
+
+    .step-tab.done .step-num {
+      background: var(--emerald);
+      color: #07150f;
+    }
+
+    .stage {
+      flex: 1;
+      min-height: 0;
+      background: var(--surface-strong);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      backdrop-filter: blur(22px);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      overflow-y: auto;
+    }
+
+    .step-pane {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+      height: 100%;
+      animation: fadeSlide 180ms ease;
+    }
+
+    .step-pane.active {
+      display: flex;
+    }
+
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .step-head h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 680;
+      letter-spacing: -0.025em;
+    }
+
+    .step-head p {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.42;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 13px 15px;
+    }
+
+    .engine-hero {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .engine-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .engine-title {
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .engine-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .checklist {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .check-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color 180ms ease, background 180ms ease;
+    }
+
+    .check-card.ready {
+      border-color: rgba(52, 211, 153, 0.34);
+      background: rgba(52, 211, 153, 0.06);
+    }
+
+    .check-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .check-badge {
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--dim);
+    }
+
+    .check-card.ready .check-badge {
+      background: var(--emerald);
+      color: #061810;
+      font-weight: 800;
+    }
+
+    .check-name {
+      font-size: 13px;
+      font-weight: 620;
+    }
+
+    .check-desc {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+
+    .browser-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 550;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .chip.emerald {
+      background: var(--emerald-soft);
+      border-color: var(--emerald-ring);
+      color: #c8f7e4;
+    }
+
+    .chip.orange {
+      background: var(--orange-soft);
+      border-color: var(--orange-ring);
+      color: #ffd7c8;
+    }
+
+    .chip.muted {
+      color: var(--muted);
+    }
+
+    .action-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .live-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 15px;
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(251, 191, 36, 0.28);
+      background: rgba(251, 191, 36, 0.07);
+      transition: all 200ms ease;
+    }
+
+    .live-banner.connected {
+      border-color: var(--emerald-ring);
+      background: var(--emerald-soft);
+    }
+
+    .pulse-ring {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--amber);
+      box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.6);
+      animation: pulse 1.8s infinite;
+      flex-shrink: 0;
+    }
+
+    .live-banner.connected .pulse-ring {
+      background: var(--emerald);
+      animation: none;
+      box-shadow: 0 0 12px rgba(52, 211, 153, 0.9);
+    }
+
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.55); }
+      70% { box-shadow: 0 0 0 9px rgba(251, 191, 36, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0); }
+    }
+
+    .lang-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .lang-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .lang-card.active-lang {
+      border-color: rgba(52, 211, 153, 0.36);
+      background: rgba(52, 211, 153, 0.06);
+    }
+
+    .lang-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13.5px;
+      font-weight: 640;
+    }
+
+    .lang-tag {
+      font-size: 10.5px;
+      font-weight: 650;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+    }
+
+    .lang-card.active-lang .lang-tag {
+      background: var(--emerald-soft);
+      color: #9ff3d2;
+    }
+
+    .superpowers-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .badge-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .badge-card.on {
+      border-color: rgba(52, 211, 153, 0.34);
+      background: rgba(52, 211, 153, 0.07);
+    }
+
+    .done-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 12px;
+      flex: 1;
+      padding: 6px 14px;
+    }
+
+    .done-orb {
+      width: 56px;
+      height: 56px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, rgba(52, 211, 153, 0.22), rgba(255, 107, 53, 0.22));
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 12px 30px rgba(16, 185, 129, 0.22);
+    }
+
+    .summary-pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin: 4px 0 6px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 9px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: all 140ms ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.11);
+      transform: translateY(-0.5px);
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #34d399, #10b981);
+      color: #061810;
+      border-color: rgba(52, 211, 153, 0.7);
+      box-shadow: 0 6px 20px rgba(16, 185, 129, 0.28);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, #4adeac, #10b981);
+    }
+
+    .btn-accent {
+      background: linear-gradient(135deg, #ff7e4d, #ff6b35);
+      color: #160904;
+      border-color: rgba(255, 107, 53, 0.75);
+      box-shadow: 0 6px 20px rgba(255, 107, 53, 0.24);
+    }
+
+    .btn-accent:hover:not(:disabled) {
+      background: linear-gradient(135deg, #ff9066, #ff6b35);
+    }
+
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .toast {
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 430px;
+    }
+
+    .footer-nav {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <rect x="2.5" y="4.5" width="19" height="15" rx="4" stroke="#ff6b35" stroke-width="2" />
+            <path d="M10 8.5L16 12L10 15.5V8.5Z" fill="#34d399" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">PinyinStream Companion</div>
+          <div class="brand-sub" id="platformSubtitle">Local-First Immersion Engine</div>
+        </div>
+      </div>
+      <div class="status-pill" id="globalPill">
+        <span class="dot"></span>
+        <span id="globalPillText">Checking local engine…</span>
+      </div>
+    </header>
+
+    <nav class="stepper" aria-label="Setup Steps">
+      <button class="step-tab active" data-step="1" type="button">
+        <span class="step-num">1</span>
+        <span>AI Engine</span>
+      </button>
+      <button class="step-tab" data-step="2" type="button">
+        <span class="step-num">2</span>
+        <span>Browser</span>
+      </button>
+      <button class="step-tab" data-step="3" type="button">
+        <span class="step-num">3</span>
+        <span>Superpowers</span>
+      </button>
+      <button class="step-tab" data-step="4" type="button">
+        <span class="step-num">4</span>
+        <span>All Set</span>
+      </button>
+    </nav>
+
+    <main class="stage">
+      <section class="step-pane active" data-pane="1">
+        <div class="step-head">
+          <h1>Local AI Engine</h1>
+          <p>Runs 100% on your machine at <code>127.0.0.1:8766</code> — zero cloud latency, zero API keys.</p>
+        </div>
+
+        <div class="card engine-hero">
+          <div class="engine-meta">
+            <div class="engine-title">
+              <span id="engineHeadline">Detecting local sidecar…</span>
+              <span class="chip muted" id="engineVersionChip">v2.3.0</span>
+            </div>
+            <div class="engine-sub" id="engineDetail">Probing local ASR daemon and offline dictionaries…</div>
+          </div>
+          <div class="action-row">
+            <button class="btn btn-primary" id="startSidecarBtn" type="button">Start Local Engine</button>
+          </div>
+        </div>
+
+        <div class="checklist">
+          <div class="check-card" id="checkAsr">
+            <div class="check-top">
+              <span class="check-name">SenseVoiceSmall-int8</span>
+              <span class="check-badge" id="checkAsrIcon">•</span>
+            </div>
+            <div class="check-desc" id="checkAsrDesc">Fast local Mandarin / CJK neural transcription</div>
+          </div>
+
+          <div class="check-card" id="checkVad">
+            <div class="check-top">
+              <span class="check-name">Silero VAD</span>
+              <span class="check-badge" id="checkVadIcon">•</span>
+            </div>
+            <div class="check-desc">Precise dialogue boundary detection</div>
+          </div>
+
+          <div class="check-card" id="checkDict">
+            <div class="check-top">
+              <span class="check-name">Offline Dictionaries</span>
+              <span class="check-badge" id="checkDictIcon">•</span>
+            </div>
+            <div class="check-desc" id="checkDictDesc">CC-CEDICT hover lookup & tone colors</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="step-pane" data-pane="2">
+        <div class="step-head">
+          <h1>Connect Your Browser</h1>
+          <p>Register the native bridge so your extension can launch and sync with PinyinStream automatically.</p>
+        </div>
+
+        <div class="card">
+          <div class="engine-title">Detected Browsers</div>
+          <div class="browser-chips" id="browserChips">
+            <span class="chip muted">Scanning installed browsers…</span>
+          </div>
+        </div>
+
+        <div class="action-row">
+          <button class="btn btn-primary" id="registerHostBtn" type="button">Auto-Register Browser Host</button>
+          <button class="btn" id="openExtensionBtn" type="button">Open Extension Download</button>
+          <span class="chip muted" id="hostStatusChip">Host not registered yet</span>
+        </div>
+
+        <div class="live-banner" id="extensionLiveBanner">
+          <div style="display:flex;align-items:center;gap:11px;">
+            <span class="pulse-ring"></span>
+            <div>
+              <div style="font-size:13.5px;font-weight:620;" id="extensionLiveTitle">Waiting for browser extension…</div>
+              <div style="font-size:12px;color:var(--muted);" id="extensionLiveSub">Auto-polling every 2s — open any video tab with PinyinStream enabled.</div>
+            </div>
+          </div>
+          <span class="chip muted" id="extensionClientsChip">0 connected</span>
+        </div>
+      </section>
+
+      <section class="step-pane" data-pane="3">
+        <div class="step-head">
+          <h1>Languages &amp; Superpowers</h1>
+          <p>Offline dictionaries, instant Anki card clipping, hardware acceleration, and system audio access.</p>
+        </div>
+
+        <div class="lang-grid">
+          <div class="lang-card active-lang" id="langZhCard">
+            <div class="lang-head">
+              <span>Mandarin</span>
+              <span class="lang-tag" id="langZhTag">CC-CEDICT</span>
+            </div>
+            <div class="check-desc">Tone-colored Pinyin, word segmentation, and instant hover definitions.</div>
+          </div>
+
+          <div class="lang-card">
+            <div class="lang-head">
+              <span>Japanese</span>
+              <span class="lang-tag">JMdict</span>
+            </div>
+            <div class="check-desc">Multilingual SenseVoice ASR &amp; expandable dictionary pack support.</div>
+          </div>
+
+          <div class="lang-card">
+            <div class="lang-head">
+              <span>Korean</span>
+              <span class="lang-tag">KengDic</span>
+            </div>
+            <div class="check-desc">Multilingual SenseVoice ASR &amp; scene-clipping vault integration.</div>
+          </div>
+        </div>
+
+        <div class="superpowers-row">
+          <div class="badge-card" id="ankiBadgeCard">
+            <div>
+              <div class="check-name">AnkiConnect (:8765)</div>
+              <div class="check-desc" id="ankiBadgeSub">Checking local Anki desktop…</div>
+            </div>
+            <span class="chip muted" id="ankiBadgePill">Checking</span>
+          </div>
+
+          <div class="badge-card" id="gpuBadgeCard">
+            <div>
+              <div class="check-name">NVIDIA GPU</div>
+              <div class="check-desc" id="gpuBadgeSub">Checking CUDA / NVML hardware…</div>
+            </div>
+            <span class="chip muted" id="gpuBadgePill">CPU</span>
+          </div>
+        </div>
+
+        <div class="card engine-hero">
+          <div class="engine-meta">
+            <div class="check-name">Optional Audio Permissions</div>
+            <div class="check-desc" id="audioPermDesc">Open OS sound &amp; microphone privacy settings for live loopback capture.</div>
+          </div>
+          <button class="btn" id="audioPermBtn" type="button">Open Audio Settings</button>
+        </div>
+      </section>
+
+      <section class="step-pane" data-pane="4">
+        <div class="done-hero">
+          <div class="done-orb" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+              <path d="M5 13L9.5 17.5L19 7.5" stroke="#34d399" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+          <div class="step-head">
+            <h1>You’re All Set!</h1>
+            <p>PinyinStream will stay quietly in your Menu Bar / System Tray while you watch dramas and study.</p>
+          </div>
+          <div class="summary-pills" id="finalSummaryPills"></div>
+          <div class="action-row" style="justify-content:center;">
+            <button class="btn btn-accent" id="minimizeTrayBtn" type="button">Minimize to Menu Bar / System Tray</button>
+            <button class="btn" id="openReleasesFinalBtn" type="button">GitHub Releases</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="toast" id="toastMsg">Ready.</div>
+      <div class="footer-nav">
+        <button class="btn" id="prevStepBtn" type="button">Back</button>
+        <button class="btn btn-primary" id="nextStepBtn" type="button">Continue</button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (() => {
+      const GITHUB_RELEASES_URL = "https://github.com/maz00z/pinyin-stream/releases";
+      const hasTauri = Boolean(window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke);
+
+      let currentStep = 1;
+      let latestStatus = {
+        sidecar_running: false,
+        sidecar_version: "2.3.0",
+        models_ready: false,
+        dict_ready: false,
+        extension_clients: 0,
+        anki_connected: false,
+        nvidia_gpu_detected: false,
+        installed_browsers: [],
+        native_host_registered: false,
+        os_platform: "other",
+        sidecar_model: null,
+        sidecar_detail: null,
+        sidecar_owned: false,
+      };
+
+      const el = (id) => document.getElementById(id);
+
+      function setToast(message) {
+        el("toastMsg").textContent = message;
+      }
+
+      async function invokeCommand(cmd, args = {}) {
+        if (hasTauri) {
+          return window.__TAURI__.core.invoke(cmd, args);
+        }
+        return browserPreviewFallback(cmd, args);
+      }
+
+      async function browserPreviewFallback(cmd, args) {
+        if (cmd === "get_setup_status") {
+          let sidecarRunning = false;
+          let dictReady = false;
+          let modelsReady = false;
+          let extensionClients = 0;
+          let modelName = null;
+          let detail = "Browser preview mode — run inside Tauri for native OS controls";
+
+          try {
+            const resp = await fetch("http://127.0.0.1:8766/state", { cache: "no-store" });
+            if (resp.ok) {
+              const data = await resp.json();
+              sidecarRunning = true;
+              dictReady = Boolean(data.dict_ready);
+              modelsReady = Boolean(data.status && data.status.state !== "error");
+              modelName = data.status ? data.status.model_name : "SenseVoiceSmall-int8";
+              detail = data.status ? data.status.detail : "Connected to local sidecar";
+              const seqActive = Number(data.seq || 0) > 0;
+              const cuesActive = Number(data.lookahead_cues_count || 0) > 0;
+              extensionClients = Number(data.extension_clients || data.ws_clients || (seqActive || cuesActive ? 1 : 0));
+            }
+          } catch (_) {
+            // Sidecar not reachable from browser preview
+          }
+
+          return {
+            ...latestStatus,
+            sidecar_running: sidecarRunning,
+            models_ready: modelsReady,
+            dict_ready: dictReady,
+            extension_clients: extensionClients,
+            sidecar_model: modelName,
+            sidecar_detail: detail,
+            os_platform: navigator.platform.toLowerCase().includes("mac")
+              ? "macos"
+              : navigator.platform.toLowerCase().includes("win")
+                ? "windows"
+                : "linux",
+          };
+        }
+        if (cmd === "open_external_url" && args.url) {
+          window.open(args.url, "_blank", "noopener,noreferrer");
+          return null;
+        }
+        if (cmd === "hide_to_tray") {
+          setToast("Preview mode: inside the desktop app this hides directly to the tray.");
+          return null;
+        }
+        setToast(`Preview mode: '${cmd}' requires the native Tauri companion app.`);
+        return null;
+      }
+
+      function setStep(step) {
+        currentStep = Math.max(1, Math.min(4, step));
+        document.querySelectorAll(".step-tab").forEach((tab) => {
+          const num = Number(tab.dataset.step);
+          tab.classList.toggle("active", num === currentStep);
+          tab.classList.toggle("done", num < currentStep);
+        });
+        document.querySelectorAll(".step-pane").forEach((pane) => {
+          pane.classList.toggle("active", Number(pane.dataset.pane) === currentStep);
+        });
+        el("prevStepBtn").style.visibility = currentStep === 1 ? "hidden" : "visible";
+        el("nextStepBtn").textContent = currentStep === 4 ? "Hide to Tray" : "Continue";
+      }
+
+      function renderStatus(status) {
+        latestStatus = status;
+
+        const platformMap = {
+          windows: "Windows Desktop Companion",
+          macos: "macOS Menu-Bar Companion",
+          linux: "Linux Desktop Companion",
+          other: "Local-First Immersion Engine",
+        };
+        el("platformSubtitle").textContent = platformMap[status.os_platform] || platformMap.other;
+
+        const globalPill = el("globalPill");
+        globalPill.classList.toggle("live", status.sidecar_running);
+        el("globalPillText").textContent = status.sidecar_running
+          ? "Local Engine Online (:8766)"
+          : "Local Engine Offline";
+
+        el("engineHeadline").textContent = status.sidecar_running
+          ? "Local Sidecar Running"
+          : "Sidecar Not Started";
+        el("engineVersionChip").textContent = `v${status.sidecar_version || "2.3.0"}`;
+        el("engineDetail").textContent = status.sidecar_running
+          ? (status.sidecar_detail || "Connected on 127.0.0.1:8766")
+          : "Click Start Local Engine to launch PinyinStream locally.";
+
+        const startBtn = el("startSidecarBtn");
+        if (status.sidecar_running) {
+          startBtn.textContent = "Running Locally ✓";
+          startBtn.disabled = true;
+        } else {
+          startBtn.textContent = "Start Local Engine";
+          startBtn.disabled = false;
+        }
+
+        const asrReady = status.sidecar_running && status.models_ready;
+        const vadReady = status.sidecar_running && status.models_ready;
+        const dictReady = status.sidecar_running && status.dict_ready;
+
+        el("checkAsr").classList.toggle("ready", asrReady);
+        el("checkAsrIcon").textContent = asrReady ? "✓" : "•";
+        if (status.sidecar_model) {
+          el("checkAsrDesc").textContent = `Active model: ${status.sidecar_model}`;
+        }
+
+        el("checkVad").classList.toggle("ready", vadReady);
+        el("checkVadIcon").textContent = vadReady ? "✓" : "•";
+
+        el("checkDict").classList.toggle("ready", dictReady);
+        el("checkDictIcon").textContent = dictReady ? "✓" : "•";
+        el("checkDictDesc").textContent = dictReady
+          ? "CC-CEDICT loaded and ready for instant hover lookup"
+          : "CC-CEDICT hover lookup & tone colors";
+
+        const browserChips = el("browserChips");
+        browserChips.replaceChildren();
+        if (status.installed_browsers && status.installed_browsers.length > 0) {
+          for (const browser of status.installed_browsers) {
+            const chip = document.createElement("span");
+            chip.className = "chip emerald";
+            chip.textContent = `${browser.name} ✓`;
+            browserChips.appendChild(chip);
+          }
+        } else {
+          const emptyChip = document.createElement("span");
+          emptyChip.className = "chip muted";
+          emptyChip.textContent = hasTauri
+            ? "No standard browser path detected — manual install still works"
+            : "Detected automatically inside native desktop app";
+          browserChips.appendChild(emptyChip);
+        }
+
+        const hostChip = el("hostStatusChip");
+        hostChip.className = status.native_host_registered ? "chip emerald" : "chip muted";
+        hostChip.textContent = status.native_host_registered
+          ? "Native Host Registered ✓"
+          : "Host not registered yet";
+
+        const extConnected = Number(status.extension_clients || 0) > 0;
+        const liveBanner = el("extensionLiveBanner");
+        liveBanner.classList.toggle("connected", extConnected);
+        el("extensionLiveTitle").textContent = extConnected
+          ? "Browser Extension Connected!"
+          : "Waiting for browser extension…";
+        el("extensionLiveSub").textContent = extConnected
+          ? "Live sync confirmed with your local PinyinStream sidecar."
+          : "Auto-polling every 2s — open any video tab with PinyinStream enabled.";
+        const clientsChip = el("extensionClientsChip");
+        clientsChip.className = extConnected ? "chip emerald" : "chip muted";
+        clientsChip.textContent = extConnected
+          ? `${status.extension_clients} active`
+          : "0 connected";
+
+        el("langZhTag").textContent = dictReady ? "CC-CEDICT Ready ✓" : "CC-CEDICT";
+
+        el("ankiBadgeCard").classList.toggle("on", status.anki_connected);
+        el("ankiBadgeSub").textContent = status.anki_connected
+          ? "Anki desktop detected — 1-click scene clipping ready"
+          : "Start Anki with AnkiConnect add-on (2055492159) to enable";
+        el("ankiBadgePill").className = status.anki_connected ? "chip emerald" : "chip muted";
+        el("ankiBadgePill").textContent = status.anki_connected ? "Connected ✓" : "Not Running";
+
+        el("gpuBadgeCard").classList.toggle("on", status.nvidia_gpu_detected);
+        el("gpuBadgeSub").textContent = status.nvidia_gpu_detected
+          ? "NVIDIA hardware detected — ready for CUDA Whisper turbo"
+          : "Running ultra-fast CPU int8 ONNX inference";
+        el("gpuBadgePill").className = status.nvidia_gpu_detected ? "chip emerald" : "chip orange";
+        el("gpuBadgePill").textContent = status.nvidia_gpu_detected ? "CUDA Ready ✓" : "CPU int8";
+
+        if (status.os_platform === "linux") {
+          el("audioPermDesc").textContent = "Linux PulseAudio / PipeWire capture requires no separate OS privacy prompt.";
+        }
+
+        const summaryPills = el("finalSummaryPills");
+        summaryPills.replaceChildren();
+        const items = [
+          { ok: status.sidecar_running, label: status.sidecar_running ? "Sidecar Online" : "Sidecar Offline" },
+          { ok: dictReady, label: dictReady ? "CC-CEDICT Ready" : "Dictionary Pending" },
+          { ok: status.native_host_registered, label: status.native_host_registered ? "Browser Host Linked" : "Browser Host Optional" },
+          { ok: status.anki_connected, label: status.anki_connected ? "AnkiConnect Ready" : "Anki Offline" },
+        ];
+        for (const item of items) {
+          const pill = document.createElement("span");
+          pill.className = item.ok ? "chip emerald" : "chip muted";
+          pill.textContent = item.ok ? `${item.label} ✓` : item.label;
+          summaryPills.appendChild(pill);
+        }
+      }
+
+      async function pollStatus() {
+        try {
+          const status = await invokeCommand("get_setup_status");
+          if (status) {
+            renderStatus(status);
+          }
+        } catch (err) {
+          setToast(`Status check warning: ${err}`);
+        }
+      }
+
+      document.querySelectorAll(".step-tab").forEach((tab) => {
+        tab.addEventListener("click", () => setStep(Number(tab.dataset.step)));
+      });
+
+      el("prevStepBtn").addEventListener("click", () => setStep(currentStep - 1));
+      el("nextStepBtn").addEventListener("click", async () => {
+        if (currentStep < 4) {
+          setStep(currentStep + 1);
+        } else {
+          await invokeCommand("hide_to_tray");
+        }
+      });
+
+      el("startSidecarBtn").addEventListener("click", async () => {
+        const btn = el("startSidecarBtn");
+        btn.disabled = true;
+        btn.textContent = "Starting…";
+        try {
+          const outcome = await invokeCommand("start_sidecar");
+          setToast(`Sidecar status: ${outcome || "started"}`);
+          await pollStatus();
+        } catch (err) {
+          setToast(`Could not start sidecar: ${err}`);
+          btn.disabled = false;
+          btn.textContent = "Start Local Engine";
+        }
+      });
+
+      el("registerHostBtn").addEventListener("click", async () => {
+        try {
+          const report = await invokeCommand("register_browser_hosts");
+          if (report && report.targets && report.targets.length > 0) {
+            setToast(`Registered native host at ${report.targets[0].manifest_path}`);
+          }
+          await pollStatus();
+        } catch (err) {
+          setToast(`Registration failed: ${err}`);
+        }
+      });
+
+      el("openExtensionBtn").addEventListener("click", async () => {
+        try {
+          await invokeCommand("open_external_url", { url: GITHUB_RELEASES_URL });
+          setToast("Opened GitHub Releases in your browser.");
+        } catch (err) {
+          setToast(`Failed to open releases: ${err}`);
+        }
+      });
+
+      el("openReleasesFinalBtn").addEventListener("click", async () => {
+        try {
+          await invokeCommand("open_external_url", { url: GITHUB_RELEASES_URL });
+        } catch (err) {
+          setToast(`Failed to open releases: ${err}`);
+        }
+      });
+
+      el("audioPermBtn").addEventListener("click", async () => {
+        try {
+          const result = await invokeCommand("open_audio_permissions");
+          if (result === "linux_no_permission_dialog") {
+            setToast("Linux does not require a separate microphone privacy dialog.");
+          } else {
+            setToast("Opened system audio settings.");
+          }
+        } catch (err) {
+          setToast(`Could not open audio settings: ${err}`);
+        }
+      });
+
+      el("minimizeTrayBtn").addEventListener("click", async () => {
+        try {
+          await invokeCommand("hide_to_tray");
+        } catch (err) {
+          setToast(`Hide to tray failed: ${err}`);
+        }
+      });
+
+      setStep(1);
+      pollStatus();
+      window.setInterval(pollStatus, 2000);
+    })();
+  </script>
+</body>
+</html>

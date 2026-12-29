@@ -5,6 +5,10 @@ dist-chrome/
 release/
 *.xpi
 
+# Rust / Tauri desktop companion build artifacts
+desktop-app/src-tauri/target/
+desktop-app/node_modules/
+
 # Python sidecar virtualenvs, models, runtime caches & clips
 asr-sidecar/.venv/
 asr-sidecar/models/

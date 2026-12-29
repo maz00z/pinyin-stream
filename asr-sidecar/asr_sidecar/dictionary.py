@@ -370,10 +370,17 @@ class CedictDictionary:
                     segments.append(
                         DictSegment(
                             text=token,
+                            simplified=token,
                             traditional=token,
                             pinyin="",
                             definitions=[],
                             hsk_level=None,
+                            start_idx=idx,
+                            end_idx=end,
+                            reading="",
+                            romanization="",
+                            lemma=None,
+                            level_label=None,
                         )
                     )
                     idx = end
@@ -381,10 +388,17 @@ class CedictDictionary:
                     segments.append(
                         DictSegment(
                             text=ch,
+                            simplified=ch,
                             traditional=ch,
                             pinyin="",
                             definitions=[],
                             hsk_level=None,
+                            start_idx=idx,
+                            end_idx=idx + 1,
+                            reading="",
+                            romanization="",
+                            lemma=None,
+                            level_label=None,
                         )
                     )
                     idx += 1
@@ -402,24 +416,40 @@ class CedictDictionary:
                     break
 
             if matched is not None:
+                hsk = _HSK_LEVELS.get(matched.simplified)
                 segments.append(
                     DictSegment(
                         text=matched.simplified,
+                        simplified=matched.simplified,
                         traditional=matched.traditional,
                         pinyin=matched.pinyin,
                         definitions=list(matched.definitions[:4]),
-                        hsk_level=_HSK_LEVELS.get(matched.simplified),
+                        hsk_level=hsk,
+                        start_idx=idx,
+                        end_idx=idx + matched_len,
+                        reading=matched.pinyin,
+                        romanization=matched.pinyin,
+                        lemma=None,
+                        level_label=f"HSK {hsk}" if hsk is not None else None,
                     )
                 )
                 idx += matched_len
             else:
+                hsk = _HSK_LEVELS.get(ch)
                 segments.append(
                     DictSegment(
                         text=ch,
+                        simplified=ch,
                         traditional=ch,
                         pinyin="",
                         definitions=[],
-                        hsk_level=_HSK_LEVELS.get(ch),
+                        hsk_level=hsk,
+                        start_idx=idx,
+                        end_idx=idx + 1,
+                        reading="",
+                        romanization="",
+                        lemma=None,
+                        level_label=f"HSK {hsk}" if hsk is not None else None,
                     )
                 )
                 idx += 1

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import gzip
 import io
 import json
 import socket
@@ -20,6 +21,7 @@ from hypothesis import strategies as st
 import asr_sidecar.doctor as doctor_module
 import asr_sidecar.engine as engine_module
 import asr_sidecar.media as media_module
+import asr_sidecar.setup_api as setup_api_module
 import asr_sidecar.transcriber as transcriber_module
 from asr_sidecar.audio import pcm16_bytes_to_mono_16k
 from asr_sidecar.clipper import SceneClipper
@@ -35,6 +37,16 @@ from asr_sidecar.glossary import (
     apply_glossary_to_cue,
     build_whisper_prompt,
     parse_glossary,
+)
+from asr_sidecar.japanese import (
+    JapaneseDictionary,
+    contains_kanji,
+    deinflect_japanese,
+)
+from asr_sidecar.korean import (
+    KoreanDictionary,
+    deinflect_korean,
+    romanize_korean,
 )
 from asr_sidecar.languages import (
     LanguageCode,
@@ -317,9 +329,16 @@ def test_dictionary_pinyin_conversion_and_max_match_segmentation(tmp_path: Path)
     assert "".join(words) == "因为顾叔叔很健谈，喜欢手冲咖啡！"
 
     jiantan = next(seg for seg in segments if seg.text == "健谈")
+    assert jiantan.simplified == "健谈"
     assert jiantan.pinyin == "jiàn tán"
+    assert jiantan.reading == "jiàn tán"
+    assert jiantan.romanization == "jiàn tán"
     assert jiantan.hsk_level == 6
+    assert jiantan.level_label == "HSK 6"
     assert len(jiantan.definitions) >= 1
+    sentence = "因为顾叔叔很健谈，喜欢手冲咖啡！"
+    for seg in segments:
+        assert sentence[seg.start_idx : seg.end_idx] == seg.text
 
 
 def test_clipper_saves_vault_frame_and_handles_anki_offline(tmp_path: Path) -> None:
@@ -1077,9 +1096,17 @@ def test_language_packs_and_script_detection() -> None:
     packs_ready = list_language_packs(cedict_ready=True)
     packs_unready = list_language_packs(cedict_ready=False)
     assert [p.code for p in packs_ready] == ["zh", "ja", "ko", "yue", "auto"]
-    assert packs_ready[0].dictionary_ready is True
+    by_code = {p.code: p for p in packs_ready}
+    assert by_code["zh"].dictionary_ready is True
     assert packs_unready[0].dictionary_ready is False
-    assert all(p.dictionary_ready is False for p in packs_ready[1:])
+    assert by_code["ja"].dictionary_ready is True
+    assert by_code["ja"].dictionary_name == "JMdict"
+    assert by_code["ja"].reading_system == "Furigana"
+    assert by_code["ko"].dictionary_ready is True
+    assert by_code["ko"].dictionary_name == "KengDic"
+    assert by_code["ko"].reading_system == "Revised Romanization"
+    assert by_code["yue"].dictionary_ready is False
+    assert by_code["auto"].dictionary_ready is False
 
     assert get_language_pack("ja").sensevoice_code == "ja"
     assert get_language_pack("yue").whisper_code == "zh"
@@ -1383,3 +1410,251 @@ def test_server_languages_endpoint_and_ws_tab_audio_roundtrip(tmp_path: Path) ->
             await runner.cleanup()
 
     asyncio.run(scenario())
+
+
+def test_japanese_dictionary_furigana_deinflection_jmdict_xml_and_spans(tmp_path: Path) -> None:
+    assert contains_kanji("今日") is True
+    assert contains_kanji("ありがとう") is False
+    assert contains_kanji("コーヒー") is False
+
+    assert "食べる" in deinflect_japanese("食べなかった")
+    assert "行く" in deinflect_japanese("行きました")
+    assert "飲む" in deinflect_japanese("飲んでいます")
+    assert "高い" in deinflect_japanese("高かった")
+
+    ja_dict = JapaneseDictionary(models_root=tmp_path / "models", auto_download=False)
+    assert ja_dict.entry_count >= 120
+
+    kyou_segs = ja_dict.segment_and_lookup("今日")
+    assert len(kyou_segs) == 1
+    assert kyou_segs[0].text == "今日"
+    assert kyou_segs[0].reading == "きょう"
+    assert kyou_segs[0].romanization == "kyou"
+    assert kyou_segs[0].level_label == "JLPT N5"
+    assert "today" in kyou_segs[0].definitions
+
+    arigatou_segs = ja_dict.segment_and_lookup("ありがとう")
+    assert len(arigatou_segs) == 1
+    assert arigatou_segs[0].reading == ""
+    assert arigatou_segs[0].romanization == "arigatou"
+    assert arigatou_segs[0].level_label == "JLPT N5"
+    assert any("thank" in d for d in arigatou_segs[0].definitions)
+
+    sentence = "今日は食べなかった！友達と行きました。ありがとう"
+    segs = ja_dict.segment_and_lookup(sentence)
+    assert "".join(seg.text for seg in segs) == sentence
+    for seg in segs:
+        assert sentence[seg.start_idx : seg.end_idx] == seg.text
+
+    tabe = next(seg for seg in segs if seg.text == "食べなかった")
+    assert tabe.lemma == "食べる"
+    assert tabe.reading == "たべなかった"
+    assert tabe.romanization == "tabenakatta"
+    assert tabe.level_label == "JLPT N5"
+    assert "to eat" in tabe.definitions
+
+    iki = next(seg for seg in segs if seg.text == "行きました")
+    assert iki.lemma == "行く"
+    assert iki.reading == "いきました"
+    assert iki.level_label == "JLPT N5"
+
+    sample_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+<JMdict>
+  <entry>
+    <k_ele><keb>\xe6\x98\x9f\xe7\xa9\xba</keb></k_ele>
+    <r_ele><reb>\xe3\x81\xbb\xe3\x81\x97\xe3\x81\x9e\xe3\x82\x89</reb></r_ele>
+    <sense><gloss>starry sky</gloss></sense>
+  </entry>
+</JMdict>
+"""
+    gz_path = tmp_path / "models" / "JMdict_e.gz"
+    gz_path.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(gz_path, "wb") as fh:
+        fh.write(sample_xml)
+
+    loaded_count = ja_dict.load_from_gz(gz_path, write_cache=True)
+    assert loaded_count >= 120
+    assert ja_dict.is_ready is True
+    assert (tmp_path / "models" / "jmdict_index.json").exists()
+
+    hoshizora = ja_dict.segment_and_lookup("星空")[0]
+    assert hoshizora.reading == "ほしぞら"
+    assert "starry sky" in hoshizora.definitions
+
+    ja_dict_cached = JapaneseDictionary(models_root=tmp_path / "models", auto_download=False)
+    ja_dict_cached.load_from_index_json()
+    assert ja_dict_cached.is_ready is True
+    assert "starry sky" in ja_dict_cached.segment_and_lookup("星空")[0].definitions
+
+
+def test_korean_dictionary_romanization_stemming_kengdic_and_spans(tmp_path: Path) -> None:
+    assert romanize_korean("안녕하세요") == "annyeonghaseyo"
+    assert romanize_korean("한국어") == "hangugeo"
+    assert romanize_korean("사랑해요") == "saranghaeyo"
+    assert romanize_korean("먹었어요") == "meogeosseoyo"
+
+    assert "친구" in deinflect_korean("친구가")
+    assert "먹다" in deinflect_korean("먹었어요")
+    assert "사랑하다" in deinflect_korean("사랑해요")
+    assert "가다" in deinflect_korean("갔어요")
+
+    ko_dict = KoreanDictionary(models_root=tmp_path / "models", auto_download=False)
+    assert ko_dict.entry_count >= 120
+
+    sentence = "친구가 오늘 커피를 먹었어요, 사랑해요!"
+    segs = ko_dict.segment_and_lookup(sentence)
+    assert "".join(seg.text for seg in segs) == sentence
+    for seg in segs:
+        assert sentence[seg.start_idx : seg.end_idx] == seg.text
+
+    chingu = next(seg for seg in segs if seg.text == "친구가")
+    assert chingu.lemma == "친구"
+    assert chingu.reading == "chinguga"
+    assert chingu.romanization == "chinguga"
+    assert chingu.level_label == "TOPIK 1"
+    assert "friend" in chingu.definitions
+
+    meok = next(seg for seg in segs if seg.text == "먹었어요")
+    assert meok.lemma == "먹다"
+    assert meok.reading == "meogeosseoyo"
+    assert meok.level_label == "TOPIK 1"
+    assert "to eat" in meok.definitions
+
+    sarang = next(seg for seg in segs if seg.text == "사랑해요")
+    assert sarang.lemma == "사랑하다"
+    assert sarang.reading == "saranghaeyo"
+    assert "to love" in sarang.definitions
+
+    tsv_path = tmp_path / "models" / "kengdic.tsv"
+    tsv_path.parent.mkdir(parents=True, exist_ok=True)
+    tsv_path.write_text(
+        "id\tsurface\thanja\tgloss\tlevel\n1\t별빛\t\tstarlight\t3\n",
+        encoding="utf-8",
+    )
+    ko_dict.load_from_file(tsv_path)
+    assert ko_dict.is_ready is True
+    starlight = ko_dict.segment_and_lookup("별빛")[0]
+    assert "starlight" in starlight.definitions
+    assert starlight.reading == "byeolbit"
+
+
+@settings(max_examples=120, deadline=None)
+@given(
+    text=st.text(
+        alphabet=st.one_of(
+            st.characters(min_codepoint=0xAC00, max_codepoint=0xD7A3),
+            st.characters(min_codepoint=0x3131, max_codepoint=0x3163),
+            st.sampled_from([" ", "!", "?", "."]),
+        ),
+        min_size=0,
+        max_size=40,
+    )
+)
+def test_property_romanize_korean_invariants(text: str) -> None:
+    first = romanize_korean(text)
+    second = romanize_korean(text)
+    assert first == second
+    assert first.isascii()
+
+
+def test_server_multilang_dict_and_setup_api(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> None:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            unused_anki_port = sock.getsockname()[1]
+
+        server = AsrWebSocketServer(
+            models_root=tmp_path / "models",
+            port=0,
+            clips_dir=tmp_path / "clips",
+            anki_url=f"http://127.0.0.1:{unused_anki_port}",
+            auto_download_dict=False,
+        )
+        app = server.build_app()
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = _bound_port(site)
+        base_url = f"http://127.0.0.1:{port}"
+
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                    f"{base_url}/dict",
+                    params={"text": "今日食べなかった", "lang": "ja"},
+                ) as resp:
+                    assert resp.status == 200
+                    assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+                    ja_data = await resp.json()
+                    assert ja_data["ok"] is True
+                    assert ja_data["language"] == "ja"
+                    segs = ja_data["segments"]
+                    assert "".join(s["text"] for s in segs) == "今日食べなかった"
+                    assert segs[0]["reading"] == "きょう"
+                    assert segs[1]["lemma"] == "食べる"
+                    assert segs[1]["level_label"] == "JLPT N5"
+
+                async with session.get(
+                    f"{base_url}/dict",
+                    params={"text": "친구가 먹었어요", "lang": "ko"},
+                ) as resp:
+                    assert resp.status == 200
+                    ko_data = await resp.json()
+                    assert ko_data["ok"] is True
+                    assert ko_data["language"] == "ko"
+                    segs = ko_data["segments"]
+                    assert "".join(s["text"] for s in segs) == "친구가 먹었어요"
+                    assert segs[0]["lemma"] == "친구"
+                    assert segs[0]["romanization"] == "chinguga"
+                    assert segs[2]["lemma"] == "먹다"
+                    assert segs[2]["level_label"] == "TOPIK 1"
+
+                async with session.get(f"{base_url}/setup") as resp:
+                    assert resp.status == 200
+                    assert "text/html" in resp.headers.get("Content-Type", "")
+                    html = await resp.text()
+                    assert "PinyinStream Live Setup" in html
+                    assert "/api/setup/status" in html
+                    assert "/api/setup/register-browsers" in html
+
+                async with session.get(f"{base_url}/api/setup/status") as resp:
+                    assert resp.status == 200
+                    status_data = await resp.json()
+                    assert status_data["ok"] is True
+                    assert status_data["version"] == "3.0.0"
+                    assert status_data["engine"]["ready"] is True
+                    assert status_data["dictionaries"]["zh"]["name"] == "CC-CEDICT"
+                    assert status_data["dictionaries"]["ja"]["name"] == "JMdict"
+                    assert status_data["dictionaries"]["ko"]["name"] == "KengDic"
+                    assert isinstance(status_data["browsers"], list)
+                    assert status_data["extension_connected_clients"] == 0
+                    assert "anki" in status_data
+                    assert "gpu" in status_data
+                    assert "os" in status_data
+                    assert len(status_data["steps"]) == 4
+        finally:
+            await runner.cleanup()
+
+    asyncio.run(scenario())
+
+    fake_home = tmp_path / "home"
+    fake_project = tmp_path / "repo"
+    (fake_project / "asr-sidecar" / "asr_sidecar").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(setup_api_module.sys, "platform", "linux")
+    monkeypatch.setattr(setup_api_module.Path, "home", staticmethod(lambda: fake_home))
+
+    reg = setup_api_module.register_firefox_native_host(fake_project)
+    assert reg["ok"] is True
+    manifest_file = Path(reg["manifest_path"])
+    launcher_file = Path(reg["launcher_path"])
+    assert manifest_file.exists()
+    assert launcher_file.exists()
+    manifest_json = json.loads(manifest_file.read_text(encoding="utf-8"))
+    assert manifest_json["name"] == "pinyin_stream_host"
+    assert manifest_json["path"] == str(launcher_file)
+    assert "pinyin-stream@local.dev" in manifest_json["allowed_extensions"]
+    assert setup_api_module.is_firefox_native_host_registered() is True

@@ -51,9 +51,9 @@ LANGUAGE_PACKS: dict[LanguageCode, LanguagePackInfo] = {
         native_name="日本語",
         sensevoice_code="ja",
         whisper_code="ja",
-        reading_system="Furigana (Beta)",
-        dictionary_ready=False,
-        dictionary_name="JMdict (Planned)",
+        reading_system="Furigana",
+        dictionary_ready=True,
+        dictionary_name="JMdict",
         target_min_chars=4,
         target_max_chars=14,
         hard_cap_chars=18,
@@ -64,9 +64,9 @@ LANGUAGE_PACKS: dict[LanguageCode, LanguagePackInfo] = {
         native_name="한국어",
         sensevoice_code="ko",
         whisper_code="ko",
-        reading_system="Hangul (Beta)",
-        dictionary_ready=False,
-        dictionary_name="KRDICT (Planned)",
+        reading_system="Revised Romanization",
+        dictionary_ready=True,
+        dictionary_name="KengDic",
         target_min_chars=4,
         target_max_chars=16,
         hard_cap_chars=22,
@@ -108,11 +108,19 @@ def get_language_pack(code: str) -> LanguagePackInfo:
     return _LANGUAGE_LOOKUP.get(code.strip().lower(), LANGUAGE_PACKS["zh"])
 
 
-def list_language_packs(cedict_ready: bool) -> list[LanguagePackInfo]:
+def list_language_packs(
+    cedict_ready: bool,
+    ja_ready: bool = True,
+    ko_ready: bool = True,
+) -> list[LanguagePackInfo]:
     packs: list[LanguagePackInfo] = []
     for code, info in LANGUAGE_PACKS.items():
         if code == "zh":
             packs.append(info.model_copy(update={"dictionary_ready": cedict_ready}))
+        elif code == "ja":
+            packs.append(info.model_copy(update={"dictionary_ready": ja_ready}))
+        elif code == "ko":
+            packs.append(info.model_copy(update={"dictionary_ready": ko_ready}))
         else:
             packs.append(info)
     return packs

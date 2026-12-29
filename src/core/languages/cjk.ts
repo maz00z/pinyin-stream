@@ -1,4 +1,5 @@
 import type { AnnotatedToken } from "../subtitles";
+import { romanizeKorean } from "./korean";
 import type { LanguageAnnotator, LanguageInfo } from "./types";
 
 const JAPANESE_SCRIPT_RE = /[\u3040-\u30ff\u4e00-\u9fff]/;
@@ -44,14 +45,60 @@ function annotateByTargetScript(
   return tokens;
 }
 
+function annotateKoreanWords(text: string): readonly AnnotatedToken[] {
+  if (text.trim().length === 0) {
+    return [];
+  }
+  const tokens: AnnotatedToken[] = [];
+  let hangulBuf = "";
+  let nonTargetBuf = "";
+
+  const flushHangul = (): void => {
+    if (hangulBuf.length > 0) {
+      tokens.push({
+        origin: hangulBuf,
+        pinyin: romanizeKorean(hangulBuf),
+        tone: 5,
+        isZh: true
+      });
+      hangulBuf = "";
+    }
+  };
+
+  const flushNonTarget = (): void => {
+    if (nonTargetBuf.length > 0) {
+      tokens.push({
+        origin: nonTargetBuf,
+        pinyin: "",
+        tone: 5,
+        isZh: false
+      });
+      nonTargetBuf = "";
+    }
+  };
+
+  for (const ch of Array.from(text)) {
+    if (KOREAN_SCRIPT_RE.test(ch)) {
+      flushNonTarget();
+      hangulBuf += ch;
+    } else {
+      flushHangul();
+      nonTargetBuf += ch;
+    }
+  }
+  flushHangul();
+  flushNonTarget();
+  return tokens;
+}
+
 export class JapaneseAnnotator implements LanguageAnnotator {
   public readonly info: LanguageInfo = {
     code: "ja",
-    label: "Japanese (ja) — Beta ASR + Karaoke",
+    label: "Japanese (ja) — Furigana + JMdict",
     shortLabel: "JA",
     supportsToneColors: false,
-    supportsPinyinMode: false,
-    supportsOfflineDict: false
+    supportsPinyinMode: true,
+    supportsOfflineDict: true
   };
 
   public containsTargetScript(text: string): boolean {
@@ -70,11 +117,11 @@ export class JapaneseAnnotator implements LanguageAnnotator {
 export class KoreanAnnotator implements LanguageAnnotator {
   public readonly info: LanguageInfo = {
     code: "ko",
-    label: "Korean (ko) — Beta ASR + Karaoke",
+    label: "Korean (ko) — Romanization + KengDic",
     shortLabel: "KO",
     supportsToneColors: false,
-    supportsPinyinMode: false,
-    supportsOfflineDict: false
+    supportsPinyinMode: true,
+    supportsOfflineDict: true
   };
 
   public containsTargetScript(text: string): boolean {
@@ -82,18 +129,18 @@ export class KoreanAnnotator implements LanguageAnnotator {
   }
 
   public annotate(text: string): readonly AnnotatedToken[] {
-    return annotateByTargetScript(text, KOREAN_SCRIPT_RE);
+    return annotateKoreanWords(text);
   }
 
-  public formatReading(_text: string): string {
-    return "";
+  public formatReading(text: string): string {
+    return romanizeKorean(text);
   }
 }
 
 export class CantoneseAnnotator implements LanguageAnnotator {
   public readonly info: LanguageInfo = {
     code: "yue",
-    label: "Cantonese (yue) — Beta ASR + Karaoke",
+    label: "Cantonese (yue) — Beta ASR",
     shortLabel: "YUE",
     supportsToneColors: false,
     supportsPinyinMode: false,

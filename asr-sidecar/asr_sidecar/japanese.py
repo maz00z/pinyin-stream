@@ -1,0 +1,831 @@
+from __future__ import annotations
+
+import gzip
+import json
+import re
+import threading
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, BinaryIO, cast
+
+import pykakasi
+
+from .protocol import DictSegment
+
+JMDICT_GZ_URLS: tuple[str, ...] = (
+    "http://ftp.edrdg.org/pub/Nihongo/JMdict_e.gz",
+    "https://www.edrdg.org/pub/Nihongo/JMdict_e.gz",
+)
+
+_KANJI_RE = re.compile(r"[\u4e00-\u9fff]")
+_JA_CHAR_RE = re.compile(r"[\u3040-\u309f\u30a0-\u30ff\u4e00-\u9fff\u3005\u30fc]")
+_KANA_ONLY_RE = re.compile(r"^[\u3040-\u309f\u30a0-\u30ff\u30fc]+$")
+_MAX_WORD_LEN = 12
+
+_GODAN_I_TO_U: dict[str, str] = {
+    "い": "う",
+    "き": "く",
+    "ぎ": "ぐ",
+    "し": "す",
+    "ち": "つ",
+    "に": "ぬ",
+    "び": "ぶ",
+    "み": "む",
+    "り": "る",
+}
+
+_GODAN_A_TO_U: dict[str, str] = {
+    "わ": "う",
+    "か": "く",
+    "が": "ぐ",
+    "さ": "す",
+    "た": "つ",
+    "な": "ぬ",
+    "ば": "ぶ",
+    "ま": "む",
+    "ら": "る",
+}
+
+_GODAN_E_TO_U: dict[str, str] = {
+    "え": "う",
+    "け": "く",
+    "げ": "ぐ",
+    "せ": "す",
+    "て": "つ",
+    "ね": "ぬ",
+    "べ": "ぶ",
+    "め": "む",
+    "れ": "る",
+}
+
+
+@dataclass(frozen=True)
+class JapaneseEntry:
+    surface: str
+    reading: str
+    definitions: tuple[str, ...]
+    jlpt: int | None = None
+
+
+_FALLBACK_JA_ROWS: tuple[tuple[str, str, tuple[str, ...], int], ...] = (
+    ("食べる", "たべる", ("to eat",), 5),
+    ("飲む", "のむ", ("to drink", "to swallow"), 5),
+    ("行く", "いく", ("to go", "to move toward"), 5),
+    ("来る", "くる", ("to come", "to arrive"), 5),
+    ("見る", "みる", ("to see", "to look", "to watch"), 5),
+    ("話す", "はなす", ("to talk", "to speak", "to converse"), 5),
+    ("聞く", "きく", ("to hear", "to listen", "to ask"), 5),
+    ("分かる", "わかる", ("to understand", "to comprehend", "to know"), 5),
+    ("好き", "すき", ("liked", "favorite", "fond of"), 5),
+    ("大丈夫", "だいじょうぶ", ("safe", "all right", "okay"), 5),
+    ("本当", "ほんとう", ("truth", "reality", "really"), 5),
+    ("本当に", "ほんとうに", ("really", "truly"), 5),
+    ("ありがとう", "ありがとう", ("thank you", "thanks"), 5),
+    ("ごめん", "ごめん", ("sorry", "excuse me", "forgive me"), 4),
+    ("ごめんなさい", "ごめんなさい", ("I'm sorry", "excuse me"), 5),
+    ("すごい", "すごい", ("amazing", "terrible", "great"), 4),
+    ("かわいい", "かわいい", ("cute", "adorable", "lovely"), 5),
+    ("時間", "じかん", ("time", "hours"), 5),
+    ("友達", "ともだち", ("friend", "companion"), 5),
+    ("学校", "がっこう", ("school",), 5),
+    ("先生", "せんせい", ("teacher", "master", "doctor"), 5),
+    ("仕事", "しごと", ("work", "job", "occupation"), 5),
+    ("今日", "きょう", ("today", "this day"), 5),
+    ("明日", "あした", ("tomorrow",), 5),
+    ("昨日", "きのう", ("yesterday",), 5),
+    ("世界", "せかい", ("the world", "society", "universe"), 4),
+    ("約束", "やくそく", ("promise", "agreement", "appointment"), 4),
+    ("気持ち", "きもち", ("feeling", "sensation", "mood"), 4),
+    ("コーヒー", "こーひー", ("coffee",), 5),
+    ("手", "て", ("hand", "arm"), 5),
+    ("目", "め", ("eye", "eyeball"), 5),
+    ("心", "こころ", ("mind", "heart", "spirit"), 4),
+    ("私", "わたし", ("I", "me"), 5),
+    ("僕", "ぼく", ("I", "me (male)"), 4),
+    ("俺", "おれ", ("I", "me (casual male)"), 3),
+    ("君", "きみ", ("you (familiar)",), 4),
+    ("あなた", "あなた", ("you",), 5),
+    ("彼", "かれ", ("he", "him", "boyfriend"), 4),
+    ("彼女", "かのじょ", ("she", "her", "girlfriend"), 4),
+    ("みんな", "みんな", ("everyone", "all", "everybody"), 5),
+    ("何", "なに", ("what",), 5),
+    ("どこ", "どこ", ("where", "what place"), 5),
+    ("いつ", "いつ", ("when",), 5),
+    ("なぜ", "なぜ", ("why", "how"), 4),
+    ("どう", "どう", ("how", "in what way"), 5),
+    ("する", "する", ("to do", "to carry out"), 5),
+    ("いる", "いる", ("to be (animate)", "to exist"), 5),
+    ("ある", "ある", ("to be (inanimate)", "to exist", "to have"), 5),
+    ("言う", "いう", ("to say", "to utter", "to call"), 5),
+    ("思う", "おもう", ("to think", "to consider", "to feel"), 4),
+    ("知る", "しる", ("to know", "to be aware of"), 5),
+    ("持つ", "もつ", ("to hold", "to possess", "to carry"), 5),
+    ("待つ", "まつ", ("to wait",), 5),
+    ("帰る", "かえる", ("to return", "to go home"), 5),
+    ("入る", "はいる", ("to enter", "to go into"), 5),
+    ("出る", "でる", ("to leave", "to exit", "to appear"), 5),
+    ("作る", "つくる", ("to make", "to produce", "to build"), 5),
+    ("使う", "つかう", ("to use", "to make use of"), 5),
+    ("買う", "かう", ("to buy", "to purchase"), 5),
+    ("書く", "かく", ("to write", "to compose"), 5),
+    ("読む", "よむ", ("to read",), 5),
+    ("走る", "はしる", ("to run",), 5),
+    ("歩く", "あるく", ("to walk",), 5),
+    ("寝る", "ねる", ("to sleep", "to go to bed"), 5),
+    ("起きる", "おきる", ("to get up", "to wake up", "to happen"), 5),
+    ("死ぬ", "しぬ", ("to die", "to pass away"), 5),
+    ("生きる", "いきる", ("to live", "to exist"), 4),
+    ("会う", "あう", ("to meet", "to encounter"), 5),
+    ("忘れる", "わすれる", ("to forget",), 5),
+    ("覚える", "おぼえる", ("to memorize", "to remember", "to learn"), 5),
+    ("信じる", "しんじる", ("to believe", "to trust"), 3),
+    ("助ける", "たすける", ("to help", "to save", "to rescue"), 3),
+    ("守る", "まもる", ("to protect", "to guard", "to obey"), 3),
+    ("笑う", "わらう", ("to laugh", "to smile"), 4),
+    ("泣く", "なく", ("to cry", "to weep"), 4),
+    ("怒る", "おこる", ("to get angry", "to scold"), 4),
+    ("嬉しい", "うれしい", ("happy", "glad", "pleased"), 4),
+    ("悲しい", "かなしい", ("sad", "miserable", "sorrowful"), 4),
+    ("楽しい", "たのしい", ("enjoyable", "fun", "pleasant"), 5),
+    ("怖い", "こわい", ("scary", "frightening", "afraid"), 4),
+    ("痛い", "いたい", ("painful", "sore"), 5),
+    ("難しい", "むずかしい", ("difficult", "hard"), 5),
+    ("簡単", "かんたん", ("simple", "easy", "brief"), 4),
+    ("新しい", "あたらしい", ("new", "novel", "fresh"), 5),
+    ("古い", "ふるい", ("old", "aged", "ancient"), 5),
+    ("大きい", "おおきい", ("big", "large", "great"), 5),
+    ("小さい", "ちいさい", ("small", "little", "tiny"), 5),
+    ("高い", "たかい", ("high", "tall", "expensive"), 5),
+    ("安い", "やすい", ("cheap", "inexpensive"), 5),
+    ("早い", "はやい", ("fast", "quick", "early"), 5),
+    ("遅い", "おそい", ("slow", "late"), 5),
+    ("強い", "つよい", ("strong", "powerful", "mighty"), 5),
+    ("弱い", "よわい", ("weak", "frail", "delicate"), 5),
+    ("美しい", "うつくしい", ("beautiful", "lovely"), 4),
+    ("綺麗", "きれい", ("pretty", "clean", "neat"), 5),
+    ("元気", "げんき", ("lively", "healthy", "energetic"), 5),
+    ("静か", "しずか", ("quiet", "silent", "peaceful"), 5),
+    ("大切", "たいせつ", ("important", "precious", "valuable"), 4),
+    ("必要", "ひつよう", ("necessary", "needed", "essential"), 4),
+    ("無理", "むり", ("impossible", "unreasonable", "excessive"), 4),
+    ("絶対", "ぜったい", ("absolutely", "definitely", "unconditional"), 3),
+    ("多分", "たぶん", ("perhaps", "probably", "maybe"), 4),
+    ("もちろん", "もちろん", ("of course", "certainly", "naturally"), 3),
+    ("やっぱり", "やっぱり", ("as expected", "after all", "still"), 3),
+    ("ちょっと", "ちょっと", ("a little", "a bit", "just a minute"), 5),
+    ("とても", "とても", ("very", "awfully", "exceedingly"), 5),
+    ("まだ", "まだ", ("still", "not yet"), 5),
+    ("もう", "もう", ("already", "soon", "more"), 5),
+    ("ずっと", "ずっと", ("continuously", "all the time", "much more"), 4),
+    ("いつも", "いつも", ("always", "usually"), 5),
+    ("今", "いま", ("now", "the present time"), 5),
+    ("毎日", "まいにち", ("every day",), 5),
+    ("今年", "ことし", ("this year",), 5),
+    ("夜", "よる", ("evening", "night"), 5),
+    ("朝", "あさ", ("morning",), 5),
+    ("家", "いえ", ("house", "residence", "family"), 5),
+    ("部屋", "へや", ("room", "chamber"), 5),
+    ("車", "くるま", ("car", "automobile", "vehicle"), 5),
+    ("電車", "でんしゃ", ("train", "electric train"), 5),
+    ("駅", "えき", ("station", "train station"), 5),
+    ("雨", "あめ", ("rain",), 5),
+    ("雪", "ゆき", ("snow",), 5),
+    ("風", "かぜ", ("wind", "breeze"), 5),
+    ("空", "そら", ("sky", "the air"), 5),
+    ("海", "うみ", ("sea", "ocean"), 5),
+    ("山", "やま", ("mountain", "hill"), 5),
+    ("花", "はな", ("flower", "blossom"), 5),
+    ("水", "みず", ("water",), 5),
+    ("お茶", "おちゃ", ("tea", "green tea"), 5),
+    ("ご飯", "ごはん", ("cooked rice", "meal"), 5),
+    ("音楽", "おんがく", ("music",), 5),
+    ("映画", "えいが", ("movie", "film"), 5),
+    ("写真", "しゃしん", ("photograph", "photo"), 5),
+    ("電話", "でんわ", ("telephone", "phone call"), 5),
+    ("名前", "なまえ", ("name", "full name"), 5),
+    ("言葉", "ことば", ("language", "word", "expression"), 5),
+    ("理由", "りゆう", ("reason", "pretext", "motive"), 4),
+    ("意味", "いみ", ("meaning", "significance", "sense"), 4),
+    ("問題", "もんだい", ("question", "problem", "issue"), 5),
+    ("答え", "こたえ", ("answer", "reply", "solution"), 4),
+    ("夢", "ゆめ", ("dream",), 4),
+    ("希望", "きぼう", ("hope", "wish", "aspiration"), 3),
+    ("秘密", "ひみつ", ("secret", "secrecy", "mystery"), 3),
+    ("運命", "うんめい", ("fate", "destiny"), 2),
+    ("記憶", "きおく", ("memory", "recollection"), 3),
+    ("笑顔", "えがお", ("smiling face", "smile"), 3),
+    ("涙", "なみだ", ("tear", "tears"), 3),
+    ("声", "こえ", ("voice",), 5),
+    ("顔", "かお", ("face", "look"), 5),
+    ("体", "からだ", ("body", "health"), 5),
+    ("家族", "かぞく", ("family",), 5),
+    ("父", "ちち", ("father",), 5),
+    ("母", "はは", ("mother",), 5),
+    ("子供", "こども", ("child", "children"), 5),
+    ("大人", "おとな", ("adult",), 5),
+    ("おはよう", "おはよう", ("good morning",), 5),
+    ("こんにちは", "こんにちは", ("hello", "good afternoon"), 5),
+    ("こんばんは", "こんばんは", ("good evening",), 5),
+    ("さようなら", "さようなら", ("farewell", "goodbye"), 5),
+    ("すみません", "すみません", ("excuse me", "I'm sorry", "thank you"), 5),
+    ("お願い", "おねがい", ("request", "wish", "please"), 4),
+    ("よろしく", "よろしく", ("well", "properly", "best regards"), 4),
+    ("ただいま", "ただいま", ("I'm home", "here I am"), 4),
+    ("おかえり", "おかえり", ("welcome home",), 4),
+    ("はい", "はい", ("yes", "understood"), 5),
+    ("いいえ", "いいえ", ("no", "not at all"), 5),
+    ("でも", "でも", ("but", "however", "even"), 5),
+    ("だから", "だから", ("so", "therefore"), 5),
+    ("しかし", "しかし", ("however", "but"), 5),
+    ("もし", "もし", ("if", "in case", "supposing"), 4),
+    ("そして", "そして", ("and", "and then", "thus"), 5),
+    ("覚悟", "かくご", ("resolution", "readiness", "preparedness"), 1),
+    ("矛盾", "むじゅん", ("contradiction", "inconsistency"), 1),
+    ("瞬間", "しゅんかん", ("moment", "second", "instant"), 3),
+    ("奇跡", "きせき", ("miracle", "wonder", "marvel"), 2),
+)
+
+_JLPT_LEVELS: dict[str, int] = {surface: level for surface, _, _, level in _FALLBACK_JA_ROWS}
+
+
+def contains_kanji(s: str) -> bool:
+    return _KANJI_RE.search(s) is not None
+
+
+def _is_ja_char(ch: str) -> bool:
+    return _JA_CHAR_RE.match(ch) is not None
+
+
+def _is_kana_only(s: str) -> bool:
+    return bool(s) and _KANA_ONLY_RE.match(s) is not None
+
+
+def _add_candidate(out: list[str], seen: set[str], surface: str, candidate: str) -> None:
+    if candidate and candidate != surface and candidate not in seen:
+        seen.add(candidate)
+        out.append(candidate)
+
+
+def _expand_masu_stem(stem: str, surface: str, out: list[str], seen: set[str]) -> None:
+    if not stem:
+        return
+    if stem == "し":
+        _add_candidate(out, seen, surface, "する")
+    elif stem.endswith("し"):
+        _add_candidate(out, seen, surface, stem[:-1] + "す")
+        _add_candidate(out, seen, surface, stem[:-1] + "する")
+    if stem in ("来", "き"):
+        _add_candidate(out, seen, surface, "来る")
+        _add_candidate(out, seen, surface, "くる")
+    last = stem[-1]
+    u_char = _GODAN_I_TO_U.get(last)
+    if u_char is not None:
+        _add_candidate(out, seen, surface, stem[:-1] + u_char)
+    _add_candidate(out, seen, surface, stem + "る")
+
+
+def _expand_nai_stem(stem: str, surface: str, out: list[str], seen: set[str]) -> None:
+    if not stem:
+        return
+    if stem == "し":
+        _add_candidate(out, seen, surface, "する")
+    elif stem.endswith("し"):
+        _add_candidate(out, seen, surface, stem[:-1] + "する")
+    if stem in ("来", "こ"):
+        _add_candidate(out, seen, surface, "来る")
+        _add_candidate(out, seen, surface, "くる")
+    if stem.endswith("く"):
+        _add_candidate(out, seen, surface, stem[:-1] + "い")
+    last = stem[-1]
+    u_char = _GODAN_A_TO_U.get(last)
+    if u_char is not None:
+        _add_candidate(out, seen, surface, stem[:-1] + u_char)
+    _add_candidate(out, seen, surface, stem + "る")
+
+
+def _expand_te_stem(stem: str, voiced: bool, surface: str, out: list[str], seen: set[str]) -> None:
+    if not stem:
+        return
+    if voiced:
+        if stem.endswith("ん"):
+            base = stem[:-1]
+            if base:
+                for ending in ("む", "ぶ", "ぬ"):
+                    _add_candidate(out, seen, surface, base + ending)
+        elif stem.endswith("い"):
+            base = stem[:-1]
+            if base:
+                _add_candidate(out, seen, surface, base + "ぐ")
+        return
+
+    if stem in ("行っ", "いっ"):
+        _add_candidate(out, seen, surface, "行く")
+        _add_candidate(out, seen, surface, "いく")
+    if stem.endswith("っ"):
+        base = stem[:-1]
+        if base:
+            for ending in ("る", "う", "つ"):
+                _add_candidate(out, seen, surface, base + ending)
+            if base in ("行", "い"):
+                _add_candidate(out, seen, surface, base + "く")
+    if stem.endswith("い"):
+        base = stem[:-1]
+        if base:
+            _add_candidate(out, seen, surface, base + "く")
+    if stem == "し":
+        _add_candidate(out, seen, surface, "する")
+    elif stem.endswith("し"):
+        base = stem[:-1]
+        _add_candidate(out, seen, surface, base + "す")
+        _add_candidate(out, seen, surface, base + "する")
+        _add_candidate(out, seen, surface, base)
+    if stem in ("来", "き"):
+        _add_candidate(out, seen, surface, "来る")
+        _add_candidate(out, seen, surface, "くる")
+    _add_candidate(out, seen, surface, stem + "る")
+
+
+def deinflect_japanese(surface: str) -> list[str]:
+    if len(surface) < 2:
+        return []
+
+    out: list[str] = []
+    seen: set[str] = set()
+
+    for suffix in ("ませんでした", "ました", "ません", "ましょう", "ます"):
+        if surface.endswith(suffix) and len(surface) > len(suffix):
+            _expand_masu_stem(surface[: -len(suffix)], surface, out, seen)
+
+    for suffix in ("ていません", "ていました", "ています", "ていない", "ている", "ていた", "てる"):
+        if surface.endswith(suffix) and len(surface) > len(suffix):
+            _expand_te_stem(surface[: -len(suffix)], False, surface, out, seen)
+
+    for suffix in ("でいません", "でいました", "でいます", "でない", "でいる", "でいた", "でる"):
+        if surface.endswith(suffix) and len(surface) > len(suffix):
+            _expand_te_stem(surface[: -len(suffix)], True, surface, out, seen)
+
+    for suffix in ("くなかった", "くない", "かった", "くて", "ければ"):
+        if surface.endswith(suffix) and len(surface) > len(suffix):
+            stem = surface[: -len(suffix)]
+            _add_candidate(out, seen, surface, stem + "い")
+
+    for suffix in ("なかった", "なくて", "ない"):
+        if surface.endswith(suffix) and len(surface) > len(suffix):
+            _expand_nai_stem(surface[: -len(suffix)], surface, out, seen)
+
+    for suffix in ("たかった", "たくない", "たい"):
+        if surface.endswith(suffix) and len(surface) > len(suffix):
+            _expand_masu_stem(surface[: -len(suffix)], surface, out, seen)
+
+    for suffix in ("た", "て"):
+        if surface.endswith(suffix) and len(surface) > len(suffix):
+            _expand_te_stem(surface[: -len(suffix)], False, surface, out, seen)
+
+    for suffix in ("だ", "で"):
+        if surface.endswith(suffix) and len(surface) > len(suffix):
+            _expand_te_stem(surface[: -len(suffix)], True, surface, out, seen)
+
+    if surface.endswith("れば") and len(surface) > 2:
+        stem = surface[:-2]
+        _add_candidate(out, seen, surface, stem + "る")
+    elif surface.endswith("ば") and len(surface) > 2:
+        stem = surface[:-1]
+        u_char = _GODAN_E_TO_U.get(stem[-1])
+        if u_char is not None:
+            _add_candidate(out, seen, surface, stem[:-1] + u_char)
+
+    for suffix in ("られる", "させる", "よう"):
+        if surface.endswith(suffix) and len(surface) > len(suffix):
+            stem = surface[: -len(suffix)]
+            _add_candidate(out, seen, surface, stem + "る")
+
+    return out
+
+
+def _build_fallback_entries() -> dict[str, JapaneseEntry]:
+    entries: dict[str, JapaneseEntry] = {}
+    for surface, reading, defs, jlpt in _FALLBACK_JA_ROWS:
+        entries[surface] = JapaneseEntry(
+            surface=surface,
+            reading=reading,
+            definitions=defs,
+            jlpt=jlpt,
+        )
+    return entries
+
+
+def parse_jmdict_xml(
+    stream: BinaryIO,
+    max_defs: int = 4,
+) -> dict[str, JapaneseEntry]:
+    entries: dict[str, JapaneseEntry] = {}
+    context = ET.iterparse(stream, events=("end",))
+    for _event, elem in context:
+        if elem.tag != "entry":
+            continue
+
+        kebs: list[str] = []
+        for k_ele in elem.findall("k_ele"):
+            keb_el = k_ele.find("keb")
+            if keb_el is None or not keb_el.text:
+                continue
+            ke_infs = {inf.text or "" for inf in k_ele.findall("ke_inf")}
+            if any("rare" in inf.lower() or "out-dated" in inf.lower() for inf in ke_infs):
+                continue
+            kebs.append(keb_el.text.strip())
+
+        rebs: list[str] = []
+        for r_ele in elem.findall("r_ele"):
+            reb_el = r_ele.find("reb")
+            if reb_el is not None and reb_el.text:
+                rebs.append(reb_el.text.strip())
+
+        usually_kana = False
+        glosses: list[str] = []
+        for sense in elem.findall("sense"):
+            for misc in sense.findall("misc"):
+                if misc.text and "usually written using kana alone" in misc.text:
+                    usually_kana = True
+            for gloss in sense.findall("gloss"):
+                lang = gloss.attrib.get("{http://www.w3.org/XML/1998/namespace}lang", "eng")
+                if lang != "eng":
+                    continue
+                if gloss.text:
+                    cleaned = gloss.text.strip()
+                    if cleaned and cleaned not in glosses:
+                        glosses.append(cleaned)
+                        if len(glosses) >= max_defs:
+                            break
+            if len(glosses) >= max_defs:
+                break
+
+        if rebs and glosses:
+            primary_reading = rebs[0]
+            defs = tuple(glosses[:max_defs])
+            if not usually_kana:
+                for keb in kebs:
+                    if keb == "今日は" and primary_reading == "こんにちは":
+                        continue
+                    if keb not in entries:
+                        entries[keb] = JapaneseEntry(
+                            surface=keb,
+                            reading=primary_reading,
+                            definitions=defs,
+                            jlpt=_JLPT_LEVELS.get(keb),
+                        )
+            for reb in rebs:
+                if reb not in entries:
+                    entries[reb] = JapaneseEntry(
+                        surface=reb,
+                        reading=primary_reading,
+                        definitions=defs,
+                        jlpt=_JLPT_LEVELS.get(reb),
+                    )
+
+        elem.clear()
+
+    return entries
+
+
+class JapaneseDictionary:
+    def __init__(self, models_root: Path, auto_download: bool = True) -> None:
+        self._models_root = models_root
+        self._gz_path = models_root / "JMdict_e.gz"
+        self._index_path = models_root / "jmdict_index.json"
+        self._auto_download = auto_download
+        self._lock = threading.RLock()
+        self._kakasi_lock = threading.Lock()
+        self._kakasi: Any = pykakasi.kakasi()
+        self._entries: dict[str, JapaneseEntry] = _build_fallback_entries()
+        self._ready = False
+        self._loading = False
+        self._thread: threading.Thread | None = None
+
+    @property
+    def is_ready(self) -> bool:
+        with self._lock:
+            return self._ready
+
+    @property
+    def has_fallback(self) -> bool:
+        return True
+
+    @property
+    def entry_count(self) -> int:
+        with self._lock:
+            return len(self._entries)
+
+    def _kakasi_convert(self, text: str) -> list[dict[str, str]]:
+        with self._kakasi_lock:
+            raw: Any = self._kakasi.convert(text)
+        return cast(list[dict[str, str]], raw)
+
+    def _reading_and_romaji(self, text: str) -> tuple[str, str]:
+        items = self._kakasi_convert(text)
+        hira = "".join(item.get("hira", "") for item in items)
+        hepburn = "".join(item.get("hepburn", "") for item in items)
+        return hira, hepburn
+
+    def _merge_entries(self, parsed: dict[str, JapaneseEntry], mark_ready: bool = True) -> int:
+        fallback = _build_fallback_entries()
+        merged = dict(parsed)
+        merged.update(fallback)
+        with self._lock:
+            self._entries = merged
+            if mark_ready:
+                self._ready = True
+            return len(self._entries)
+
+    def load_from_gz(self, path: Path | None = None, write_cache: bool = True) -> int:
+        target = path or self._gz_path
+        with gzip.open(target, "rb") as stream:
+            parsed = parse_jmdict_xml(cast(BinaryIO, stream))
+        if write_cache:
+            self._save_index_cache(parsed)
+        return self._merge_entries(parsed, mark_ready=True)
+
+    def load_from_index_json(self, path: Path | None = None) -> int:
+        target = path or self._index_path
+        raw: Any = json.loads(target.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return self.entry_count
+        raw_dict = cast(dict[str, Any], raw)
+        parsed: dict[str, JapaneseEntry] = {}
+        for surface, val in raw_dict.items():
+            if not isinstance(val, list):
+                continue
+            val_list = cast(list[Any], val)
+            if len(val_list) < 2:
+                continue
+            reading = str(val_list[0])
+            raw_defs = val_list[1]
+            if not isinstance(raw_defs, list):
+                continue
+            defs = tuple(str(d) for d in cast(list[Any], raw_defs)[:4])
+            parsed[surface] = JapaneseEntry(
+                surface=surface,
+                reading=reading,
+                definitions=defs,
+                jlpt=_JLPT_LEVELS.get(surface),
+            )
+        return self._merge_entries(parsed, mark_ready=True)
+
+    def _save_index_cache(self, parsed: dict[str, JapaneseEntry]) -> None:
+        self._index_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._index_path.with_suffix(".json.part")
+        compact = {
+            surface: [entry.reading, list(entry.definitions[:4])]
+            for surface, entry in parsed.items()
+        }
+        tmp.write_text(json.dumps(compact, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(self._index_path)
+
+    def start_background_load(self) -> None:
+        with self._lock:
+            if self._ready or self._loading:
+                return
+            if (
+                not self._auto_download
+                and not self._index_path.exists()
+                and not self._gz_path.exists()
+            ):
+                return
+            self._loading = True
+        self._thread = threading.Thread(
+            target=self._background_worker,
+            name="jmdict-loader",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def _download_jmdict_gz(self) -> None:
+        self._gz_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = self._gz_path.with_suffix(self._gz_path.suffix + ".part")
+        print("[asr-sidecar] Downloading JMdict_e.gz dictionary ...", flush=True)
+        last_err: Exception | None = None
+        for url in JMDICT_GZ_URLS:
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "pinyin-stream-sidecar/3.0"},
+            )
+            for attempt in range(2):
+                try:
+                    with urllib.request.urlopen(req, timeout=30) as resp:
+                        data = resp.read()
+                    tmp_path.write_bytes(data)
+                    tmp_path.replace(self._gz_path)
+                    return
+                except Exception as exc:
+                    last_err = exc
+                    if attempt == 0:
+                        time.sleep(1.0)
+        if last_err is not None:
+            raise last_err
+
+    def _background_worker(self) -> None:
+        try:
+            if self._index_path.exists():
+                count = self.load_from_index_json(self._index_path)
+                print(f"[asr-sidecar] JMdict index ready ({count} entries)", flush=True)
+                return
+            if not self._gz_path.exists():
+                if not self._auto_download:
+                    return
+                self._download_jmdict_gz()
+            count = self.load_from_gz(self._gz_path, write_cache=True)
+            print(f"[asr-sidecar] JMdict ready ({count} entries)", flush=True)
+        except Exception as exc:
+            print(
+                f"[asr-sidecar] JMdict unavailable ({exc}); using built-in fallback",
+                flush=True,
+            )
+        finally:
+            with self._lock:
+                self._loading = False
+
+    def _find_match_at(
+        self,
+        text: str,
+        idx: int,
+        entries: dict[str, JapaneseEntry],
+    ) -> tuple[int, JapaneseEntry, str | None] | None:
+        n = len(text)
+        max_len = 0
+        while max_len < _MAX_WORD_LEN and idx + max_len < n and _is_ja_char(text[idx + max_len]):
+            max_len += 1
+        if max_len == 0:
+            return None
+
+        for length in range(max_len, 0, -1):
+            surface = text[idx : idx + length]
+            direct = entries.get(surface)
+            if direct is not None:
+                return length, direct, None
+            if length >= 2:
+                for lemma in deinflect_japanese(surface):
+                    entry = entries.get(lemma)
+                    if entry is not None:
+                        return length, entry, lemma
+        return None
+
+    def _make_matched_segment(
+        self,
+        surface: str,
+        start_idx: int,
+        end_idx: int,
+        entry: JapaneseEntry,
+        lemma: str | None,
+    ) -> DictSegment:
+        has_kanji = contains_kanji(surface)
+        if lemma is None and has_kanji and _is_kana_only(entry.reading):
+            reading = entry.reading
+            _, romaji = self._reading_and_romaji(entry.reading)
+        else:
+            hira, romaji = self._reading_and_romaji(surface)
+            reading = hira if has_kanji else ""
+
+        jlpt = entry.jlpt if entry.jlpt is not None else _JLPT_LEVELS.get(lemma or surface)
+        level_label = f"JLPT N{jlpt}" if jlpt is not None else None
+        return DictSegment(
+            text=surface,
+            simplified=surface,
+            traditional=surface,
+            pinyin=reading,
+            definitions=list(entry.definitions[:4]),
+            hsk_level=None,
+            start_idx=start_idx,
+            end_idx=end_idx,
+            reading=reading,
+            romanization=romaji,
+            lemma=lemma,
+            level_label=level_label,
+        )
+
+    def _emit_unmatched_run(self, run: str, base_idx: int, segments: list[DictSegment]) -> None:
+        items = self._kakasi_convert(run)
+        if items and "".join(item.get("orig", "") for item in items) == run:
+            cursor = base_idx
+            for item in items:
+                orig = item.get("orig", "")
+                if not orig:
+                    continue
+                end = cursor + len(orig)
+                has_kanji = contains_kanji(orig)
+                reading = item.get("hira", "") if has_kanji else ""
+                romaji = item.get("hepburn", "")
+                segments.append(
+                    DictSegment(
+                        text=orig,
+                        simplified=orig,
+                        traditional=orig,
+                        pinyin=reading,
+                        definitions=[],
+                        hsk_level=None,
+                        start_idx=cursor,
+                        end_idx=end,
+                        reading=reading,
+                        romanization=romaji,
+                        lemma=None,
+                        level_label=None,
+                    )
+                )
+                cursor = end
+            return
+
+        hira, romaji = self._reading_and_romaji(run)
+        reading = hira if contains_kanji(run) else ""
+        segments.append(
+            DictSegment(
+                text=run,
+                simplified=run,
+                traditional=run,
+                pinyin=reading,
+                definitions=[],
+                hsk_level=None,
+                start_idx=base_idx,
+                end_idx=base_idx + len(run),
+                reading=reading,
+                romanization=romaji,
+                lemma=None,
+                level_label=None,
+            )
+        )
+
+    def segment_and_lookup(self, text: str) -> list[DictSegment]:
+        if not text:
+            return []
+
+        with self._lock:
+            entries = self._entries
+
+        segments: list[DictSegment] = []
+        n = len(text)
+        idx = 0
+
+        while idx < n:
+            ch = text[idx]
+            if not _is_ja_char(ch):
+                if ch.isascii() and ch.isalnum():
+                    end = idx + 1
+                    while end < n and text[end].isascii() and text[end].isalnum():
+                        end += 1
+                    token = text[idx:end]
+                    segments.append(
+                        DictSegment(
+                            text=token,
+                            simplified=token,
+                            traditional=token,
+                            pinyin="",
+                            definitions=[],
+                            hsk_level=None,
+                            start_idx=idx,
+                            end_idx=end,
+                            reading="",
+                            romanization="",
+                            lemma=None,
+                            level_label=None,
+                        )
+                    )
+                    idx = end
+                else:
+                    segments.append(
+                        DictSegment(
+                            text=ch,
+                            simplified=ch,
+                            traditional=ch,
+                            pinyin="",
+                            definitions=[],
+                            hsk_level=None,
+                            start_idx=idx,
+                            end_idx=idx + 1,
+                            reading="",
+                            romanization="",
+                            lemma=None,
+                            level_label=None,
+                        )
+                    )
+                    idx += 1
+                continue
+
+            match = self._find_match_at(text, idx, entries)
+            if match is not None:
+                length, entry, lemma = match
+                surface = text[idx : idx + length]
+                segments.append(
+                    self._make_matched_segment(surface, idx, idx + length, entry, lemma)
+                )
+                idx += length
+                continue
+
+            run_start = idx
+            idx += 1
+            while idx < n and _is_ja_char(text[idx]):
+                if self._find_match_at(text, idx, entries) is not None:
+                    break
+                idx += 1
+            self._emit_unmatched_run(text[run_start:idx], run_start, segments)
+
+        return segments

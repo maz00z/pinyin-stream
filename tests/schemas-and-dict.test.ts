@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveSegmentAtCharIndex } from "../src/content/dictionary";
+import { DictionaryClient, resolveSegmentAtCharIndex } from "../src/content/dictionary";
 import {
   BackgroundRequestSchema,
   DEFAULT_LIVE_ASR_STATE,
@@ -80,7 +80,9 @@ describe("Tier 1 + Tier 2 schemas and dictionary helpers", () => {
 
     expect(dict).not.toBeNull();
     expect(dict?.segments).toHaveLength(3);
+    expect(dict?.segments[0]?.levelLabel).toBe("HSK 1");
     expect(dict?.segments[1]?.definitions).toEqual(["not have", "there is not"]);
+    expect(dict?.segments[1]?.levelLabel).toBe("HSK 1");
     expect(dict?.segments[2]?.traditional).toBe("時間");
 
     const hit0 = resolveSegmentAtCharIndex(dict!.segments, "今天没时间", 1);
@@ -92,6 +94,74 @@ describe("Tier 1 + Tier 2 schemas and dictionary helpers", () => {
     expect(hit2?.segment.word).toBe("时间");
     expect(hit2?.startIdx).toBe(3);
     expect(hit2?.endIdx).toBe(5);
+  });
+
+  it("parses Japanese and Korean multi-language /dict payloads cleanly", () => {
+    const jaDict = parseSidecarDictResponse(
+      {
+        text: "食べました",
+        segments: [
+          {
+            word: "食べました",
+            reading: "たべました",
+            romanization: "tabemashita",
+            lemma: "食べる",
+            definitions: ["to eat"],
+            level_label: "JLPT N5",
+            start_idx: 0,
+            end_idx: 5
+          }
+        ]
+      },
+      "食べました"
+    );
+    expect(jaDict?.segments[0]).toEqual({
+      word: "食べました",
+      traditional: null,
+      pinyin: "",
+      reading: "たべました",
+      romanization: "tabemashita",
+      lemma: "食べる",
+      definitions: ["to eat"],
+      hsk: null,
+      levelLabel: "JLPT N5",
+      startIdx: 0,
+      endIdx: 5
+    });
+
+    const koDict = parseSidecarDictResponse(
+      {
+        text: "먹었어요",
+        segments: [
+          {
+            word: "먹었어요",
+            romanization: "meogeosseoyo",
+            lemma: "먹다",
+            definitions: ["to eat"],
+            level_label: "TOPIK 1"
+          }
+        ]
+      },
+      "먹었어요"
+    );
+    expect(koDict?.segments[0]).toEqual({
+      word: "먹었어요",
+      traditional: null,
+      pinyin: "",
+      reading: "",
+      romanization: "meogeosseoyo",
+      lemma: "먹다",
+      definitions: ["to eat"],
+      hsk: null,
+      levelLabel: "TOPIK 1"
+    });
+
+    const client = new DictionaryClient();
+    client.setCached("今日", { text: "今日", available: true, segments: [] }, "zh");
+    client.setCached("今日", jaDict!, "ja");
+    expect(client.getCached("今日", "zh")?.segments).toHaveLength(0);
+    expect(client.getCached("今日", "ja")?.segments).toHaveLength(1);
+    expect(client.getCached("今日", "ko")).toBeNull();
   });
 
   it("validates sidecar /clip wire responses and rejects failed payloads", () => {
@@ -142,7 +212,14 @@ describe("Tier 1 + Tier 2 schemas and dictionary helpers", () => {
       type: "lookup_dict",
       text: "手冲咖啡"
     });
-    expect(dictReq.type).toBe("lookup_dict");
+    expect(dictReq).toEqual({ type: "lookup_dict", text: "手冲咖啡", language: "zh" });
+
+    const jaDictReq = BackgroundRequestSchema.parse({
+      type: "lookup_dict",
+      text: "食べる",
+      language: "ja"
+    });
+    expect(jaDictReq).toEqual({ type: "lookup_dict", text: "食べる", language: "ja" });
 
     const clipReq = BackgroundRequestSchema.parse({
       type: "save_clip",

@@ -110,7 +110,7 @@ app-drama mat-video .videoplayer,
   display: flex;
   justify-content: center;
   text-align: center;
-  font-family: "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "Noto Sans SC", "Noto Sans JP", "Noto Sans KR", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 .kkx-sub-overlay[data-partial="true"] .kkx-sub-box {
@@ -417,6 +417,12 @@ html.kkx-blur-en video::cue {
   color: #94a3b8;
 }
 
+.kkx-dict-lemma {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #93c5fd;
+}
+
 .kkx-dict-meta {
   display: inline-flex;
   align-items: center;
@@ -427,6 +433,12 @@ html.kkx-blur-en video::cue {
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+
+.kkx-dict-romaji {
+  font-size: 12px;
+  font-weight: 500;
+  color: #94a3b8;
 }
 
 .kkx-hsk-badge {

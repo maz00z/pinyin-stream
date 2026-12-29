@@ -1,4 +1,5 @@
 import { CantoneseAnnotator, JapaneseAnnotator, KoreanAnnotator } from "./cjk";
+import { romanizeKorean, romanizeKoreanSyllable } from "./korean";
 import { MandarinAnnotator } from "./mandarin";
 import type { LanguageAnnotator, LanguageInfo, TargetLanguage } from "./types";
 
@@ -20,5 +21,12 @@ export function resolveLanguageAnnotator(lang: TargetLanguage): LanguageAnnotato
   return ANNOTATORS[lang];
 }
 
-export { CantoneseAnnotator, JapaneseAnnotator, KoreanAnnotator, MandarinAnnotator };
+export {
+  CantoneseAnnotator,
+  JapaneseAnnotator,
+  KoreanAnnotator,
+  MandarinAnnotator,
+  romanizeKorean,
+  romanizeKoreanSyllable
+};
 export type { LanguageAnnotator, LanguageInfo, TargetLanguage };

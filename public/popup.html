@@ -122,19 +122,19 @@
         <label for="select-target-language" class="toggle-title">Language</label>
         <select id="select-target-language" class="select-input">
           <option value="zh">Mandarin (zh) — Pinyin + CC-CEDICT</option>
-          <option value="ja">Japanese (ja) — Beta ASR + Karaoke</option>
-          <option value="ko">Korean (ko) — Beta ASR + Karaoke</option>
-          <option value="yue">Cantonese (yue) — Beta ASR + Karaoke</option>
+          <option value="ja">Japanese (ja) — Furigana + JMdict</option>
+          <option value="ko">Korean (ko) — Romanization + KengDic</option>
+          <option value="yue">Cantonese (yue) — Beta ASR</option>
         </select>
       </div>
 
       <div class="select-row">
         <label for="select-pinyin-mode" class="toggle-title">Caption Mode</label>
         <select id="select-pinyin-mode" class="select-input">
-          <option value="pinyin_hanzi">Pinyin + Hanzi (Best w/ Hard EN)</option>
-          <option value="pinyin_only">Pinyin Only (w/ Hard Hanzi)</option>
-          <option value="pinyin_hanzi_en">Pinyin + Hanzi + Soft EN</option>
-          <option value="hanzi_only">Hanzi Only (No Pinyin)</option>
+          <option value="pinyin_hanzi">Reading + Native Script</option>
+          <option value="pinyin_only">Reading Only (Pinyin/Furigana/Rom)</option>
+          <option value="pinyin_hanzi_en">Reading + Native + Soft EN</option>
+          <option value="hanzi_only">Native Script Only</option>
         </select>
       </div>
 
@@ -283,7 +283,10 @@
     </section>
 
     <footer class="footer">
-      <button type="button" class="link-btn" id="btn-copy-debug">Copy Debug Snapshot</button>
+      <div class="footer-links">
+        <button type="button" class="link-btn" id="btn-open-setup">Guided Setup</button>
+        <button type="button" class="link-btn" id="btn-copy-debug">Copy Debug Snapshot</button>
+      </div>
       <span class="feedback" id="feedback"></span>
     </footer>
 
