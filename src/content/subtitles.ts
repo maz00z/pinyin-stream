@@ -79,17 +79,26 @@ interface KaraokeNodeRef {
   readonly endSec: number;
 }
 
+export interface SubtitleOverlayHealth {
+  readonly tone: "ok" | "warming" | "live" | "offline" | "idle";
+  readonly label: string;
+}
+
 interface OverlayDomParts {
   readonly overlay: HTMLElement;
   readonly box: HTMLElement;
   readonly popover: HTMLElement;
-  readonly headerRow: HTMLElement;
-  readonly badgeEl: HTMLElement;
   readonly clipBtn: HTMLButtonElement;
   readonly contentEl: HTMLElement;
 }
 
+interface HealthDomParts {
+  readonly pill: HTMLElement;
+  readonly labelEl: HTMLElement;
+}
+
 const OVERLAY_ID = "kkx-sub-overlay";
+const HEALTH_PILL_ID = "kkx-health-pill";
 const LIVE_CAPTION_TTL_MS = 6_500;
 const CUE_LINGER_PLAYING_SEC = 0.45;
 const CUE_LINGER_PAUSED_SEC = 1.2;
@@ -238,6 +247,7 @@ export class MandarinSubtitleOverlay {
   private activeVideo: HTMLVideoElement | null = null;
   private lastConfig: SubtitleOverlayConfig | null = null;
   private overlayParts: OverlayDomParts | null = null;
+  private healthParts: HealthDomParts | null = null;
   private pausedByHover = false;
   private isPointerOverBox = false;
   private hoverLeaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -516,7 +526,6 @@ export class MandarinSubtitleOverlay {
     let zhText: string | null = null;
     let enText: string | null = null;
     let isLivePartial = false;
-    let badgeText: string | null = null;
     let activeTokens: readonly TimedTokenSpan[] | undefined;
     let cueStartSec = video && Number.isFinite(video.currentTime) ? Math.max(0, video.currentTime - 2) : 0;
     let cueEndSec = video && Number.isFinite(video.currentTime) ? video.currentTime + 1 : 3;
@@ -524,7 +533,6 @@ export class MandarinSubtitleOverlay {
     if (isPreview) {
       zhText = SAMPLE_MANDARIN_CUE.zh;
       enText = SAMPLE_MANDARIN_CUE.en;
-      badgeText = "PinyinStream Preview • Hover any word to define • Press S to clip";
     } else if (video) {
       const lingerSec = video.paused ? CUE_LINGER_PAUSED_SEC : CUE_LINGER_PLAYING_SEC;
       const { zhTrack, enTrack } = this.findLanguageTracks(video);
@@ -571,7 +579,6 @@ export class MandarinSubtitleOverlay {
           cueEndSec = Math.max(cueStartSec + 0.5, cue.endSec + config.offsetSec);
           this.lastCueStartSec = cueStartSec;
           activeTokens = cue.tokens;
-          badgeText = "LOOKAHEAD • 0ms";
         }
       } else if (
         config.liveAsrEnabled &&
@@ -583,9 +590,6 @@ export class MandarinSubtitleOverlay {
         cueStartSec = this.liveCaption.startSec;
         cueEndSec = this.liveCaption.endSec;
         isLivePartial = !this.liveCaption.isFinal;
-        badgeText = isLivePartial
-          ? `LIVE AUDIO • ${this.liveCaption.latencyMs}ms`
-          : "LIVE AUDIO";
       }
 
       if (enTrack) {
@@ -635,8 +639,8 @@ export class MandarinSubtitleOverlay {
       hasKaraokeTokens ? `k${activeTokens?.length ?? 0}` : "nk",
       zhText,
       showEn ? enText : "",
-      badgeText ?? "",
-      isLivePartial ? "p" : "f"
+      isLivePartial ? "p" : "f",
+      isPreview ? "prev" : "live"
     ].join("|");
 
     if (signature === this.lastRenderSignature) {
@@ -660,15 +664,6 @@ export class MandarinSubtitleOverlay {
     parts.overlay.dataset["mode"] = config.mode;
     parts.overlay.dataset["partial"] = String(isLivePartial);
     parts.overlay.dataset["karaoke"] = String(hasKaraokeTokens);
-
-    if (badgeText) {
-      parts.badgeEl.hidden = false;
-      parts.badgeEl.className = isPreview ? "kkx-sub-badge" : "kkx-sub-badge kkx-sub-badge-live";
-      parts.badgeEl.textContent = badgeText;
-    } else {
-      parts.badgeEl.hidden = true;
-      parts.badgeEl.textContent = "";
-    }
 
     parts.clipBtn.hidden = isPreview;
     parts.contentEl.textContent = "";
@@ -1008,6 +1003,57 @@ export class MandarinSubtitleOverlay {
     return { zhTrack, enTrack };
   }
 
+  public renderHealth(
+    doc: Document,
+    host: HTMLElement | null,
+    visible: boolean,
+    health: SubtitleOverlayHealth
+  ): void {
+    if (!host) {
+      return;
+    }
+    const parts = this.ensureHealthElement(doc, host);
+    if (!visible) {
+      parts.pill.hidden = true;
+      return;
+    }
+    parts.pill.hidden = false;
+    parts.pill.dataset["tone"] = health.tone;
+    parts.pill.title = health.label;
+    parts.labelEl.textContent = health.label;
+  }
+
+  private ensureHealthElement(doc: Document, host: HTMLElement): HealthDomParts {
+    if (this.healthParts && this.healthParts.pill.isConnected) {
+      if (this.healthParts.pill.parentElement !== host) {
+        host.appendChild(this.healthParts.pill);
+      }
+      return this.healthParts;
+    }
+
+    const existing = doc.getElementById(HEALTH_PILL_ID);
+    if (existing) {
+      existing.remove();
+    }
+
+    const pill = doc.createElement("div");
+    pill.id = HEALTH_PILL_ID;
+    pill.className = "kkx-health-pill";
+    pill.hidden = true;
+
+    const dot = doc.createElement("span");
+    dot.className = "kkx-health-dot";
+    pill.appendChild(dot);
+
+    const labelEl = doc.createElement("span");
+    labelEl.className = "kkx-health-label";
+    pill.appendChild(labelEl);
+
+    host.appendChild(pill);
+    this.healthParts = { pill, labelEl };
+    return this.healthParts;
+  }
+
   private ensureOverlayElement(doc: Document, host: HTMLElement): OverlayDomParts {
     if (this.overlayParts && this.overlayParts.overlay.isConnected) {
       if (this.overlayParts.overlay.parentElement !== host) {
@@ -1034,14 +1080,6 @@ export class MandarinSubtitleOverlay {
     popover.hidden = true;
     box.appendChild(popover);
 
-    const headerRow = doc.createElement("div");
-    headerRow.className = "kkx-sub-header-row";
-
-    const badgeEl = doc.createElement("div");
-    badgeEl.className = "kkx-sub-badge";
-    badgeEl.hidden = true;
-    headerRow.appendChild(badgeEl);
-
     const clipBtn = doc.createElement("button");
     clipBtn.type = "button";
     clipBtn.className = "kkx-clip-btn";
@@ -1053,9 +1091,7 @@ export class MandarinSubtitleOverlay {
       event.stopPropagation();
       this.callbacks.onClipRequested?.();
     });
-    headerRow.appendChild(clipBtn);
-
-    box.appendChild(headerRow);
+    box.appendChild(clipBtn);
 
     const contentEl = doc.createElement("div");
     contentEl.className = "kkx-sub-content";
@@ -1111,8 +1147,6 @@ export class MandarinSubtitleOverlay {
       overlay,
       box,
       popover,
-      headerRow,
-      badgeEl,
       clipBtn,
       contentEl
     };

@@ -469,6 +469,7 @@ class PinyinStreamController {
       }
       case "live_asr_status":
         this.liveAsrState = request.state;
+        this.renderHealthIndicator();
         return { ok: true };
       case "lookahead_cues": {
         const currentKey = buildEpisodeKey(window.location.href);
@@ -912,6 +913,75 @@ class PinyinStreamController {
       },
       host
     );
+    this.renderHealthIndicator();
+  }
+
+  private renderHealthIndicator(): void {
+    const video = this.boundVideo;
+    const host = video !== null ? this.adapter.findOverlayHost(document, video) : null;
+    if (!host) {
+      return;
+    }
+
+    const status = this.subtitles.getStatus(
+      video,
+      this.settings.liveAsrEnabled,
+      this.settings.liveAudioFallbackEnabled
+    );
+
+    let tone: "ok" | "warming" | "live" | "offline" | "idle" = "idle";
+    let label = "PinyinStream idle";
+
+    if (status.customCuesCount > 0) {
+      tone = "ok";
+      label = `Native .srt • ${status.customCuesCount} cues`;
+    } else if (status.activeSource === "native_zh_track") {
+      tone = "ok";
+      label = "Site Chinese track active";
+    } else if (!this.settings.liveAsrEnabled) {
+      tone = "idle";
+      label = "VOD Lookahead paused";
+    } else if (!this.liveAsrState.connected) {
+      tone = "offline";
+      label = this.liveAsrState.lastError
+        ? `Sidecar offline — ${this.liveAsrState.lastError}`
+        : "Sidecar offline (port 8766)";
+    } else if (this.liveAsrState.lookahead.state === "error") {
+      tone = "offline";
+      label = this.liveAsrState.lookahead.detail || "Lookahead error";
+    } else if (this.liveAsrState.lookahead.state === "fetching") {
+      tone = "warming";
+      const ahead =
+        video && Number.isFinite(video.currentTime)
+          ? Math.max(0, Math.round(status.lookaheadCoveredUntilSec - video.currentTime))
+          : 0;
+      label =
+        ahead > 0
+          ? `Lookahead +${ahead}s • fetching next chunk...`
+          : "Lookahead transcribing...";
+    } else if (status.lookaheadCuesCount > 0) {
+      const ahead =
+        video && Number.isFinite(video.currentTime)
+          ? Math.max(0, Math.round(status.lookaheadCoveredUntilSec - video.currentTime))
+          : 0;
+      tone = ahead > 0 || status.activeSource === "lookahead" ? "ok" : "warming";
+      label =
+        ahead > 0
+          ? `0ms Lookahead • +${ahead}s • ${status.lookaheadCuesCount} cues`
+          : `Lookahead ready • ${status.lookaheadCuesCount} cues`;
+    } else if (this.settings.liveAudioFallbackEnabled) {
+      tone = "live";
+      const lat =
+        this.liveAsrState.lastLatencyMs !== null
+          ? ` • ${this.liveAsrState.lastLatencyMs}ms`
+          : "";
+      label = `Live Audio Fallback${lat}`;
+    } else {
+      tone = "ok";
+      label = `Sidecar ready (${this.liveAsrState.modelName ?? "SenseVoice"})`;
+    }
+
+    this.subtitles.renderHealth(document, host, this.settings.pinyinEnabled, { tone, label });
   }
 
   private syncDomAndVideo(): void {

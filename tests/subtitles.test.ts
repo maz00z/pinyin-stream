@@ -236,6 +236,21 @@ describe("Mandarin subtitle parser and pinyin annotator", () => {
       expect(overlayEl?.hidden).toBe(true);
       overlay.render(document, video, { ...baseConfig, liveAudioFallbackEnabled: true }, host);
       expect(overlayEl?.hidden).toBe(false);
+      expect(host.querySelector(".kkx-sub-header-row")).toBeNull();
+      expect(host.querySelector(".kkx-sub-badge")).toBeNull();
+
+      overlay.renderHealth(document, host, true, {
+        tone: "ok",
+        label: "0ms Lookahead • +84s • 110 cues"
+      });
+      const pill = host.querySelector<HTMLElement>("#kkx-health-pill");
+      expect(pill).not.toBeNull();
+      expect(pill?.hidden).toBe(false);
+      expect(pill?.dataset["tone"]).toBe("ok");
+      expect(pill?.textContent).toContain("0ms Lookahead");
+
+      overlay.renderHealth(document, host, false, { tone: "offline", label: "Offline" });
+      expect(pill?.hidden).toBe(true);
     } finally {
       vi.useRealTimers();
     }
