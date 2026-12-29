@@ -41,12 +41,15 @@ export interface SubtitleOverlayConfig {
   readonly hoverPauseEnabled: boolean;
   readonly hoverDictEnabled: boolean;
   readonly karaokeEnabled: boolean;
+  readonly overlayBottomPct?: number;
+  readonly fullscreenOverlayBottomPct?: number;
   readonly domZhCaption?: string | null;
 }
 
 export interface SubtitleOverlayCallbacks {
   readonly onHoverPauseChange?: (pausedByHover: boolean) => void;
   readonly onClipRequested?: () => void;
+  readonly onOverlayBottomPctChange?: (isFullscreen: boolean, bottomPct: number) => void;
 }
 
 export interface ActiveClipContext {
@@ -98,9 +101,30 @@ export interface SubtitleOverlayHealth {
   readonly label: string;
 }
 
+const DEFAULT_OVERLAY_BOTTOM_PCT = 14;
+const DEFAULT_FULLSCREEN_OVERLAY_BOTTOM_PCT = 24;
+const OVERLAY_BOTTOM_MIN_PCT = 2;
+const OVERLAY_BOTTOM_MAX_PCT = 85;
+
+function clampOverlayBottomPct(pct: number): number {
+  if (!Number.isFinite(pct)) {
+    return DEFAULT_OVERLAY_BOTTOM_PCT;
+  }
+  return Math.max(OVERLAY_BOTTOM_MIN_PCT, Math.min(OVERLAY_BOTTOM_MAX_PCT, Math.round(pct)));
+}
+
+function isDocumentFullscreen(doc: Document): boolean {
+  if (doc.fullscreenElement !== null) {
+    return true;
+  }
+  const webkitDoc = doc as Document & { readonly webkitFullscreenElement?: Element | null };
+  return webkitDoc.webkitFullscreenElement !== undefined && webkitDoc.webkitFullscreenElement !== null;
+}
+
 interface OverlayDomParts {
   readonly overlay: HTMLElement;
   readonly box: HTMLElement;
+  readonly dragHandle: HTMLButtonElement;
   readonly popover: HTMLElement;
   readonly clipBtn: HTMLButtonElement;
   readonly contentEl: HTMLElement;
@@ -397,6 +421,9 @@ export class MandarinSubtitleOverlay {
   private lastActiveClip: ActiveClipContext | null = null;
   private lastDomZhCaption: string | null = null;
   private lastDomCaptionStartSec: number | null = null;
+  private fullscreenDoc: Document | null = null;
+  private dragActiveBottomPct: number | null = null;
+  private dragActiveFullscreen = false;
 
   public setCallbacks(callbacks: SubtitleOverlayCallbacks): void {
     this.callbacks = callbacks;
@@ -681,6 +708,9 @@ export class MandarinSubtitleOverlay {
 
     const targetLang: TargetLanguage = config.targetLanguage ?? "zh";
     const annotator = resolveLanguageAnnotator(targetLang);
+
+    this.ensureFullscreenListener(doc);
+    this.applyOverlayVerticalPosition(doc, parts.overlay, config);
 
     const nowMs = Date.now();
     const isPreview = nowMs < this.previewUntilMs;
@@ -1497,6 +1527,66 @@ export class MandarinSubtitleOverlay {
     const box = doc.createElement("div");
     box.className = "kkx-sub-box";
 
+    const dragHandle = doc.createElement("button");
+    dragHandle.type = "button";
+    dragHandle.className = "kkx-drag-handle";
+    dragHandle.title = "Drag vertically to adjust position";
+    dragHandle.setAttribute("aria-label", "Drag vertically to adjust subtitle position");
+    let dragStartY = 0;
+    let dragStartPct = DEFAULT_OVERLAY_BOTTOM_PCT;
+    let dragHostHeight = 1;
+    let dragPointerId: number | null = null;
+
+    dragHandle.addEventListener("pointerdown", (event) => {
+      if (!event.isTrusted || event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const parentRect = overlay.parentElement?.getBoundingClientRect();
+      dragHostHeight = Math.max(120, parentRect?.height ?? doc.defaultView?.innerHeight ?? 720);
+      dragStartY = event.clientY;
+      const fs = isDocumentFullscreen(doc);
+      this.dragActiveFullscreen = fs;
+      dragStartPct = this.resolveConfiguredBottomPct(fs, this.lastConfig);
+      this.dragActiveBottomPct = dragStartPct;
+      dragPointerId = event.pointerId;
+      overlay.dataset["dragging"] = "true";
+      dragHandle.setPointerCapture(event.pointerId);
+    });
+
+    dragHandle.addEventListener("pointermove", (event) => {
+      if (dragPointerId !== event.pointerId || this.dragActiveBottomPct === null) {
+        return;
+      }
+      event.preventDefault();
+      const deltaYPct = ((dragStartY - event.clientY) / dragHostHeight) * 100;
+      const nextPct = clampOverlayBottomPct(dragStartPct + deltaYPct);
+      this.dragActiveBottomPct = nextPct;
+      overlay.style.bottom = `${nextPct}%`;
+    });
+
+    const finishDrag = (event: PointerEvent): void => {
+      if (dragPointerId !== event.pointerId) {
+        return;
+      }
+      const finalPct = this.dragActiveBottomPct;
+      const finalFullscreen = this.dragActiveFullscreen;
+      dragPointerId = null;
+      this.dragActiveBottomPct = null;
+      delete overlay.dataset["dragging"];
+      if (dragHandle.hasPointerCapture(event.pointerId)) {
+        dragHandle.releasePointerCapture(event.pointerId);
+      }
+      if (finalPct !== null) {
+        this.callbacks.onOverlayBottomPctChange?.(finalFullscreen, finalPct);
+      }
+    };
+
+    dragHandle.addEventListener("pointerup", finishDrag);
+    dragHandle.addEventListener("pointercancel", finishDrag);
+    box.appendChild(dragHandle);
+
     const popover = doc.createElement("div");
     popover.className = "kkx-dict-popover";
     popover.hidden = true;
@@ -1571,10 +1661,55 @@ export class MandarinSubtitleOverlay {
     this.overlayParts = {
       overlay,
       box,
+      dragHandle,
       popover,
       clipBtn,
       contentEl
     };
     return this.overlayParts;
+  }
+
+  private resolveConfiguredBottomPct(
+    isFullscreen: boolean,
+    config: SubtitleOverlayConfig | null
+  ): number {
+    if (isFullscreen) {
+      return clampOverlayBottomPct(
+        config?.fullscreenOverlayBottomPct ?? DEFAULT_FULLSCREEN_OVERLAY_BOTTOM_PCT
+      );
+    }
+    return clampOverlayBottomPct(
+      config?.overlayBottomPct ??
+        (config?.mode === "pinyin_only" ? 16 : DEFAULT_OVERLAY_BOTTOM_PCT)
+    );
+  }
+
+  private applyOverlayVerticalPosition(
+    doc: Document,
+    overlay: HTMLElement,
+    config: SubtitleOverlayConfig
+  ): void {
+    const fs = isDocumentFullscreen(doc);
+    overlay.dataset["fullscreen"] = String(fs);
+    if (this.dragActiveBottomPct !== null && this.dragActiveFullscreen === fs) {
+      overlay.style.bottom = `${this.dragActiveBottomPct}%`;
+      return;
+    }
+    const pct = this.resolveConfiguredBottomPct(fs, config);
+    overlay.style.bottom = `${pct}%`;
+  }
+
+  private ensureFullscreenListener(doc: Document): void {
+    if (this.fullscreenDoc === doc) {
+      return;
+    }
+    this.fullscreenDoc = doc;
+    const onFullscreenChange = (): void => {
+      if (this.overlayParts && this.lastConfig) {
+        this.applyOverlayVerticalPosition(doc, this.overlayParts.overlay, this.lastConfig);
+      }
+    };
+    doc.addEventListener("fullscreenchange", onFullscreenChange);
+    doc.addEventListener("webkitfullscreenchange", onFullscreenChange);
   }
 }

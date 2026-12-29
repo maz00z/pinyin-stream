@@ -590,6 +590,178 @@ html, body {
   visibility: hidden;
 }
 
+.is-collapsed {
+  display: none;
+}
+
+.startup-telemetry {
+  background: var(--surface);
+  border: 1px solid var(--orange-ring);
+  border-radius: var(--radius-md);
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.startup-telemetry.is-collapsed {
+  display: none;
+}
+
+.startup-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.startup-phase-label {
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--text);
+}
+
+.startup-progress-bar {
+  appearance: none;
+  border: 0 solid;
+  inline-size: 100%;
+  block-size: 7px;
+  overflow: clip;
+  container-type: inline-size;
+  --progress-bar-radius: 999px;
+  --progress-bar-track: rgba(255, 255, 255, 0.08);
+  --progress-bar-fill: linear-gradient(90deg, #34d399, #ff6b35);
+  --progress-bar-indeterminate-size: 32%;
+  --progress-bar-indeterminate-animation-duration: 1.5s;
+  border-radius: var(--progress-bar-radius);
+  background: var(--progress-bar-track);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .startup-progress-bar {
+    --progress-bar-indeterminate-animation-duration: 10s;
+  }
+}
+
+.startup-progress-bar:indeterminate {
+  --progress-bar-animation: progress-bar-indeterminate
+    var(--progress-bar-indeterminate-animation-duration) infinite linear;
+}
+
+.startup-progress-bar::-webkit-progress-bar {
+  background: transparent;
+}
+
+.startup-progress-bar::-webkit-progress-value {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  animation: var(--progress-bar-animation, none);
+}
+
+.startup-progress-bar::-moz-progress-bar {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  animation: var(--progress-bar-animation, none);
+}
+
+@keyframes progress-bar-indeterminate {
+  from,
+  to {
+    inline-size: var(--progress-bar-indeterminate-size);
+    margin-right: auto;
+  }
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 100cqi;
+  }
+}
+
+.error-callout {
+  background: rgba(239, 68, 68, 0.11);
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  border-radius: var(--radius-md);
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.error-callout.is-collapsed {
+  display: none;
+}
+
+.error-callout-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #fecaca;
+}
+
+.error-callout-msg {
+  font-size: 12px;
+  color: #fee2e2;
+  line-height: 1.4;
+  user-select: text;
+  word-break: break-word;
+}
+
+.diagnostics-panel {
+  background: rgba(5, 8, 14, 0.56);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 9px 12px;
+}
+
+.diagnostics-panel.is-collapsed {
+  display: none;
+}
+
+.diagnostics-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.diagnostics-summary::-webkit-details-marker {
+  display: none;
+}
+
+.diagnostics-summary::before {
+  content: "▸";
+  display: inline-block;
+  margin-right: 6px;
+  transition: rotate 150ms ease;
+}
+
+.diagnostics-panel[open] > .diagnostics-summary::before {
+  rotate: 90deg;
+}
+
+.diagnostics-log {
+  margin: 9px 0 0;
+  padding: 9px 10px;
+  max-height: 130px;
+  overflow-y: auto;
+  border-radius: var(--radius-sm);
+  background: rgba(4, 7, 12, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.42;
+  color: #cbd5e1;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
 .token-card {
   display: flex;
   flex-direction: column;

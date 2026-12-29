@@ -795,7 +795,7 @@ describe("Cross-language golden wire contracts (Extension <-> Python sidecar)", 
     expect(isActiveTabSender({} as WebExtMessageSender)).toBe(false);
   });
 
-  it("enforces store-ready least-privilege manifest constraints, v3.2.1 version, and clean setup wedge", () => {
+  it("enforces store-ready least-privilege manifest constraints, v3.3.0 version, and clean setup wedge", () => {
     const rootDir = resolve(import.meta.dirname, "..");
     const manifestPath = resolve(rootDir, "public", "manifest.json");
     const pkgPath = resolve(rootDir, "package.json");
@@ -821,8 +821,8 @@ describe("Cross-language golden wire contracts (Extension <-> Python sidecar)", 
       }[];
     };
 
-    expect(manifest.version).toBe("3.2.1");
-    expect(pkg.version).toBe("3.2.1");
+    expect(manifest.version).toBe("3.3.0");
+    expect(pkg.version).toBe("3.3.0");
     expect(setupHtml).not.toContain("register-browsers");
     expect(setupHtml.toLowerCase()).not.toContain("native host");
     expect(setupTs).not.toContain("register-browsers");

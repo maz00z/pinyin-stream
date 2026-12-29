@@ -1,6 +1,6 @@
 [package]
 name = "pinyin-stream-desktop"
-version = "3.2.1"
+version = "3.3.0"
 description = "PinyinStream native desktop companion tray app and guided onboarding wizard"
 authors = ["PinyinStream"]
 edition = "2021"

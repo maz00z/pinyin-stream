@@ -12,11 +12,11 @@ import {
 import { webext } from "../core/webext";
 
 const SIDECAR_CLI_CMD =
-  'uvx --from "git+https://github.com/maz00z/pinyin-stream#subdirectory=asr-sidecar" pinyin-stream';
+  'uvx --python 3.12 --from "https://github.com/maz00z/pinyin-stream/archive/refs/tags/v3.3.0.tar.gz#subdirectory=asr-sidecar" pinyin-stream';
 
 const SetupStatusSchema = z.object({
   ok: z.boolean(),
-  version: z.string().default("3.2.1"),
+  version: z.string().default("3.3.0"),
   os: z
     .object({
       system: z.string().default(""),
@@ -175,7 +175,7 @@ function renderOnline(
   baseUrl: string,
   hasToken: boolean
 ): void {
-  const version = outcome.status?.version ?? outcome.health?.version ?? "3.2.1";
+  const version = outcome.status?.version ?? outcome.health?.version ?? "3.3.0";
   const osLabel = outcome.status?.os?.system ? ` · ${outcome.status.os.system}` : "";
   const authRequired = outcome.health?.auth_required ?? outcome.authFailed;
   const pairedOk = !outcome.authFailed && (!authRequired || hasToken);

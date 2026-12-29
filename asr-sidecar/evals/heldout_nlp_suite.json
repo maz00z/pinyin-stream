@@ -1,0 +1,1506 @@
+{
+  "suite_name": "pinyin-stream-heldout-cjk-nlp-v1",
+  "description": "Strictly uncontaminated 150-case held-out CJK conversational NLP evaluation suite (50 Mandarin, 50 Japanese, 50 Korean) with zero target surface or lemma overlap with built-in fallback dictionaries.",
+  "cases": [
+    {
+      "id": "ho_zh_01",
+      "language": "zh",
+      "category": "polyphone_chang",
+      "sentence": "这家老字号甜品店门口总是排着长队。",
+      "target_surface": "长队",
+      "expected_readings": ["cháng duì"],
+      "expected_lemmas": ["长队"],
+      "expected_def_keywords": ["queue", "line", "long"]
+    },
+    {
+      "id": "ho_zh_02",
+      "language": "zh",
+      "category": "polyphone_zhang",
+      "sentence": "经历这次挫折之后，他明显成长了不少。",
+      "target_surface": "成长",
+      "expected_readings": ["chéng zhǎng"],
+      "expected_lemmas": ["成长"],
+      "expected_def_keywords": ["mature", "grow", "growth"]
+    },
+    {
+      "id": "ho_zh_03",
+      "language": "zh",
+      "category": "polyphone_chang",
+      "sentence": "周末去郊区自驾游之前最好先查查长途路线。",
+      "target_surface": "长途",
+      "expected_readings": ["cháng tú"],
+      "expected_lemmas": ["长途"],
+      "expected_def_keywords": ["long distance", "distance"]
+    },
+    {
+      "id": "ho_zh_04",
+      "language": "zh",
+      "category": "polyphone_zhang",
+      "sentence": "过年拜访长辈时记得带些水果和茶叶。",
+      "target_surface": "长辈",
+      "expected_readings": ["zhǎng bèi"],
+      "expected_lemmas": ["长辈"],
+      "expected_def_keywords": ["elder", "older generation", "senior"]
+    },
+    {
+      "id": "ho_zh_05",
+      "language": "zh",
+      "category": "polyphone_chong",
+      "sentence": "这个问题我已经重复解释过三遍了。",
+      "target_surface": "重复",
+      "expected_readings": ["chóng fù"],
+      "expected_lemmas": ["重复"],
+      "expected_def_keywords": ["repeat", "duplicate"]
+    },
+    {
+      "id": "ho_zh_06",
+      "language": "zh",
+      "category": "polyphone_zhong",
+      "sentence": "公司非常重视这次产品发布会的细节。",
+      "target_surface": "重视",
+      "expected_readings": ["zhòng shì"],
+      "expected_lemmas": ["重视"],
+      "expected_def_keywords": ["attach importance", "value", "importance"]
+    },
+    {
+      "id": "ho_zh_07",
+      "language": "zh",
+      "category": "polyphone_chong",
+      "sentence": "失散多年的兄妹终于在老家重逢了。",
+      "target_surface": "重逢",
+      "expected_readings": ["chóng féng"],
+      "expected_lemmas": ["重逢"],
+      "expected_def_keywords": ["meet again", "reunion", "reunite"]
+    },
+    {
+      "id": "ho_zh_08",
+      "language": "zh",
+      "category": "polyphone_zhong",
+      "sentence": "这段时间加班太多，他的工作负担很沉重。",
+      "target_surface": "沉重",
+      "expected_readings": ["chén zhòng"],
+      "expected_lemmas": ["沉重"],
+      "expected_def_keywords": ["heavy", "hard", "serious"]
+    },
+    {
+      "id": "ho_zh_09",
+      "language": "zh",
+      "category": "polyphone_huan",
+      "sentence": "图书馆规定借阅的杂志必须按时归还。",
+      "target_surface": "归还",
+      "expected_readings": ["guī huán"],
+      "expected_lemmas": ["归还"],
+      "expected_def_keywords": ["return", "give back"]
+    },
+    {
+      "id": "ho_zh_10",
+      "language": "zh",
+      "category": "polyphone_huan",
+      "sentence": "每个月发工资后他都会第一时间偿还房贷。",
+      "target_surface": "偿还",
+      "expected_readings": ["cháng huán"],
+      "expected_lemmas": ["偿还"],
+      "expected_def_keywords": ["repay", "pay back"]
+    },
+    {
+      "id": "ho_zh_11",
+      "language": "zh",
+      "category": "polyphone_hai",
+      "sentence": "外面下这么大雨，你还是留下来吃晚饭吧。",
+      "target_surface": "还是",
+      "expected_readings": ["hái shi", "hái shì"],
+      "expected_lemmas": ["还是"],
+      "expected_def_keywords": ["still", "nevertheless", "or", "had better"]
+    },
+    {
+      "id": "ho_zh_12",
+      "language": "zh",
+      "category": "polyphone_hang",
+      "sentence": "她在这个行业已经深耕了整整十年。",
+      "target_surface": "行业",
+      "expected_readings": ["háng yè"],
+      "expected_lemmas": ["行业"],
+      "expected_def_keywords": ["industry", "business", "profession"]
+    },
+    {
+      "id": "ho_zh_13",
+      "language": "zh",
+      "category": "polyphone_xing",
+      "sentence": "既然方案已经定下来了，就立刻开始行动吧。",
+      "target_surface": "行动",
+      "expected_readings": ["xíng dòng"],
+      "expected_lemmas": ["行动"],
+      "expected_def_keywords": ["operation", "action", "move"]
+    },
+    {
+      "id": "ho_zh_14",
+      "language": "zh",
+      "category": "polyphone_xing",
+      "sentence": "出发前千万别忘了检查随身携带的行李。",
+      "target_surface": "行李",
+      "expected_readings": ["xíng li", "xíng lǐ"],
+      "expected_lemmas": ["行李"],
+      "expected_def_keywords": ["luggage", "baggage"]
+    },
+    {
+      "id": "ho_zh_15",
+      "language": "zh",
+      "category": "polyphone_hang",
+      "sentence": "这位厨师对本地食材的挑选非常内行。",
+      "target_surface": "内行",
+      "expected_readings": ["nèi háng"],
+      "expected_lemmas": ["内行"],
+      "expected_def_keywords": ["expert", "adept", "experienced"]
+    },
+    {
+      "id": "ho_zh_16",
+      "language": "zh",
+      "category": "polyphone_de",
+      "sentence": "能有这样一次实习机会真是太难得了。",
+      "target_surface": "难得",
+      "expected_readings": ["nán dé"],
+      "expected_lemmas": ["难得"],
+      "expected_def_keywords": ["hard to come by", "rare", "seldom"]
+    },
+    {
+      "id": "ho_zh_17",
+      "language": "zh",
+      "category": "polyphone_de_neutral",
+      "sentence": "搬进新公寓之后我居然把旧钥匙忘得一干二净，真不记得放哪了。",
+      "target_surface": "记得",
+      "expected_readings": ["jì de"],
+      "expected_lemmas": ["记得"],
+      "expected_def_keywords": ["remember"]
+    },
+    {
+      "id": "ho_zh_18",
+      "language": "zh",
+      "category": "polyphone_de",
+      "sentence": "赢了初赛千万不要骄傲得意，后面还有决赛。",
+      "target_surface": "得意",
+      "expected_readings": ["dé yì"],
+      "expected_lemmas": ["得意"],
+      "expected_def_keywords": ["proud", "pleased", "complacent"]
+    },
+    {
+      "id": "ho_zh_19",
+      "language": "zh",
+      "category": "polyphone_le",
+      "sentence": "无论遇到什么困难，她总是保持乐观的心态。",
+      "target_surface": "乐观",
+      "expected_readings": ["lè guān"],
+      "expected_lemmas": ["乐观"],
+      "expected_def_keywords": ["optimistic", "hopeful"]
+    },
+    {
+      "id": "ho_zh_20",
+      "language": "zh",
+      "category": "polyphone_yue",
+      "sentence": "周末晚上我和朋友去听了一场摇滚乐队的演出。",
+      "target_surface": "乐队",
+      "expected_readings": ["yuè duì"],
+      "expected_lemmas": ["乐队"],
+      "expected_def_keywords": ["band", "orchestra"]
+    },
+    {
+      "id": "ho_zh_21",
+      "language": "zh",
+      "category": "polyphone_yue",
+      "sentence": "他从小就喜欢学习各种传统乐器。",
+      "target_surface": "乐器",
+      "expected_readings": ["yuè qì"],
+      "expected_lemmas": ["乐器"],
+      "expected_def_keywords": ["musical instrument", "instrument"]
+    },
+    {
+      "id": "ho_zh_22",
+      "language": "zh",
+      "category": "polyphone_diao",
+      "sentence": "警方正在仔细调查昨晚发生的这起事故。",
+      "target_surface": "调查",
+      "expected_readings": ["diào chá"],
+      "expected_lemmas": ["调查"],
+      "expected_def_keywords": ["investigation", "inquiry", "investigate", "survey"]
+    },
+    {
+      "id": "ho_zh_23",
+      "language": "zh",
+      "category": "polyphone_tiao",
+      "sentence": "开会之前我们需要重新调整一下日程安排。",
+      "target_surface": "调整",
+      "expected_readings": ["tiáo zhěng"],
+      "expected_lemmas": ["调整"],
+      "expected_def_keywords": ["adjustment", "adjust", "revision"]
+    },
+    {
+      "id": "ho_zh_24",
+      "language": "zh",
+      "category": "polyphone_tiao",
+      "sentence": "这道红烧肉的调味做得恰到好处。",
+      "target_surface": "调味",
+      "expected_readings": ["tiáo wèi"],
+      "expected_lemmas": ["调味"],
+      "expected_def_keywords": ["seasoning", "flavoring", "condiment", "season"]
+    },
+    {
+      "id": "ho_zh_25",
+      "language": "zh",
+      "category": "polyphone_diao",
+      "sentence": "她被总部临时调动到上海分公司负责新项目。",
+      "target_surface": "调动",
+      "expected_readings": ["diào dòng"],
+      "expected_lemmas": ["调动"],
+      "expected_def_keywords": ["transfer", "move", "mobilize"]
+    },
+    {
+      "id": "ho_zh_26",
+      "language": "zh",
+      "category": "polyphone_chao",
+      "sentence": "博物馆里按不同朝代展出了许多精美瓷器。",
+      "target_surface": "朝代",
+      "expected_readings": ["cháo dài"],
+      "expected_lemmas": ["朝代"],
+      "expected_def_keywords": ["dynasty"]
+    },
+    {
+      "id": "ho_zh_27",
+      "language": "zh",
+      "category": "polyphone_zhao",
+      "sentence": "清晨推开窗户就能看见满天灿烂的朝霞。",
+      "target_surface": "朝霞",
+      "expected_readings": ["zhāo xiá"],
+      "expected_lemmas": ["朝霞"],
+      "expected_def_keywords": ["rosy clouds", "morning", "sunrise", "dawn"]
+    },
+    {
+      "id": "ho_zh_28",
+      "language": "zh",
+      "category": "polyphone_zhao",
+      "sentence": "这群年轻人充满朝气，让人看了很受鼓舞。",
+      "target_surface": "朝气",
+      "expected_readings": ["zhāo qì"],
+      "expected_lemmas": ["朝气"],
+      "expected_def_keywords": ["vitality", "vigor", "youthful"]
+    },
+    {
+      "id": "ho_zh_29",
+      "language": "zh",
+      "category": "polyphone_jue",
+      "sentence": "他敏锐地察觉到气氛有些不对劲。",
+      "target_surface": "察觉",
+      "expected_readings": ["chá jué"],
+      "expected_lemmas": ["察觉"],
+      "expected_def_keywords": ["sense", "perceive", "become aware", "notice"]
+    },
+    {
+      "id": "ho_zh_30",
+      "language": "zh",
+      "category": "polyphone_jiao",
+      "sentence": "每天中午吃完饭我都习惯睡一会儿午觉。",
+      "target_surface": "午觉",
+      "expected_readings": ["wǔ jiào"],
+      "expected_lemmas": ["午觉"],
+      "expected_def_keywords": ["nap", "siesta"]
+    },
+    {
+      "id": "ho_zh_31",
+      "language": "zh",
+      "category": "polyphone_chuan",
+      "sentence": "关于这座古镇的民间传说至今仍在流传。",
+      "target_surface": "传说",
+      "expected_readings": ["chuán shuō"],
+      "expected_lemmas": ["传说"],
+      "expected_def_keywords": ["legend", "folklore", "tradition", "said"]
+    },
+    {
+      "id": "ho_zh_32",
+      "language": "zh",
+      "category": "polyphone_zhuan",
+      "sentence": "我最近在读一本关于那位著名科学家的人物传记。",
+      "target_surface": "传记",
+      "expected_readings": ["zhuàn jì"],
+      "expected_lemmas": ["传记"],
+      "expected_def_keywords": ["biography"]
+    },
+    {
+      "id": "ho_zh_33",
+      "language": "zh",
+      "category": "polyphone_chuan",
+      "sentence": "这个家族的酿酒手艺已经传承了五代人。",
+      "target_surface": "传承",
+      "expected_readings": ["chuán chéng"],
+      "expected_lemmas": ["传承"],
+      "expected_def_keywords": ["pass on", "inherit", "legacy", "hand down"]
+    },
+    {
+      "id": "ho_zh_34",
+      "language": "zh",
+      "category": "compound_3char",
+      "sentence": "周末我打算去市中心的历史博物馆参观新展览。",
+      "target_surface": "博物馆",
+      "expected_readings": ["bó wù guǎn"],
+      "expected_lemmas": ["博物馆"],
+      "expected_def_keywords": ["museum"]
+    },
+    {
+      "id": "ho_zh_35",
+      "language": "zh",
+      "category": "compound_3char",
+      "sentence": "昨晚停电的时候，多亏手电筒帮了大忙。",
+      "target_surface": "手电筒",
+      "expected_readings": ["shǒu diàn tǒng"],
+      "expected_lemmas": ["手电筒"],
+      "expected_def_keywords": ["flashlight", "torch"]
+    },
+    {
+      "id": "ho_zh_36",
+      "language": "zh",
+      "category": "compound_3char",
+      "sentence": "他们俩在大学辩论赛上认识，现在是好搭档。",
+      "target_surface": "辩论赛",
+      "expected_readings": ["biàn lùn sài"],
+      "expected_lemmas": ["辩论赛"],
+      "expected_def_keywords": ["debate"]
+    },
+    {
+      "id": "ho_zh_37",
+      "language": "zh",
+      "category": "compound_3char",
+      "sentence": "请你在前台出示身份证办理入住手续。",
+      "target_surface": "身份证",
+      "expected_readings": ["shēn fèn zhèng"],
+      "expected_lemmas": ["身份证"],
+      "expected_def_keywords": ["identity card", "id card", "id"]
+    },
+    {
+      "id": "ho_zh_38",
+      "language": "zh",
+      "category": "compound_3char",
+      "sentence": "过马路的时候一定要注意红绿灯的变化。",
+      "target_surface": "红绿灯",
+      "expected_readings": ["hóng lǜ dēng"],
+      "expected_lemmas": ["红绿灯"],
+      "expected_def_keywords": ["traffic light", "traffic signal"]
+    },
+    {
+      "id": "ho_zh_39",
+      "language": "zh",
+      "category": "compound_3char",
+      "sentence": "她正在练习室里认真准备明天的面试。",
+      "target_surface": "练习室",
+      "expected_readings": ["liàn xí shì"],
+      "expected_lemmas": ["练习室"],
+      "expected_def_keywords": ["practice room", "rehearsal"]
+    },
+    {
+      "id": "ho_zh_40",
+      "language": "zh",
+      "category": "compound_2char",
+      "sentence": "虽然双方意见不同，但最终还是达成了妥协。",
+      "target_surface": "妥协",
+      "expected_readings": ["tuǒ xié"],
+      "expected_lemmas": ["妥协"],
+      "expected_def_keywords": ["compromise", "reach terms"]
+    },
+    {
+      "id": "ho_zh_41",
+      "language": "zh",
+      "category": "compound_2char",
+      "sentence": "她对自己的未来有着非常清晰的规划。",
+      "target_surface": "清晰",
+      "expected_readings": ["qīng xī"],
+      "expected_lemmas": ["清晰"],
+      "expected_def_keywords": ["clear", "distinct"]
+    },
+    {
+      "id": "ho_zh_42",
+      "language": "zh",
+      "category": "compound_2char",
+      "sentence": "那场误会解除以后，两人之间的隔阂也消失了。",
+      "target_surface": "隔阂",
+      "expected_readings": ["gé hé"],
+      "expected_lemmas": ["隔阂"],
+      "expected_def_keywords": ["estrangement", "barrier", "misunderstanding", "rift"]
+    },
+    {
+      "id": "ho_zh_43",
+      "language": "zh",
+      "category": "compound_2char",
+      "sentence": "在陌生环境里保持警惕并不是坏事。",
+      "target_surface": "警惕",
+      "expected_readings": ["jǐng tì"],
+      "expected_lemmas": ["警惕"],
+      "expected_def_keywords": ["vigilant", "alert", "guard", "cautious"]
+    },
+    {
+      "id": "ho_zh_44",
+      "language": "zh",
+      "category": "idiom_conversational",
+      "sentence": "大家都在等你的决定，别再犹豫不决了。",
+      "target_surface": "犹豫不决",
+      "expected_readings": ["yóu yù bù jué"],
+      "expected_lemmas": ["犹豫不决"],
+      "expected_def_keywords": ["hesitate", "hesitancy", "indecisive", "indecision", "irresolute", "waver"]
+    },
+    {
+      "id": "ho_zh_45",
+      "language": "zh",
+      "category": "idiom_conversational",
+      "sentence": "这件事情的真相终于水落石出了。",
+      "target_surface": "水落石出",
+      "expected_readings": ["shuǐ luò shí chū"],
+      "expected_lemmas": ["水落石出"],
+      "expected_def_keywords": ["truth", "come to light", "reveal", "clear"]
+    },
+    {
+      "id": "ho_zh_46",
+      "language": "zh",
+      "category": "idiom_conversational",
+      "sentence": "他明明什么都没做，却被无缘无故责怪了一顿。",
+      "target_surface": "无缘无故",
+      "expected_readings": ["wú yuán wú gù"],
+      "expected_lemmas": ["无缘无故"],
+      "expected_def_keywords": ["no cause", "no reason", "without reason", "unprovoked"]
+    },
+    {
+      "id": "ho_zh_47",
+      "language": "zh",
+      "category": "idiom_conversational",
+      "sentence": "只要大家齐心协力，肯定能按时完成任务。",
+      "target_surface": "齐心协力",
+      "expected_readings": ["qí xīn xié lì"],
+      "expected_lemmas": ["齐心协力"],
+      "expected_def_keywords": ["work together", "united", "common effort", "concerted"]
+    },
+    {
+      "id": "ho_zh_48",
+      "language": "zh",
+      "category": "idiom_conversational",
+      "sentence": "刚才那一幕发生得太快，所有人一时都手足无措。",
+      "target_surface": "手足无措",
+      "expected_readings": ["shǒu zú wú cuò"],
+      "expected_lemmas": ["手足无措"],
+      "expected_def_keywords": ["loss", "bewildered", "helpless", "panic", "don't know what to do"]
+    },
+    {
+      "id": "ho_zh_49",
+      "language": "zh",
+      "category": "idiom_conversational",
+      "sentence": "他嘴上说不在乎，其实心里早就一清二楚了。",
+      "target_surface": "一清二楚",
+      "expected_readings": ["yī qīng èr chǔ"],
+      "expected_lemmas": ["一清二楚"],
+      "expected_def_keywords": ["crystal clear", "perfectly clear", "clear"]
+    },
+    {
+      "id": "ho_zh_50",
+      "language": "zh",
+      "category": "idiom_conversational",
+      "sentence": "这两姐妹虽然性格不同，但感情一向情同手足。",
+      "target_surface": "情同手足",
+      "expected_readings": ["qíng tóng shǒu zú"],
+      "expected_lemmas": ["情同手足"],
+      "expected_def_keywords": ["brotherly", "brothers", "close", "affection"]
+    },
+    {
+      "id": "ho_ja_01",
+      "language": "ja",
+      "category": "homograph",
+      "sentence": "来年の春に初めて日本へ旅行する予定です。",
+      "target_surface": "日本",
+      "expected_readings": ["にほん", "にっぽん"],
+      "expected_lemmas": ["日本"],
+      "expected_def_keywords": ["japan"]
+    },
+    {
+      "id": "ho_ja_02",
+      "language": "ja",
+      "category": "homograph",
+      "sentence": "毎朝早く地元の魚市場に行って新鮮な魚を仕入れている。",
+      "target_surface": "市場",
+      "expected_readings": ["いちば", "しじょう"],
+      "expected_lemmas": ["市場"],
+      "expected_def_keywords": ["market"]
+    },
+    {
+      "id": "ho_ja_03",
+      "language": "ja",
+      "category": "homograph",
+      "sentence": "限られた予算の中でいろいろ工夫して素敵な部屋にした。",
+      "target_surface": "工夫",
+      "expected_readings": ["くふう"],
+      "expected_lemmas": ["工夫"],
+      "expected_def_keywords": ["devising", "contrivance", "ingenuity", "scheme", "plan", "figuring out"]
+    },
+    {
+      "id": "ho_ja_04",
+      "language": "ja",
+      "category": "homograph",
+      "sentence": "このアパートの大家さんはとても親切で頼りになる。",
+      "target_surface": "大家",
+      "expected_readings": ["おおや", "たいか"],
+      "expected_lemmas": ["大家"],
+      "expected_def_keywords": ["landlord", "landlady", "owner", "rich family", "authority"]
+    },
+    {
+      "id": "ho_ja_05",
+      "language": "ja",
+      "category": "homograph",
+      "sentence": "深海にはまだ発見されていない珍しい生物がたくさんいる。",
+      "target_surface": "生物",
+      "expected_readings": ["せいぶつ"],
+      "expected_lemmas": ["生物"],
+      "expected_def_keywords": ["living thing", "organism", "creature", "life"]
+    },
+    {
+      "id": "ho_ja_06",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "このカフェの落ち着いた雰囲気がとても気に入っている。",
+      "target_surface": "雰囲気",
+      "expected_readings": ["ふんいき"],
+      "expected_lemmas": ["雰囲気"],
+      "expected_def_keywords": ["atmosphere", "mood", "ambience"]
+    },
+    {
+      "id": "ho_ja_07",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "テストの前に参考書を借りるため図書館へ寄った。",
+      "target_surface": "図書館",
+      "expected_readings": ["としょかん"],
+      "expected_lemmas": ["図書館"],
+      "expected_def_keywords": ["library"]
+    },
+    {
+      "id": "ho_ja_08",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "出発前に持ち物をもう一度確認しておこう。",
+      "target_surface": "確認",
+      "expected_readings": ["かくにん"],
+      "expected_lemmas": ["確認"],
+      "expected_def_keywords": ["confirmation", "verification", "validation", "check"]
+    },
+    {
+      "id": "ho_ja_09",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "海外での生活は私にとって貴重な経験になった。",
+      "target_surface": "経験",
+      "expected_readings": ["けいけん"],
+      "expected_lemmas": ["経験"],
+      "expected_def_keywords": ["experience"]
+    },
+    {
+      "id": "ho_ja_10",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "進路について先輩にゆっくり相談したいと思っている。",
+      "target_surface": "相談",
+      "expected_readings": ["そうだん"],
+      "expected_lemmas": ["相談"],
+      "expected_def_keywords": ["consultation", "discussion", "advice"]
+    },
+    {
+      "id": "ho_ja_11",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "複雑な事情を分かりやすく説明してくれて助かった。",
+      "target_surface": "説明",
+      "expected_readings": ["せつめい"],
+      "expected_lemmas": ["説明"],
+      "expected_def_keywords": ["explanation", "exposition", "description"]
+    },
+    {
+      "id": "ho_ja_12",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "空港に到着したらすぐに連絡してくださいね。",
+      "target_surface": "到着",
+      "expected_readings": ["とうちゃく"],
+      "expected_lemmas": ["到着"],
+      "expected_def_keywords": ["arrival"]
+    },
+    {
+      "id": "ho_ja_13",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "大勢の前で発表するときは今でも少し緊張する。",
+      "target_surface": "緊張",
+      "expected_readings": ["きんちょう"],
+      "expected_lemmas": ["緊張"],
+      "expected_def_keywords": ["tension", "nervousness", "strain", "nervous"]
+    },
+    {
+      "id": "ho_ja_14",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "無事先方に届いたと聞いて心から安心した。",
+      "target_surface": "安心",
+      "expected_readings": ["あんしん"],
+      "expected_lemmas": ["安心"],
+      "expected_def_keywords": ["peace of mind", "relief", "assurance"]
+    },
+    {
+      "id": "ho_ja_15",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "毎日の小さな努力がやがて大きな成果につながる。",
+      "target_surface": "努力",
+      "expected_readings": ["どりょく"],
+      "expected_lemmas": ["努力"],
+      "expected_def_keywords": ["effort", "exertion", "endeavor", "endeavour"]
+    },
+    {
+      "id": "ho_ja_16",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "初めての実験は失敗に終わったが原因は分かった。",
+      "target_surface": "失敗",
+      "expected_readings": ["しっぱい"],
+      "expected_lemmas": ["失敗"],
+      "expected_def_keywords": ["failure", "mistake", "blunder"]
+    },
+    {
+      "id": "ho_ja_17",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "山頂から見下ろす夕暮れの景色は息をのむほどだった。",
+      "target_surface": "景色",
+      "expected_readings": ["けしき"],
+      "expected_lemmas": ["景色"],
+      "expected_def_keywords": ["scenery", "scene", "landscape", "view"]
+    },
+    {
+      "id": "ho_ja_18",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "早起きする習慣を身につけてから調子がいい。",
+      "target_surface": "習慣",
+      "expected_readings": ["しゅうかん"],
+      "expected_lemmas": ["習慣"],
+      "expected_def_keywords": ["habit", "custom"]
+    },
+    {
+      "id": "ho_ja_19",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "初めて会ったときから彼の誠実な印象が残っている。",
+      "target_surface": "印象",
+      "expected_readings": ["いんしょう"],
+      "expected_lemmas": ["印象"],
+      "expected_def_keywords": ["impression"]
+    },
+    {
+      "id": "ho_ja_20",
+      "language": "ja",
+      "category": "kanji_compound",
+      "sentence": "いつも支えてくれる仲間に深く感謝している。",
+      "target_surface": "感謝",
+      "expected_readings": ["かんしゃ"],
+      "expected_lemmas": ["感謝"],
+      "expected_def_keywords": ["thanks", "gratitude"]
+    },
+    {
+      "id": "ho_ja_21",
+      "language": "ja",
+      "category": "conj_te_form",
+      "sentence": "窓を開けて外の涼しい風を入れよう。",
+      "target_surface": "開けて",
+      "expected_readings": ["あけて"],
+      "expected_lemmas": ["開ける"],
+      "expected_def_keywords": ["open"]
+    },
+    {
+      "id": "ho_ja_22",
+      "language": "ja",
+      "category": "conj_te_form",
+      "sentence": "荷物を運んでくれたおかげで助かりました。",
+      "target_surface": "運んで",
+      "expected_readings": ["はこんで"],
+      "expected_lemmas": ["運ぶ"],
+      "expected_def_keywords": ["carry", "transport"]
+    },
+    {
+      "id": "ho_ja_23",
+      "language": "ja",
+      "category": "conj_te_form",
+      "sentence": "道に迷ってしまって集合時間に遅れそうだ。",
+      "target_surface": "迷って",
+      "expected_readings": ["まよって"],
+      "expected_lemmas": ["迷う"],
+      "expected_def_keywords": ["lose one's way", "get lost", "waver", "hesitate"]
+    },
+    {
+      "id": "ho_ja_24",
+      "language": "ja",
+      "category": "conj_te_form",
+      "sentence": "部屋をきれいに片付けてから出かけましょう。",
+      "target_surface": "片付けて",
+      "expected_readings": ["かたづけて"],
+      "expected_lemmas": ["片付ける", "片付く"],
+      "expected_def_keywords": ["tidy up", "put in order", "clean up", "clear away"]
+    },
+    {
+      "id": "ho_ja_25",
+      "language": "ja",
+      "category": "conj_te_form",
+      "sentence": "この写真を選んで本当に良かったと思う。",
+      "target_surface": "選んで",
+      "expected_readings": ["えらんで"],
+      "expected_lemmas": ["選ぶ"],
+      "expected_def_keywords": ["choose", "select"]
+    },
+    {
+      "id": "ho_ja_26",
+      "language": "ja",
+      "category": "conj_te_form",
+      "sentence": "暗くなる前に急いで山道を下りた。",
+      "target_surface": "急いで",
+      "expected_readings": ["いそいで"],
+      "expected_lemmas": ["急ぐ"],
+      "expected_def_keywords": ["hurry", "rush"]
+    },
+    {
+      "id": "ho_ja_27",
+      "language": "ja",
+      "category": "conj_passive",
+      "sentence": "発表の内容を部長に褒められて嬉しかった。",
+      "target_surface": "褒められて",
+      "expected_readings": ["ほめられて"],
+      "expected_lemmas": ["褒める"],
+      "expected_def_keywords": ["praise", "admire", "compliment"]
+    },
+    {
+      "id": "ho_ja_28",
+      "language": "ja",
+      "category": "conj_passive",
+      "sentence": "遅刻してコーチに厳しく叱られた。",
+      "target_surface": "叱られた",
+      "expected_readings": ["しかられた"],
+      "expected_lemmas": ["叱る"],
+      "expected_def_keywords": ["scold", "chide", "rebuke", "reprimand"]
+    },
+    {
+      "id": "ho_ja_29",
+      "language": "ja",
+      "category": "conj_passive",
+      "sentence": "駅前に止めておいた自転車が盗まれた。",
+      "target_surface": "盗まれた",
+      "expected_readings": ["ぬすまれた"],
+      "expected_lemmas": ["盗む"],
+      "expected_def_keywords": ["steal"]
+    },
+    {
+      "id": "ho_ja_30",
+      "language": "ja",
+      "category": "conj_passive",
+      "sentence": "強風で庭の小さな棚が壊された。",
+      "target_surface": "壊された",
+      "expected_readings": ["こわされた"],
+      "expected_lemmas": ["壊す"],
+      "expected_def_keywords": ["break", "destroy", "demolish"]
+    },
+    {
+      "id": "ho_ja_31",
+      "language": "ja",
+      "category": "conj_passive",
+      "sentence": "同僚に食事へ誘われたので断れなかった。",
+      "target_surface": "誘われた",
+      "expected_readings": ["さそわれた"],
+      "expected_lemmas": ["誘う"],
+      "expected_def_keywords": ["invite", "ask", "tempt"]
+    },
+    {
+      "id": "ho_ja_32",
+      "language": "ja",
+      "category": "conj_passive",
+      "sentence": "頼みごとをあっさり断られてしまった。",
+      "target_surface": "断られて",
+      "expected_readings": ["ことわられて"],
+      "expected_lemmas": ["断る"],
+      "expected_def_keywords": ["refuse", "reject", "decline"]
+    },
+    {
+      "id": "ho_ja_33",
+      "language": "ja",
+      "category": "conj_causative",
+      "sentence": "突然後ろから声をかけてみんなを驚かせた。",
+      "target_surface": "驚かせた",
+      "expected_readings": ["おどろかせた"],
+      "expected_lemmas": ["驚く", "驚かす"],
+      "expected_def_keywords": ["surprise", "frighten", "startle", "amaze"]
+    },
+    {
+      "id": "ho_ja_34",
+      "language": "ja",
+      "category": "conj_causative",
+      "sentence": "無理な頼みをして彼女を困らせてしまった。",
+      "target_surface": "困らせて",
+      "expected_readings": ["こまらせて"],
+      "expected_lemmas": ["困る", "困らせる"],
+      "expected_def_keywords": ["trouble", "perplex", "embarrass", "inconvenience", "bother"]
+    },
+    {
+      "id": "ho_ja_35",
+      "language": "ja",
+      "category": "conj_causative",
+      "sentence": "彼は一言で騒いでいた観客を黙らせた。",
+      "target_surface": "黙らせた",
+      "expected_readings": ["だまらせた"],
+      "expected_lemmas": ["黙る", "黙らせる"],
+      "expected_def_keywords": ["silent", "silence", "quiet"]
+    },
+    {
+      "id": "ho_ja_36",
+      "language": "ja",
+      "category": "conj_causative",
+      "sentence": "忙しいので弟にも引っ越しの荷造りを手伝わせた。",
+      "target_surface": "手伝わせた",
+      "expected_readings": ["てつだわせた"],
+      "expected_lemmas": ["手伝う"],
+      "expected_def_keywords": ["help", "assist"]
+    },
+    {
+      "id": "ho_ja_37",
+      "language": "ja",
+      "category": "conj_causative",
+      "sentence": "長い間彼を一人で悩ませて悪かったと思う。",
+      "target_surface": "悩ませて",
+      "expected_readings": ["なやませて"],
+      "expected_lemmas": ["悩む", "悩ます"],
+      "expected_def_keywords": ["worry", "trouble", "afflict", "suffer"]
+    },
+    {
+      "id": "ho_ja_38",
+      "language": "ja",
+      "category": "conj_causative",
+      "sentence": "わざと相手を焦らせてミスを誘った。",
+      "target_surface": "焦らせて",
+      "expected_readings": ["あせらせて"],
+      "expected_lemmas": ["焦る"],
+      "expected_def_keywords": ["hurry", "impatient", "haste", "flustered"]
+    },
+    {
+      "id": "ho_ja_39",
+      "language": "ja",
+      "category": "conj_neg_past",
+      "sentence": "昨日送った小包がまだ届かなかったらしい。",
+      "target_surface": "届かなかった",
+      "expected_readings": ["とどかなかった"],
+      "expected_lemmas": ["届く"],
+      "expected_def_keywords": ["reach", "arrive", "get through"]
+    },
+    {
+      "id": "ho_ja_40",
+      "language": "ja",
+      "category": "conj_neg_past",
+      "sentence": "渋滞に巻き込まれて最終バスに間に合わなかった。",
+      "target_surface": "間に合わなかった",
+      "expected_readings": ["まにあわなかった"],
+      "expected_lemmas": ["間に合う"],
+      "expected_def_keywords": ["in time", "make it", "serve"]
+    },
+    {
+      "id": "ho_ja_41",
+      "language": "ja",
+      "category": "conj_neg_past",
+      "sentence": "夢中で本を読んでいて彼の到着に気付かなかった。",
+      "target_surface": "気付かなかった",
+      "expected_readings": ["きづかなかった"],
+      "expected_lemmas": ["気付く"],
+      "expected_def_keywords": ["notice", "recognize", "realize", "become aware"]
+    },
+    {
+      "id": "ho_ja_42",
+      "language": "ja",
+      "category": "conj_neg_past",
+      "sentence": "どれだけ厳しくても彼は最後まで諦めなかった。",
+      "target_surface": "諦めなかった",
+      "expected_readings": ["あきらめなかった"],
+      "expected_lemmas": ["諦める"],
+      "expected_def_keywords": ["give up", "abandon"]
+    },
+    {
+      "id": "ho_ja_43",
+      "language": "ja",
+      "category": "conj_neg_past",
+      "sentence": "何年たってもこの町の風景は少しも変わらなかった。",
+      "target_surface": "変わらなかった",
+      "expected_readings": ["かわらなかった"],
+      "expected_lemmas": ["変わる"],
+      "expected_def_keywords": ["change", "vary", "alter"]
+    },
+    {
+      "id": "ho_ja_44",
+      "language": "ja",
+      "category": "conj_neg_past",
+      "sentence": "鍵を失くした場所をいくら探しても見つからなかった。",
+      "target_surface": "見つからなかった",
+      "expected_readings": ["みつからなかった"],
+      "expected_lemmas": ["見つかる"],
+      "expected_def_keywords": ["be found", "be discovered", "found"]
+    },
+    {
+      "id": "ho_ja_45",
+      "language": "ja",
+      "category": "conj_potential",
+      "sentence": "あまりの暑さにとても耐えられないと思った。",
+      "target_surface": "耐えられない",
+      "expected_readings": ["たえられない"],
+      "expected_lemmas": ["耐える"],
+      "expected_def_keywords": ["bear", "stand", "endure", "put up with"]
+    },
+    {
+      "id": "ho_ja_46",
+      "language": "ja",
+      "category": "conj_potential",
+      "sentence": "そんな厳しい条件は簡単には受け入れられない。",
+      "target_surface": "受け入れられない",
+      "expected_readings": ["うけいれられない"],
+      "expected_lemmas": ["受け入れる"],
+      "expected_def_keywords": ["accept", "receive", "agree"]
+    },
+    {
+      "id": "ho_ja_47",
+      "language": "ja",
+      "category": "conj_potential",
+      "sentence": "一人ではこの困難を乗り越えられなかっただろう。",
+      "target_surface": "乗り越えられなかった",
+      "expected_readings": ["のりこえられなかった"],
+      "expected_lemmas": ["乗り越える"],
+      "expected_def_keywords": ["climb over", "surmount", "overcome", "get over"]
+    },
+    {
+      "id": "ho_ja_48",
+      "language": "ja",
+      "category": "conj_potential",
+      "sentence": "まだ学生なので高級な時計は買えないが借りられる。",
+      "target_surface": "借りられる",
+      "expected_readings": ["かりられる"],
+      "expected_lemmas": ["借りる"],
+      "expected_def_keywords": ["borrow", "have a loan", "rent"]
+    },
+    {
+      "id": "ho_ja_49",
+      "language": "ja",
+      "category": "conj_potential",
+      "sentence": "遠くの小さな文字までしっかり見分けられる。",
+      "target_surface": "見分けられる",
+      "expected_readings": ["みわけられる"],
+      "expected_lemmas": ["見分ける"],
+      "expected_def_keywords": ["distinguish", "tell apart", "differentiate", "recognize"]
+    },
+    {
+      "id": "ho_ja_50",
+      "language": "ja",
+      "category": "conj_progressive_past",
+      "sentence": "ずっと前からこの古書店を探していたんだ。",
+      "target_surface": "探していた",
+      "expected_readings": ["さがしていた"],
+      "expected_lemmas": ["探す"],
+      "expected_def_keywords": ["search", "look for", "seek"]
+    },
+    {
+      "id": "ho_ko_01",
+      "language": "ko",
+      "category": "irregular_b",
+      "sentence": "이 상자는 생각보다 너무 무거워서 혼자 못 들어요.",
+      "target_surface": "무거워서",
+      "expected_readings": ["mugeowoseo"],
+      "expected_lemmas": ["무겁다"],
+      "expected_def_keywords": ["heavy"]
+    },
+    {
+      "id": "ho_ko_02",
+      "language": "ko",
+      "category": "irregular_b",
+      "sentence": "새로 산 노트북은 정말 가벼워요.",
+      "target_surface": "가벼워요",
+      "expected_readings": ["gabyeowoyo"],
+      "expected_lemmas": ["가볍다"],
+      "expected_def_keywords": ["light"]
+    },
+    {
+      "id": "ho_ko_03",
+      "language": "ko",
+      "category": "irregular_b",
+      "sentence": "오랜만에 다시 만나서 정말 반가워요.",
+      "target_surface": "반가워요",
+      "expected_readings": ["bangawoyo"],
+      "expected_lemmas": ["반갑다"],
+      "expected_def_keywords": ["glad", "happy", "pleased", "welcome"]
+    },
+    {
+      "id": "ho_ko_04",
+      "language": "ko",
+      "category": "irregular_b",
+      "sentence": "국이 아직 뜨거워서 천천히 드셔야 해요.",
+      "target_surface": "뜨거워서",
+      "expected_readings": ["tteugeowoseo"],
+      "expected_lemmas": ["뜨겁다"],
+      "expected_def_keywords": ["hot"]
+    },
+    {
+      "id": "ho_ko_05",
+      "language": "ko",
+      "category": "irregular_b",
+      "sentence": "방금 냉장고에서 꺼낸 주스가 아주 차가워요.",
+      "target_surface": "차가워요",
+      "expected_readings": ["chagawoyo"],
+      "expected_lemmas": ["차갑다"],
+      "expected_def_keywords": ["cold", "icy", "chilly"]
+    },
+    {
+      "id": "ho_ko_06",
+      "language": "ko",
+      "category": "irregular_b",
+      "sentence": "밖이 너무 시끄러워서 창문을 닫았어요.",
+      "target_surface": "시끄러워서",
+      "expected_readings": ["sikkeureowoseo"],
+      "expected_lemmas": ["시끄럽다"],
+      "expected_def_keywords": ["noisy", "loud"]
+    },
+    {
+      "id": "ho_ko_07",
+      "language": "ko",
+      "category": "irregular_b",
+      "sentence": "해외로 여행 떠난 친구가 솔직히 좀 부러웠어요.",
+      "target_surface": "부러웠어요",
+      "expected_readings": ["bureowosseoyo"],
+      "expected_lemmas": ["부럽다"],
+      "expected_def_keywords": ["envious", "enviable", "envy", "jealous"]
+    },
+    {
+      "id": "ho_ko_08",
+      "language": "ko",
+      "category": "irregular_d",
+      "sentence": "길을 잃어서 지나가는 분께 방향을 물었어요.",
+      "target_surface": "물었어요",
+      "expected_readings": ["mureosseoyo"],
+      "expected_lemmas": ["묻다"],
+      "expected_def_keywords": ["ask", "inquire", "bite", "bury"]
+    },
+    {
+      "id": "ho_ko_09",
+      "language": "ko",
+      "category": "irregular_d",
+      "sentence": "트럭 뒤에 짐을 가득 실었어요.",
+      "target_surface": "실었어요",
+      "expected_readings": ["sireosseoyo"],
+      "expected_lemmas": ["싣다"],
+      "expected_def_keywords": ["load", "carry", "pack"]
+    },
+    {
+      "id": "ho_ko_10",
+      "language": "ko",
+      "category": "irregular_d",
+      "sentence": "그 순간 비로소 내 실수를 깨달았어요.",
+      "target_surface": "깨달았어요",
+      "expected_readings": ["kkaedarasseoyo"],
+      "expected_lemmas": ["깨닫다"],
+      "expected_def_keywords": ["realize", "perceive", "understand", "enlighten"]
+    },
+    {
+      "id": "ho_ko_11",
+      "language": "ko",
+      "category": "irregular_r",
+      "sentence": "주말마다 집에서 직접 빵을 만들어요.",
+      "target_surface": "만들어요",
+      "expected_readings": ["mandeureoyo"],
+      "expected_lemmas": ["만들다"],
+      "expected_def_keywords": ["make", "create", "build"]
+    },
+    {
+      "id": "ho_ko_12",
+      "language": "ko",
+      "category": "irregular_r",
+      "sentence": "부모님께서는 부산 바닷가 근처에 사세요.",
+      "target_surface": "사세요",
+      "expected_readings": ["saseyo"],
+      "expected_lemmas": ["살다", "사다"],
+      "expected_def_keywords": ["live", "buy"]
+    },
+    {
+      "id": "ho_ko_13",
+      "language": "ko",
+      "category": "irregular_r",
+      "sentence": "오래된 자전거를 중고 장터에서 팔았어요.",
+      "target_surface": "팔았어요",
+      "expected_readings": ["parasseoyo"],
+      "expected_lemmas": ["팔다"],
+      "expected_def_keywords": ["sell"]
+    },
+    {
+      "id": "ho_ko_14",
+      "language": "ko",
+      "category": "irregular_r",
+      "sentence": "환기하려고 거실 창문을 활짝 열었어요.",
+      "target_surface": "열었어요",
+      "expected_readings": ["yeoreosseoyo"],
+      "expected_lemmas": ["열다"],
+      "expected_def_keywords": ["open"]
+    },
+    {
+      "id": "ho_ko_15",
+      "language": "ko",
+      "category": "irregular_r",
+      "sentence": "회사가 집에서 너무 멀어서 지하철을 타요.",
+      "target_surface": "멀어서",
+      "expected_readings": ["meoreoseo"],
+      "expected_lemmas": ["멀다"],
+      "expected_def_keywords": ["far", "distant"]
+    },
+    {
+      "id": "ho_ko_16",
+      "language": "ko",
+      "category": "irregular_h",
+      "sentence": "가을이 되니 단풍잎이 온통 빨개요.",
+      "target_surface": "빨개요",
+      "expected_readings": ["ppalgaeyo"],
+      "expected_lemmas": ["빨갛다"],
+      "expected_def_keywords": ["red"]
+    },
+    {
+      "id": "ho_ko_17",
+      "language": "ko",
+      "category": "irregular_h",
+      "sentence": "봄에 핀 개나리꽃이 정말 노래요.",
+      "target_surface": "노래요",
+      "expected_readings": ["noraeyo"],
+      "expected_lemmas": ["노랗다"],
+      "expected_def_keywords": ["yellow"]
+    },
+    {
+      "id": "ho_ko_18",
+      "language": "ko",
+      "category": "irregular_h",
+      "sentence": "오늘 바닷물이 유난히 맑고 파래요.",
+      "target_surface": "파래요",
+      "expected_readings": ["paraeyo"],
+      "expected_lemmas": ["파랗다"],
+      "expected_def_keywords": ["blue", "green"]
+    },
+    {
+      "id": "ho_ko_19",
+      "language": "ko",
+      "category": "irregular_h",
+      "sentence": "불을 끄니 방 안이 완전히 까매요.",
+      "target_surface": "까매요",
+      "expected_readings": ["kkamaeyo"],
+      "expected_lemmas": ["까맣다"],
+      "expected_def_keywords": ["black", "dark"]
+    },
+    {
+      "id": "ho_ko_20",
+      "language": "ko",
+      "category": "irregular_s",
+      "sentence": "할아버지께서 직접 나무로 작은 집을 지었어요.",
+      "target_surface": "지었어요",
+      "expected_readings": ["jieosseoyo"],
+      "expected_lemmas": ["짓다"],
+      "expected_def_keywords": ["build", "make", "construct", "compose"]
+    },
+    {
+      "id": "ho_ko_21",
+      "language": "ko",
+      "category": "irregular_s",
+      "sentence": "주전자에 뜨거운 물을 조심스럽게 부었어요.",
+      "target_surface": "부었어요",
+      "expected_readings": ["bueosseoyo"],
+      "expected_lemmas": ["붓다"],
+      "expected_def_keywords": ["pour", "swell"]
+    },
+    {
+      "id": "ho_ko_22",
+      "language": "ko",
+      "category": "irregular_s",
+      "sentence": "설탕이 잘 녹도록 숟가락으로 천천히 저었어요.",
+      "target_surface": "저었어요",
+      "expected_readings": ["jeoeosseoyo"],
+      "expected_lemmas": ["젓다"],
+      "expected_def_keywords": ["stir", "row", "wave"]
+    },
+    {
+      "id": "ho_ko_23",
+      "language": "ko",
+      "category": "irregular_s",
+      "sentence": "끊어진 실 두 끝을 단단하게 이었어요.",
+      "target_surface": "이었어요",
+      "expected_readings": ["ieosseoyo"],
+      "expected_lemmas": ["잇다"],
+      "expected_def_keywords": ["connect", "join", "link", "continue"]
+    },
+    {
+      "id": "ho_ko_24",
+      "language": "ko",
+      "category": "irregular_reu",
+      "sentence": "무대 위에서 가수가 신나는 노래를 불렀어요.",
+      "target_surface": "불렀어요",
+      "expected_readings": ["bulleosseoyo"],
+      "expected_lemmas": ["부르다"],
+      "expected_def_keywords": ["call", "sing", "full"]
+    },
+    {
+      "id": "ho_ko_25",
+      "language": "ko",
+      "category": "irregular_reu",
+      "sentence": "선물 가게에서 제일 예쁜 컵을 골랐어요.",
+      "target_surface": "골랐어요",
+      "expected_readings": ["gollasseoyo"],
+      "expected_lemmas": ["고르다"],
+      "expected_def_keywords": ["choose", "select", "pick"]
+    },
+    {
+      "id": "ho_ko_26",
+      "language": "ko",
+      "category": "irregular_reu",
+      "sentence": "미용실에 가서 머리를 짧게 잘랐어요.",
+      "target_surface": "잘랐어요",
+      "expected_readings": ["jallasseoyo"],
+      "expected_lemmas": ["자르다"],
+      "expected_def_keywords": ["cut", "slice", "chop"]
+    },
+    {
+      "id": "ho_ko_27",
+      "language": "ko",
+      "category": "irregular_reu",
+      "sentence": "강물이 산골짜기를 따라 조용히 흘렀어요.",
+      "target_surface": "흘렀어요",
+      "expected_readings": ["heulleosseoyo"],
+      "expected_lemmas": ["흐르다"],
+      "expected_def_keywords": ["flow", "pass", "elapse"]
+    },
+    {
+      "id": "ho_ko_28",
+      "language": "ko",
+      "category": "irregular_eu",
+      "sentence": "외출하기 전에 가스레인지 불을 껐어요.",
+      "target_surface": "껐어요",
+      "expected_readings": ["kkeosseoyo"],
+      "expected_lemmas": ["끄다"],
+      "expected_def_keywords": ["turn off", "put out", "extinguish", "switch off"]
+    },
+    {
+      "id": "ho_ko_29",
+      "language": "ko",
+      "category": "irregular_eu",
+      "sentence": "나가기 전에 현관문을 확실히 잠갔어요.",
+      "target_surface": "잠갔어요",
+      "expected_readings": ["jamgasseoyo"],
+      "expected_lemmas": ["잠그다"],
+      "expected_def_keywords": ["lock", "fasten", "turn off"]
+    },
+    {
+      "id": "ho_ko_30",
+      "language": "ko",
+      "category": "irregular_eu",
+      "sentence": "아침을 걸렀더니 점심때 배가 너무 고팠어요.",
+      "target_surface": "고팠어요",
+      "expected_readings": ["gopasseoyo"],
+      "expected_lemmas": ["고프다"],
+      "expected_def_keywords": ["hungry"]
+    },
+    {
+      "id": "ho_ko_31",
+      "language": "ko",
+      "category": "irregular_eu",
+      "sentence": "작년 가을에 어머니와 함께 김치를 담갔어요.",
+      "target_surface": "담갔어요",
+      "expected_readings": ["damgasseoyo"],
+      "expected_lemmas": ["담그다"],
+      "expected_def_keywords": ["soak", "immerse", "pickle", "steep"]
+    },
+    {
+      "id": "ho_ko_32",
+      "language": "ko",
+      "category": "phon_nasalization",
+      "sentence": "추운 겨울에는 따뜻한 국물이 제일 좋아요.",
+      "target_surface": "국물이",
+      "expected_readings": ["gungmuri"],
+      "expected_lemmas": ["국물"],
+      "expected_def_keywords": ["broth", "soup"]
+    },
+    {
+      "id": "ho_ko_33",
+      "language": "ko",
+      "category": "phon_nasalization",
+      "sentence": "주말에 아이들과 국립 박물관에 다녀왔어요.",
+      "target_surface": "박물관에",
+      "expected_readings": ["bangmulgwane"],
+      "expected_lemmas": ["박물관"],
+      "expected_def_keywords": ["museum"]
+    },
+    {
+      "id": "ho_ko_34",
+      "language": "ko",
+      "category": "phon_nasalization",
+      "sentence": "작년 여름에 제주도로 가족 여행을 갔어요.",
+      "target_surface": "작년",
+      "expected_readings": ["jangnyeon"],
+      "expected_lemmas": ["작년"],
+      "expected_def_keywords": ["last year"]
+    },
+    {
+      "id": "ho_ko_35",
+      "language": "ko",
+      "category": "phon_nasalization",
+      "sentence": "올해 동생이 대학교 삼 학년이 되었어요.",
+      "target_surface": "학년이",
+      "expected_readings": ["hangnyeoni"],
+      "expected_lemmas": ["학년"],
+      "expected_def_keywords": ["school year", "grade"]
+    },
+    {
+      "id": "ho_ko_36",
+      "language": "ko",
+      "category": "phon_nasalization",
+      "sentence": "더운 날씨가 계속되니 요즘 입맛이 없어요.",
+      "target_surface": "입맛이",
+      "expected_readings": ["immasi"],
+      "expected_lemmas": ["입맛"],
+      "expected_def_keywords": ["appetite", "taste"]
+    },
+    {
+      "id": "ho_ko_37",
+      "language": "ko",
+      "category": "phon_palatalization",
+      "sentence": "비 오는 날 굳이 밖으로 나갈 필요는 없어요.",
+      "target_surface": "굳이",
+      "expected_readings": ["guji"],
+      "expected_lemmas": ["굳이"],
+      "expected_def_keywords": ["obstinately", "stubbornly", "insist", "deliberately", "firmly"]
+    },
+    {
+      "id": "ho_ko_38",
+      "language": "ko",
+      "category": "phon_palatalization",
+      "sentence": "새해 첫날 동해에서 해돋이를 구경했어요.",
+      "target_surface": "해돋이를",
+      "expected_readings": ["haedojireul"],
+      "expected_lemmas": ["해돋이"],
+      "expected_def_keywords": ["sunrise"]
+    },
+    {
+      "id": "ho_ko_39",
+      "language": "ko",
+      "category": "phon_palatalization",
+      "sentence": "편지 봉투 오른쪽 위에 우표를 붙였어요.",
+      "target_surface": "붙였어요",
+      "expected_readings": ["buchyeosseoyo", "butyeosseoyo"],
+      "expected_lemmas": ["붙이다"],
+      "expected_def_keywords": ["stick", "attach", "affix", "paste"]
+    },
+    {
+      "id": "ho_ko_40",
+      "language": "ko",
+      "category": "phon_aspiration",
+      "sentence": "졸업을 진심으로 축하해요.",
+      "target_surface": "축하해요",
+      "expected_readings": ["chukahaeyo"],
+      "expected_lemmas": ["축하하다"],
+      "expected_def_keywords": ["congratulate", "celebrate"]
+    },
+    {
+      "id": "ho_ko_41",
+      "language": "ko",
+      "category": "phon_aspiration",
+      "sentence": "내년 봄에 드디어 대학교 입학을 앞두고 있어요.",
+      "target_surface": "입학을",
+      "expected_readings": ["ipageul"],
+      "expected_lemmas": ["입학"],
+      "expected_def_keywords": ["entrance", "admission", "matriculation", "enter school"]
+    },
+    {
+      "id": "ho_ko_42",
+      "language": "ko",
+      "category": "phon_aspiration",
+      "sentence": "주말이라 시내 백화점에 사람이 아주 많아요.",
+      "target_surface": "백화점에",
+      "expected_readings": ["baekhwajeome", "baekwajeome"],
+      "expected_lemmas": ["백화점"],
+      "expected_def_keywords": ["department store"]
+    },
+    {
+      "id": "ho_ko_43",
+      "language": "ko",
+      "category": "phon_aspiration",
+      "sentence": "출근 시간에는 시내 도로가 항상 복잡해요.",
+      "target_surface": "복잡해요",
+      "expected_readings": ["bokjapaeyo"],
+      "expected_lemmas": ["복잡하다"],
+      "expected_def_keywords": ["complicated", "complex", "crowded"]
+    },
+    {
+      "id": "ho_ko_44",
+      "language": "ko",
+      "category": "phon_liquid",
+      "sentence": "한국의 명절인 설날에는 떡국을 먹어요.",
+      "target_surface": "설날에는",
+      "expected_readings": ["seollareneun"],
+      "expected_lemmas": ["설날"],
+      "expected_def_keywords": ["new year"]
+    },
+    {
+      "id": "ho_ko_45",
+      "language": "ko",
+      "category": "phon_liquid",
+      "sentence": "도착하자마자 바로 연락을 드리겠습니다.",
+      "target_surface": "연락을",
+      "expected_readings": ["yeollageul"],
+      "expected_lemmas": ["연락"],
+      "expected_def_keywords": ["contact", "connection", "communication"]
+    },
+    {
+      "id": "ho_ko_46",
+      "language": "ko",
+      "category": "phon_liquid",
+      "sentence": "건강을 지키려면 평소 체력 관리가 중요해요.",
+      "target_surface": "관리가",
+      "expected_readings": ["gwalliga"],
+      "expected_lemmas": ["관리"],
+      "expected_def_keywords": ["management", "administration", "control", "care"]
+    },
+    {
+      "id": "ho_ko_47",
+      "language": "ko",
+      "category": "phon_liaison",
+      "sentence": "시험 기간이라 도서관에서 밤늦게까지 공부했어요.",
+      "target_surface": "도서관에서",
+      "expected_readings": ["doseogwaneseo"],
+      "expected_lemmas": ["도서관"],
+      "expected_def_keywords": ["library"]
+    },
+    {
+      "id": "ho_ko_48",
+      "language": "ko",
+      "category": "phon_liaison",
+      "sentence": "퇴근길에 지하철을 타고 집으로 돌아왔어요.",
+      "target_surface": "지하철을",
+      "expected_readings": ["jihacheoreul"],
+      "expected_lemmas": ["지하철"],
+      "expected_def_keywords": ["subway", "underground", "metro"]
+    },
+    {
+      "id": "ho_ko_49",
+      "language": "ko",
+      "category": "phon_liaison",
+      "sentence": "생일 기념으로 친구에게 작은 선물을 보냈어요.",
+      "target_surface": "선물을",
+      "expected_readings": ["seonmureul"],
+      "expected_lemmas": ["선물"],
+      "expected_def_keywords": ["gift", "present"]
+    },
+    {
+      "id": "ho_ko_50",
+      "language": "ko",
+      "category": "phon_liaison",
+      "sentence": "감기약을 사러 동네 약국에 들렀어요.",
+      "target_surface": "약국에",
+      "expected_readings": ["yakguge"],
+      "expected_lemmas": ["약국"],
+      "expected_def_keywords": ["pharmacy", "drugstore"]
+    }
+  ]
+}

@@ -58,13 +58,36 @@
             <div class="engine-title">
               <span id="engineHeadline">Detecting local sidecar…</span>
               <span class="chip muted" id="engineVersionChip">Offline</span>
+              <span class="chip muted" id="runtimeBadgeChip">Checking runtime</span>
             </div>
-            <div class="engine-sub" id="engineDetail">Probing local ASR daemon via /health…</div>
+            <div class="engine-sub" id="engineDetail" role="status" aria-live="polite">Probing local ASR daemon via /health…</div>
           </div>
           <div class="action-row">
             <button class="btn btn-primary" id="startSidecarBtn" type="button">Start Local Engine</button>
+            <button class="btn btn-accent is-collapsed" id="retrySidecarBtn" type="button">Retry Engine</button>
           </div>
         </div>
+
+        <div class="startup-telemetry is-collapsed" id="startupProgressWrap">
+          <div class="startup-progress-head">
+            <span class="startup-phase-label" id="startupPhaseLabel">Preparing runtime…</span>
+            <span class="chip orange" id="startupPhaseChip">Starting</span>
+          </div>
+          <progress class="startup-progress-bar" id="startupProgressBar" aria-labelledby="startupPhaseLabel"></progress>
+        </div>
+
+        <div class="error-callout is-collapsed" id="startupErrorBox" role="alert">
+          <div class="error-callout-title">Engine Startup Issue</div>
+          <div class="error-callout-msg" id="startupErrorText"></div>
+        </div>
+
+        <details class="diagnostics-panel is-collapsed" id="startupLogsDetails">
+          <summary class="diagnostics-summary">
+            <span>Startup &amp; Runtime Logs</span>
+            <span class="chip muted" id="startupLogsCountChip">0 lines</span>
+          </summary>
+          <pre class="diagnostics-log" id="startupLogTail"></pre>
+        </details>
 
         <div class="checklist">
           <div class="check-card" id="checkAsr">

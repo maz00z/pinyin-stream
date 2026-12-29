@@ -51,6 +51,10 @@ interface PopupElements {
   readonly btnSaveClip: HTMLButtonElement;
   readonly selectTargetLanguage: HTMLSelectElement;
   readonly selectPinyinMode: HTMLSelectElement;
+  readonly rangeOverlayBottom: HTMLInputElement;
+  readonly valueOverlayBottom: HTMLElement;
+  readonly rangeFsOverlayBottom: HTMLInputElement;
+  readonly valueFsOverlayBottom: HTMLElement;
   readonly subStatus: HTMLElement;
   readonly candidateRow: HTMLElement;
   readonly selectCandidate: HTMLSelectElement;
@@ -123,6 +127,10 @@ function getElements(): PopupElements {
     btnSaveClip: requireElement("btn-save-clip", HTMLButtonElement),
     selectTargetLanguage: requireElement("select-target-language", HTMLSelectElement),
     selectPinyinMode: requireElement("select-pinyin-mode", HTMLSelectElement),
+    rangeOverlayBottom: requireElement("range-overlay-bottom", HTMLInputElement),
+    valueOverlayBottom: requireElement("value-overlay-bottom", HTMLElement),
+    rangeFsOverlayBottom: requireElement("range-fs-overlay-bottom", HTMLInputElement),
+    valueFsOverlayBottom: requireElement("value-fs-overlay-bottom", HTMLElement),
     subStatus: requireElement("sub-status", HTMLElement),
     candidateRow: requireElement("candidate-row", HTMLElement),
     selectCandidate: requireElement("select-candidate", HTMLSelectElement),
@@ -337,6 +345,10 @@ function applySettingsToInputs(el: PopupElements, settings: UserSettings): void 
   el.inputGlossary.value = settings.glossary;
   el.selectTargetLanguage.value = settings.targetLanguage;
   el.selectPinyinMode.value = settings.pinyinMode;
+  el.rangeOverlayBottom.value = String(Math.round(settings.overlayBottomPct));
+  el.valueOverlayBottom.textContent = `${Math.round(settings.overlayBottomPct)}%`;
+  el.rangeFsOverlayBottom.value = String(Math.round(settings.fullscreenOverlayBottomPct));
+  el.valueFsOverlayBottom.textContent = `${Math.round(settings.fullscreenOverlayBottomPct)}%`;
   el.inputSidecarUrl.value = settings.sidecarUrl;
   el.inputSidecarToken.value = settings.sidecarToken;
   el.inputWyzieKey.value = settings.wyzieApiKey;
@@ -365,6 +377,8 @@ function readSettingsFromInputs(el: PopupElements, current: UserSettings): UserS
     toneColors: el.toggleToneColors.checked,
     pinyinMode: modeParsed.success ? modeParsed.data : current.pinyinMode,
     subtitleOffsetSec: current.subtitleOffsetSec,
+    overlayBottomPct: Math.max(2, Math.min(85, Math.round(Number(el.rangeOverlayBottom.value) || 14))),
+    fullscreenOverlayBottomPct: Math.max(2, Math.min(85, Math.round(Number(el.rangeFsOverlayBottom.value) || 24))),
     wyzieApiKey: el.inputWyzieKey.value.trim(),
     hoverPauseEnabled: el.toggleHoverPause.checked,
     hoverDictEnabled: el.toggleHoverDict.checked,
@@ -776,6 +790,16 @@ async function initPopup(): Promise<void> {
     el.selectPinyinMode
   ]) {
     control.addEventListener("change", () => {
+      void onSettingChange();
+    });
+  }
+
+  for (const slider of [
+    { input: el.rangeOverlayBottom, label: el.valueOverlayBottom },
+    { input: el.rangeFsOverlayBottom, label: el.valueFsOverlayBottom }
+  ]) {
+    slider.input.addEventListener("input", () => {
+      slider.label.textContent = `${Math.round(Number(slider.input.value))}%`;
       void onSettingChange();
     });
   }

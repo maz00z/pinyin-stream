@@ -1,14 +1,18 @@
+use std::collections::VecDeque;
 use std::env;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::future::poll_fn;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
+use tokio::io::{AsyncRead, ReadBuf};
 use tokio::process::{Child, Command as TokioCommand};
 
 pub const SIDECAR_BASE_URL: &str = "http://127.0.0.1:8766";
@@ -16,10 +20,13 @@ pub const SIDECAR_SERVICE_NAME: &str = "pinyin-stream-sidecar";
 pub const ANKI_CONNECT_URL: &str = "http://127.0.0.1:8765";
 pub const GITHUB_RELEASES_URL: &str = "https://github.com/maz00z/pinyin-stream/releases";
 pub const DEV_SIDECAR_DIR_ENV: &str = "PINYINSTREAM_DEV_SIDECAR_DIR";
+pub const UV_PYTHON_VERSION: &str = "3.12";
 pub const UVX_SIDECAR_SOURCE: &str =
-    "git+https://github.com/maz00z/pinyin-stream.git@v3.2.1#subdirectory=asr-sidecar";
+    "https://github.com/maz00z/pinyin-stream/archive/refs/tags/v3.3.0.tar.gz#subdirectory=asr-sidecar";
+pub const MAX_LOG_TAIL_LINES: usize = 40;
 
-const SIDECAR_STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_LOG_LINE_CHARS: usize = 512;
+const SIDECAR_STARTUP_TIMEOUT: Duration = Duration::from_secs(300);
 const SIDECAR_POLL_INTERVAL: Duration = Duration::from_millis(200);
 const SIDECAR_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -104,6 +111,18 @@ pub struct PairingTokenInfo {
     pub token_path: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupPhase {
+    #[default]
+    Idle,
+    BootstrappingRuntime,
+    DownloadingModels,
+    StartingServer,
+    Ready,
+    Error,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetupStatus {
     pub sidecar_running: bool,
@@ -121,7 +140,13 @@ pub struct SetupStatus {
     pub sidecar_model: Option<String>,
     pub sidecar_detail: Option<String>,
     pub sidecar_owned: bool,
+    pub runtime_bundled: bool,
+    pub startup_phase: StartupPhase,
+    pub last_error: Option<String>,
+    pub last_log_tail: Vec<String>,
 }
+
+pub type SidecarStatus = SetupStatus;
 
 impl Default for SetupStatus {
     fn default() -> Self {
@@ -141,6 +166,10 @@ impl Default for SetupStatus {
             sidecar_model: None,
             sidecar_detail: None,
             sidecar_owned: false,
+            runtime_bundled: false,
+            startup_phase: StartupPhase::Idle,
+            last_error: None,
+            last_log_tail: Vec::new(),
         }
     }
 }
@@ -163,11 +192,170 @@ pub enum SidecarStopOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedBinary {
+    pub path: PathBuf,
+    pub bundled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SidecarLaunchSpec {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub working_dir: Option<PathBuf>,
     pub is_local: bool,
+    pub runtime_bundled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogRingBuffer {
+    max_lines: usize,
+    lines: VecDeque<String>,
+}
+
+impl Default for LogRingBuffer {
+    fn default() -> Self {
+        Self::new(MAX_LOG_TAIL_LINES)
+    }
+}
+
+impl LogRingBuffer {
+    pub fn new(max_lines: usize) -> Self {
+        let cap = max_lines.max(1);
+        Self {
+            max_lines: cap,
+            lines: VecDeque::with_capacity(cap),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.lines.clear();
+    }
+
+    pub fn push_line(&mut self, raw: &str) {
+        let segment = raw
+            .rsplit('\r')
+            .find(|part| !part.trim().is_empty())
+            .unwrap_or(raw);
+        let trimmed = segment.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let clipped: String = trimmed.chars().take(MAX_LOG_LINE_CHARS).collect();
+        if self.lines.len() >= self.max_lines {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(clipped);
+    }
+
+    pub fn as_vec(&self) -> Vec<String> {
+        self.lines.iter().cloned().collect()
+    }
+
+    pub fn last_line(&self) -> Option<&str> {
+        self.lines.back().map(String::as_str)
+    }
+}
+
+pub fn classify_startup_phase(line: &str, current: StartupPhase) -> StartupPhase {
+    let lower = line.to_ascii_lowercase();
+    if lower.contains("server ready")
+        || lower.contains("bearer authentication enabled")
+        || lower.contains("vod lookahead ready")
+        || lower.contains("127.0.0.1:8766")
+        || lower.contains("running on http")
+    {
+        return StartupPhase::StartingServer;
+    }
+
+    if lower.contains("sensevoice")
+        || lower.contains("silero_vad")
+        || lower.contains("silero vad")
+        || lower.contains("cedict")
+        || lower.contains("loading models")
+        || lower.contains("model.int8.onnx")
+        || lower.contains("extracting ")
+        || lower.contains("downloading https://github.com/k2-fsa")
+    {
+        return StartupPhase::DownloadingModels;
+    }
+
+    if matches!(current, StartupPhase::Idle | StartupPhase::BootstrappingRuntime)
+        && (lower.contains("downloading cpython")
+            || lower.contains("installed ")
+            || lower.contains("resolved ")
+            || lower.contains("building ")
+            || lower.contains("built ")
+            || lower.contains("prepared ")
+            || lower.contains("using python")
+            || lower.contains("creating virtual environment"))
+    {
+        return StartupPhase::BootstrappingRuntime;
+    }
+
+    current
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TelemetrySnapshot {
+    pub startup_phase: StartupPhase,
+    pub last_error: Option<String>,
+    pub last_log_tail: Vec<String>,
+}
+
+#[derive(Debug, Default)]
+struct SidecarTelemetry {
+    startup_phase: StartupPhase,
+    last_error: Option<String>,
+    logs: LogRingBuffer,
+}
+
+impl SidecarTelemetry {
+    fn begin_start(&mut self, is_local: bool) {
+        self.logs.clear();
+        self.last_error = None;
+        self.startup_phase = if is_local {
+            StartupPhase::StartingServer
+        } else {
+            StartupPhase::BootstrappingRuntime
+        };
+    }
+
+    fn record_log_line(&mut self, raw: &str) {
+        self.logs.push_line(raw);
+        if let Some(last) = self.logs.last_line() {
+            if self.startup_phase != StartupPhase::Error && self.startup_phase != StartupPhase::Ready
+            {
+                self.startup_phase = classify_startup_phase(last, self.startup_phase);
+            }
+        }
+    }
+
+    fn mark_health_phase(&mut self, models_ready: bool) {
+        self.last_error = None;
+        self.startup_phase = if models_ready {
+            StartupPhase::Ready
+        } else {
+            StartupPhase::DownloadingModels
+        };
+    }
+
+    fn mark_error(&mut self, message: String) {
+        self.startup_phase = StartupPhase::Error;
+        self.last_error = Some(message);
+    }
+
+    fn mark_idle(&mut self) {
+        self.startup_phase = StartupPhase::Idle;
+        self.last_error = None;
+    }
+
+    fn snapshot(&self) -> TelemetrySnapshot {
+        TelemetrySnapshot {
+            startup_phase: self.startup_phase,
+            last_error: self.last_error.clone(),
+            last_log_tail: self.logs.as_vec(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -555,9 +743,113 @@ pub fn find_local_sidecar_dir() -> Option<PathBuf> {
     )
 }
 
-pub fn sidecar_launch_command(local_sidecar_dir: Option<&Path>) -> SidecarLaunchSpec {
+fn binary_file_name(base: &str, platform: OsPlatform) -> String {
+    if platform == OsPlatform::Windows {
+        format!("{base}.exe")
+    } else {
+        base.to_string()
+    }
+}
+
+fn bundled_search_roots(resource_dir: Option<&Path>, exe_dir: Option<&Path>) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(dir) = resource_dir.filter(|p| !p.as_os_str().is_empty()) {
+        roots.push(dir.join("resources"));
+        roots.push(dir.to_path_buf());
+    }
+    if let Some(dir) = exe_dir.filter(|p| !p.as_os_str().is_empty()) {
+        roots.push(dir.join("resources"));
+        roots.push(dir.to_path_buf());
+        if dir.file_name() == Some(OsStr::new("MacOS")) {
+            if let Some(contents_dir) = dir.parent() {
+                let mac_resources = contents_dir.join("Resources");
+                roots.push(mac_resources.join("resources"));
+                roots.push(mac_resources);
+            }
+        }
+    }
+    roots
+}
+
+pub fn resolve_uv_binary_with(
+    tool: &str,
+    platform: OsPlatform,
+    resource_dir: Option<&Path>,
+    exe_dir: Option<&Path>,
+    app_data_dir: Option<&Path>,
+) -> ResolvedBinary {
+    let bin_name = binary_file_name(tool, platform);
+
+    for root in bundled_search_roots(resource_dir, exe_dir) {
+        let candidate = root.join("bin").join(&bin_name);
+        if candidate.is_file() {
+            return ResolvedBinary {
+                path: candidate,
+                bundled: true,
+            };
+        }
+    }
+
+    if let Some(dir) = app_data_dir.filter(|p| !p.as_os_str().is_empty()) {
+        let candidate = dir.join("bin").join(&bin_name);
+        if candidate.is_file() {
+            return ResolvedBinary {
+                path: candidate,
+                bundled: false,
+            };
+        }
+    }
+
+    ResolvedBinary {
+        path: PathBuf::from(bin_name),
+        bundled: false,
+    }
+}
+
+pub fn find_bundled_sidecar_wheel_with(
+    resource_dir: Option<&Path>,
+    exe_dir: Option<&Path>,
+    app_data_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    let mut wheel_dirs = Vec::new();
+    for root in bundled_search_roots(resource_dir, exe_dir) {
+        wheel_dirs.push(root.join("wheel"));
+    }
+    if let Some(dir) = app_data_dir.filter(|p| !p.as_os_str().is_empty()) {
+        wheel_dirs.push(dir.join("wheel"));
+    }
+
+    for wheel_dir in wheel_dirs {
+        let Ok(entries) = fs::read_dir(&wheel_dir) else {
+            continue;
+        };
+        let mut wheels: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.is_file()
+                    && path.file_name().and_then(OsStr::to_str).is_some_and(|name| {
+                        name.starts_with("pinyin_stream_sidecar-") && name.ends_with(".whl")
+                    })
+            })
+            .collect();
+        wheels.sort();
+        if let Some(latest) = wheels.pop() {
+            return Some(latest);
+        }
+    }
+    None
+}
+
+pub fn sidecar_launch_command_with(
+    local_sidecar_dir: Option<&Path>,
+    platform: OsPlatform,
+    resource_dir: Option<&Path>,
+    exe_dir: Option<&Path>,
+    app_data_dir: Option<&Path>,
+) -> SidecarLaunchSpec {
     if let Some(dir) = local_sidecar_dir {
-        let venv_python = if cfg!(target_os = "windows") {
+        let venv_python = if platform == OsPlatform::Windows {
             dir.join(".venv").join("Scripts").join("python.exe")
         } else {
             dir.join(".venv").join("bin").join("python")
@@ -568,38 +860,60 @@ pub fn sidecar_launch_command(local_sidecar_dir: Option<&Path>) -> SidecarLaunch
                 args: vec!["-m".to_string(), "asr_sidecar".to_string()],
                 working_dir: Some(dir.to_path_buf()),
                 is_local: true,
+                runtime_bundled: true,
             };
         }
+        let uv_bin = resolve_uv_binary_with("uv", platform, resource_dir, exe_dir, app_data_dir);
         return SidecarLaunchSpec {
-            program: PathBuf::from("uv"),
+            program: uv_bin.path,
             args: vec![
                 "run".to_string(),
+                "--python".to_string(),
+                UV_PYTHON_VERSION.to_string(),
                 "python".to_string(),
                 "-m".to_string(),
                 "asr_sidecar".to_string(),
             ],
             working_dir: Some(dir.to_path_buf()),
             is_local: true,
+            runtime_bundled: uv_bin.bundled,
         };
     }
 
+    let uvx_bin = resolve_uv_binary_with("uvx", platform, resource_dir, exe_dir, app_data_dir);
+    let source = find_bundled_sidecar_wheel_with(resource_dir, exe_dir, app_data_dir)
+        .map(|wheel| wheel.to_string_lossy().to_string())
+        .unwrap_or_else(|| UVX_SIDECAR_SOURCE.to_string());
+
     SidecarLaunchSpec {
-        program: PathBuf::from("uvx"),
+        program: uvx_bin.path,
         args: vec![
+            "--python".to_string(),
+            UV_PYTHON_VERSION.to_string(),
             "--from".to_string(),
-            UVX_SIDECAR_SOURCE.to_string(),
+            source,
             "pinyin-stream".to_string(),
         ],
         working_dir: None,
         is_local: false,
+        runtime_bundled: uvx_bin.bundled,
     }
 }
 
+pub fn sidecar_launch_command(local_sidecar_dir: Option<&Path>) -> SidecarLaunchSpec {
+    sidecar_launch_command_with(local_sidecar_dir, current_os_platform(), None, None, None)
+}
+
 pub fn resolve_windows_explorer_from(system_root: Option<&OsStr>) -> PathBuf {
-    match system_root.filter(|root| !root.is_empty()) {
-        Some(root) => PathBuf::from(root).join("explorer.exe"),
-        None => PathBuf::from("explorer.exe"),
+    let Some(root) = system_root.filter(|root| !root.is_empty()) else {
+        return PathBuf::from("explorer.exe");
+    };
+    let raw = root.to_string_lossy();
+    let trimmed = raw.trim().trim_end_matches(['\\', '/']);
+    if trimmed.is_empty() {
+        return PathBuf::from("explorer.exe");
     }
+    PathBuf::from(format!(r"{trimmed}\explorer.exe"))
 }
 
 pub fn detect_nvidia_gpu() -> bool {
@@ -818,9 +1132,64 @@ pub fn open_url_or_uri(target: &str) -> Result<(), OnboardingError> {
     Ok(())
 }
 
+async fn pump_child_output<R>(mut reader: R, telemetry: Arc<Mutex<SidecarTelemetry>>)
+where
+    R: AsyncRead + Unpin,
+{
+    let mut chunk = [0u8; 2048];
+    let mut pending = Vec::<u8>::new();
+
+    loop {
+        let read_result = poll_fn(|cx| {
+            let mut buf = ReadBuf::new(&mut chunk);
+            match Pin::new(&mut reader).poll_read(cx, &mut buf) {
+                std::task::Poll::Ready(Ok(())) => std::task::Poll::Ready(Ok(buf.filled().len())),
+                std::task::Poll::Ready(Err(err)) => std::task::Poll::Ready(Err(err)),
+                std::task::Poll::Pending => std::task::Poll::Pending,
+            }
+        })
+        .await;
+
+        match read_result {
+            Ok(0) => break,
+            Ok(n) => {
+                for &byte in &chunk[..n] {
+                    if byte == b'\n' {
+                        let line = String::from_utf8_lossy(&pending).to_string();
+                        pending.clear();
+                        if let Ok(mut guard) = telemetry.lock() {
+                            guard.record_log_line(&line);
+                        }
+                    } else if pending.len() < MAX_LOG_LINE_CHARS * 4 {
+                        pending.push(byte);
+                    }
+                }
+            }
+            Err(_) => break,
+        }
+    }
+
+    if !pending.is_empty() {
+        let line = String::from_utf8_lossy(&pending).to_string();
+        if let Ok(mut guard) = telemetry.lock() {
+            guard.record_log_line(&line);
+        }
+    }
+}
+
+fn prepend_path_dir(dir: &Path) -> Option<OsString> {
+    let mut paths = vec![dir.to_path_buf()];
+    if let Some(existing) = env::var_os("PATH") {
+        paths.extend(env::split_paths(&existing));
+    }
+    env::join_paths(paths).ok()
+}
+
 pub struct SidecarProcessManager {
     lifecycle: tokio::sync::Mutex<()>,
     owned_child: Mutex<Option<Child>>,
+    resource_dir: Mutex<Option<PathBuf>>,
+    telemetry: Arc<Mutex<SidecarTelemetry>>,
 }
 
 impl Default for SidecarProcessManager {
@@ -834,7 +1203,70 @@ impl SidecarProcessManager {
         Self {
             lifecycle: tokio::sync::Mutex::new(()),
             owned_child: Mutex::new(None),
+            resource_dir: Mutex::new(None),
+            telemetry: Arc::new(Mutex::new(SidecarTelemetry::default())),
         }
+    }
+
+    pub fn set_resource_dir(&self, dir: PathBuf) {
+        if let Ok(mut guard) = self.resource_dir.lock() {
+            *guard = Some(dir);
+        }
+    }
+
+    pub fn resource_dir(&self) -> Option<PathBuf> {
+        self.resource_dir.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    pub fn telemetry_snapshot(&self) -> TelemetrySnapshot {
+        self.telemetry
+            .lock()
+            .map(|guard| guard.snapshot())
+            .unwrap_or_default()
+    }
+
+    pub fn is_runtime_bundled(&self) -> bool {
+        let resource_dir = self.resource_dir();
+        let exe_dir = env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf));
+        let app_data_dir =
+            app_data_dir_for(current_os_platform(), &BrowserPathEnv::from_system()).ok();
+        let uvx_bin = resolve_uv_binary_with(
+            "uvx",
+            current_os_platform(),
+            resource_dir.as_deref(),
+            exe_dir.as_deref(),
+            app_data_dir.as_deref(),
+        );
+        if uvx_bin.bundled {
+            return true;
+        }
+        resolve_uv_binary_with(
+            "uv",
+            current_os_platform(),
+            resource_dir.as_deref(),
+            exe_dir.as_deref(),
+            app_data_dir.as_deref(),
+        )
+        .bundled
+    }
+
+    fn resolve_launch_spec(&self) -> SidecarLaunchSpec {
+        let local_dir = find_local_sidecar_dir();
+        let resource_dir = self.resource_dir();
+        let exe_dir = env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf));
+        let app_data_dir =
+            app_data_dir_for(current_os_platform(), &BrowserPathEnv::from_system()).ok();
+        sidecar_launch_command_with(
+            local_dir.as_deref(),
+            current_os_platform(),
+            resource_dir.as_deref(),
+            exe_dir.as_deref(),
+            app_data_dir.as_deref(),
+        )
     }
 
     pub fn has_owned_child(&self) -> bool {
@@ -881,32 +1313,82 @@ impl SidecarProcessManager {
             return Ok(SidecarStartOutcome::AlreadyRunningOwned);
         }
 
-        if probe_sidecar_health_at(client, base_url).await.is_some() {
+        if let Some(health) = probe_sidecar_health_at(client, base_url).await {
+            if let Ok(mut guard) = self.telemetry.lock() {
+                guard.mark_health_phase(health.models_ready);
+            }
             return Ok(SidecarStartOutcome::AlreadyRunningExternal);
+        }
+
+        if let Ok(mut guard) = self.telemetry.lock() {
+            guard.begin_start(spec.is_local);
         }
 
         let mut cmd = TokioCommand::new(&spec.program);
         cmd.args(&spec.args)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         if let Some(dir) = &spec.working_dir {
             cmd.current_dir(dir);
         }
+        if spec.runtime_bundled {
+            if let Some(bin_dir) = spec.program.parent() {
+                if let Some(joined) = prepend_path_dir(bin_dir) {
+                    cmd.env("PATH", joined);
+                }
+            }
+        }
         configure_tokio_windows_no_window(&mut cmd);
 
-        let mut child = cmd.spawn()?;
+        let mut child = match cmd.spawn() {
+            Ok(child) => child,
+            Err(err) => {
+                let message = format!(
+                    "Failed to launch {} ({err}). Reinstall PinyinStream or verify the bundled uv runtime.",
+                    spec.program.display()
+                );
+                if let Ok(mut guard) = self.telemetry.lock() {
+                    guard.mark_error(message);
+                }
+                return Err(OnboardingError::Io(err));
+            }
+        };
+
+        if let Some(stdout) = child.stdout.take() {
+            tokio::spawn(pump_child_output(stdout, Arc::clone(&self.telemetry)));
+        }
+        if let Some(stderr) = child.stderr.take() {
+            tokio::spawn(pump_child_output(stderr, Arc::clone(&self.telemetry)));
+        }
+
         let deadline = tokio::time::Instant::now() + startup_timeout;
 
         loop {
             if let Some(status) = child.try_wait()? {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                let detail = self
+                    .telemetry
+                    .lock()
+                    .ok()
+                    .and_then(|guard| guard.logs.last_line().map(ToString::to_string));
+                let message = match detail {
+                    Some(last) => format!("Sidecar exited before becoming ready ({status}): {last}"),
+                    None => format!("Sidecar exited before becoming ready ({status})."),
+                };
+                if let Ok(mut guard) = self.telemetry.lock() {
+                    guard.mark_error(message);
+                }
                 return Err(OnboardingError::SidecarExitedEarly {
                     status: status.to_string(),
                 });
             }
 
-            if probe_sidecar_health_at(client, base_url).await.is_some() {
+            if let Some(health) = probe_sidecar_health_at(client, base_url).await {
                 self.store_owned_child(child)?;
+                if let Ok(mut guard) = self.telemetry.lock() {
+                    guard.mark_health_phase(health.models_ready);
+                }
                 return Ok(if spec.is_local {
                     SidecarStartOutcome::StartedLocal
                 } else {
@@ -918,10 +1400,19 @@ impl SidecarProcessManager {
                 if let Err(err) = child.start_kill() {
                     if !matches!(child.try_wait(), Ok(Some(_))) {
                         let _ = self.store_owned_child(child);
+                        let msg = format!("Sidecar startup timed out and could not be stopped: {err}");
+                        if let Ok(mut guard) = self.telemetry.lock() {
+                            guard.mark_error(msg);
+                        }
                         return Err(OnboardingError::SidecarKillFailed(err.to_string()));
                     }
                 } else {
                     let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+                }
+                if let Ok(mut guard) = self.telemetry.lock() {
+                    guard.mark_error(
+                        "Timed out waiting for local sidecar on 127.0.0.1:8766. Check your network connection or inspect startup logs below.".to_string(),
+                    );
                 }
                 return Err(OnboardingError::SidecarStartupTimeout);
             }
@@ -939,11 +1430,17 @@ impl SidecarProcessManager {
         };
 
         if child.try_wait()?.is_some() {
+            if let Ok(mut guard) = self.telemetry.lock() {
+                guard.mark_idle();
+            }
             return Ok(SidecarStopOutcome::NotRunning);
         }
 
         if let Err(kill_err) = child.start_kill() {
             if matches!(child.try_wait(), Ok(Some(_))) {
+                if let Ok(mut guard) = self.telemetry.lock() {
+                    guard.mark_idle();
+                }
                 return Ok(SidecarStopOutcome::NotRunning);
             }
             self.store_owned_child(child)?;
@@ -951,7 +1448,12 @@ impl SidecarProcessManager {
         }
 
         match tokio::time::timeout(stop_timeout, child.wait()).await {
-            Ok(Ok(_status)) => Ok(SidecarStopOutcome::StoppedOwned),
+            Ok(Ok(_status)) => {
+                if let Ok(mut guard) = self.telemetry.lock() {
+                    guard.mark_idle();
+                }
+                Ok(SidecarStopOutcome::StoppedOwned)
+            }
             Ok(Err(wait_err)) => Err(OnboardingError::Io(wait_err)),
             Err(_elapsed) => {
                 self.store_owned_child(child)?;
@@ -965,8 +1467,7 @@ impl SidecarProcessManager {
         client: &reqwest::Client,
     ) -> Result<SidecarStartOutcome, OnboardingError> {
         let _guard = self.lifecycle.lock().await;
-        let local_dir = find_local_sidecar_dir();
-        let spec = sidecar_launch_command(local_dir.as_deref());
+        let spec = self.resolve_launch_spec();
         self.start_locked(
             client,
             SIDECAR_BASE_URL,
@@ -983,17 +1484,26 @@ impl SidecarProcessManager {
         };
 
         if child.try_wait()?.is_some() {
+            if let Ok(mut guard) = self.telemetry.lock() {
+                guard.mark_idle();
+            }
             return Ok(SidecarStopOutcome::NotRunning);
         }
 
         if let Err(kill_err) = child.start_kill() {
             if matches!(child.try_wait(), Ok(Some(_))) {
+                if let Ok(mut guard) = self.telemetry.lock() {
+                    guard.mark_idle();
+                }
                 return Ok(SidecarStopOutcome::NotRunning);
             }
             self.store_owned_child(child)?;
             return Err(OnboardingError::SidecarKillFailed(kill_err.to_string()));
         }
 
+        if let Ok(mut guard) = self.telemetry.lock() {
+            guard.mark_idle();
+        }
         Ok(SidecarStopOutcome::StoppedOwned)
     }
 
@@ -1021,8 +1531,7 @@ impl SidecarProcessManager {
     ) -> Result<SidecarStartOutcome, OnboardingError> {
         let _guard = self.lifecycle.lock().await;
         self.stop_owned_locked(SIDECAR_STOP_TIMEOUT).await?;
-        let local_dir = find_local_sidecar_dir();
-        let spec = sidecar_launch_command(local_dir.as_deref());
+        let spec = self.resolve_launch_spec();
         self.start_locked(
             client,
             SIDECAR_BASE_URL,
@@ -1046,6 +1555,22 @@ pub async fn collect_setup_status(
         probe_anki_connect(client),
     );
 
+    let telemetry = sidecar.telemetry_snapshot();
+    let (startup_phase, last_error) = if probe.running {
+        (
+            if probe.models_ready {
+                StartupPhase::Ready
+            } else {
+                StartupPhase::DownloadingModels
+            },
+            None,
+        )
+    } else if telemetry.startup_phase == StartupPhase::Ready {
+        (StartupPhase::Idle, telemetry.last_error)
+    } else {
+        (telemetry.startup_phase, telemetry.last_error)
+    };
+
     SetupStatus {
         sidecar_running: probe.running,
         sidecar_version: probe.version,
@@ -1062,6 +1587,10 @@ pub async fn collect_setup_status(
         sidecar_model: probe.model_name,
         sidecar_detail: probe.detail,
         sidecar_owned: sidecar.has_owned_child(),
+        runtime_bundled: sidecar.is_runtime_bundled(),
+        startup_phase,
+        last_error,
+        last_log_tail: telemetry.last_log_tail,
     }
 }
 
@@ -1178,6 +1707,7 @@ mod tests {
                 ],
                 working_dir: None,
                 is_local: true,
+                runtime_bundled: false,
             }
         } else {
             SidecarLaunchSpec {
@@ -1185,6 +1715,7 @@ mod tests {
                 args: vec!["30".to_string()],
                 working_dir: None,
                 is_local: true,
+                runtime_bundled: false,
             }
         }
     }
@@ -1193,16 +1724,24 @@ mod tests {
         if cfg!(target_os = "windows") {
             SidecarLaunchSpec {
                 program: PathBuf::from("cmd.exe"),
-                args: vec!["/C".to_string(), "exit /b 7".to_string()],
+                args: vec![
+                    "/C".to_string(),
+                    "echo fatal-bootstrap-error 1>&2 && exit /b 7".to_string(),
+                ],
                 working_dir: None,
                 is_local: true,
+                runtime_bundled: false,
             }
         } else {
             SidecarLaunchSpec {
                 program: PathBuf::from("sh"),
-                args: vec!["-c".to_string(), "exit 7".to_string()],
+                args: vec![
+                    "-c".to_string(),
+                    "echo fatal-bootstrap-error >&2; exit 7".to_string(),
+                ],
                 working_dir: None,
                 is_local: true,
+                runtime_bundled: false,
             }
         }
     }
@@ -1373,7 +1912,7 @@ mod tests {
         let valid_health_json = serde_json::json!({
             "ok": true,
             "service": "pinyin-stream-sidecar",
-            "version": "3.2.1",
+            "version": "3.3.0",
             "schema_version": 2,
             "auth_required": true,
             "models_ready": true,
@@ -1399,7 +1938,7 @@ mod tests {
 
         let summary = parse_sidecar_probes(valid_health.as_ref(), Some(&stale_state));
         assert!(summary.running);
-        assert_eq!(summary.version.as_deref(), Some("3.2.1"));
+        assert_eq!(summary.version.as_deref(), Some("3.3.0"));
         assert_eq!(summary.schema_version, Some(2));
         assert!(summary.auth_required);
         assert!(summary.models_ready);
@@ -1446,16 +1985,143 @@ mod tests {
     }
 
     #[test]
-    fn sidecar_launch_command_falls_back_to_pinned_uvx_tag_when_no_local_dir() {
+    fn sidecar_launch_command_uses_zero_git_https_archive_fallback() {
         let spec = sidecar_launch_command(None);
         assert!(!spec.is_local);
-        assert_eq!(spec.program, PathBuf::from("uvx"));
-        assert_eq!(spec.args[0], "--from");
+        assert!(!spec.runtime_bundled);
+        let expected_prog = if cfg!(target_os = "windows") {
+            PathBuf::from("uvx.exe")
+        } else {
+            PathBuf::from("uvx")
+        };
+        assert_eq!(spec.program, expected_prog);
+        assert_eq!(spec.args[0], "--python");
+        assert_eq!(spec.args[1], "3.12");
+        assert_eq!(spec.args[2], "--from");
         assert_eq!(
-            spec.args[1],
-            "git+https://github.com/maz00z/pinyin-stream.git@v3.2.1#subdirectory=asr-sidecar"
+            spec.args[3],
+            "https://github.com/maz00z/pinyin-stream/archive/refs/tags/v3.3.0.tar.gz#subdirectory=asr-sidecar"
         );
-        assert_eq!(spec.args[2], "pinyin-stream");
+        assert!(!spec.args[3].starts_with("git+"));
+        assert_eq!(spec.args[4], "pinyin-stream");
+    }
+
+    #[test]
+    fn resolve_uv_binary_enforces_bundled_then_appdata_then_path_priority() {
+        let root = unique_temp_dir("uv-resolve");
+        let resource_dir = root.join("res");
+        let app_data_dir = root.join("appdata");
+        let bundled_uvx = resource_dir.join("resources").join("bin").join("uvx.exe");
+        let appdata_uvx = app_data_dir.join("bin").join("uvx.exe");
+
+        let _ = fs::create_dir_all(resource_dir.join("resources").join("bin"));
+        let _ = fs::create_dir_all(app_data_dir.join("bin"));
+        let _ = fs::write(&bundled_uvx, b"bundled");
+        let _ = fs::write(&appdata_uvx, b"appdata");
+
+        let r1 = resolve_uv_binary_with(
+            "uvx",
+            OsPlatform::Windows,
+            Some(&resource_dir),
+            None,
+            Some(&app_data_dir),
+        );
+        assert_eq!(r1.path, bundled_uvx);
+        assert!(r1.bundled);
+
+        let r2 = resolve_uv_binary_with(
+            "uvx",
+            OsPlatform::Windows,
+            Some(&root.join("empty-res")),
+            None,
+            Some(&app_data_dir),
+        );
+        assert_eq!(r2.path, appdata_uvx);
+        assert!(!r2.bundled);
+
+        let r3 = resolve_uv_binary_with(
+            "uvx",
+            OsPlatform::Windows,
+            Some(&root.join("empty-res")),
+            None,
+            Some(&root.join("empty-appdata")),
+        );
+        assert_eq!(r3.path, PathBuf::from("uvx.exe"));
+        assert!(!r3.bundled);
+
+        let r_mac = resolve_uv_binary_with("uv", OsPlatform::MacOs, None, None, None);
+        assert_eq!(r_mac.path, PathBuf::from("uv"));
+        assert!(!r_mac.bundled);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sidecar_launch_command_prefers_bundled_uvx_and_bundled_wheel_without_git() {
+        let root = unique_temp_dir("bundled-wheel");
+        let resource_dir = root.join("res");
+        let bundled_uvx = resource_dir.join("resources").join("bin").join("uvx.exe");
+        let wheel_path = resource_dir
+            .join("resources")
+            .join("wheel")
+            .join("pinyin_stream_sidecar-3.3.0-py3-none-any.whl");
+
+        let _ = fs::create_dir_all(resource_dir.join("resources").join("bin"));
+        let _ = fs::create_dir_all(resource_dir.join("resources").join("wheel"));
+        let _ = fs::write(&bundled_uvx, b"uvx");
+        let _ = fs::write(&wheel_path, b"whl");
+
+        let spec = sidecar_launch_command_with(
+            None,
+            OsPlatform::Windows,
+            Some(&resource_dir),
+            None,
+            None,
+        );
+        assert!(!spec.is_local);
+        assert!(spec.runtime_bundled);
+        assert_eq!(spec.program, bundled_uvx);
+        assert_eq!(
+            spec.args,
+            vec![
+                "--python".to_string(),
+                "3.12".to_string(),
+                "--from".to_string(),
+                wheel_path.to_string_lossy().to_string(),
+                "pinyin-stream".to_string(),
+            ]
+        );
+        assert!(spec.args.iter().all(|arg| !arg.contains("git+")));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn log_ring_buffer_caps_at_40_lines_and_classifies_startup_phases() {
+        let mut ring = LogRingBuffer::new(MAX_LOG_TAIL_LINES);
+        for idx in 0..55 {
+            ring.push_line(&format!("progress-a\rline-{idx}"));
+        }
+        let lines = ring.as_vec();
+        assert_eq!(lines.len(), 40);
+        assert_eq!(lines.first().map(String::as_str), Some("line-15"));
+        assert_eq!(lines.last().map(String::as_str), Some("line-54"));
+
+        let mut phase = StartupPhase::Idle;
+        phase = classify_startup_phase("Downloading cpython-3.12.9", phase);
+        assert_eq!(phase, StartupPhase::BootstrappingRuntime);
+        phase = classify_startup_phase(
+            "[asr-sidecar] Downloading https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+            phase,
+        );
+        assert_eq!(phase, StartupPhase::DownloadingModels);
+        phase = classify_startup_phase("Installed 1 package in 20ms", phase);
+        assert_eq!(phase, StartupPhase::DownloadingModels);
+        phase = classify_startup_phase(
+            "[asr-sidecar] Server ready at ws://127.0.0.1:8766",
+            phase,
+        );
+        assert_eq!(phase, StartupPhase::StartingServer);
     }
 
     #[tokio::test]
@@ -1463,7 +2129,7 @@ mod tests {
         let health_body = serde_json::json!({
             "ok": true,
             "service": "pinyin-stream-sidecar",
-            "version": "3.2.1",
+            "version": "3.3.0",
             "schema_version": 2,
             "auth_required": true,
             "models_ready": true,
@@ -1490,7 +2156,7 @@ mod tests {
         let client = reqwest::Client::new();
         let authed = probe_sidecar_http_at(&client, &base_url, Some("tok-xyz-987654")).await;
         assert!(authed.running);
-        assert_eq!(authed.version.as_deref(), Some("3.2.1"));
+        assert_eq!(authed.version.as_deref(), Some("3.3.0"));
         assert_eq!(authed.active_ws_clients, 2);
         assert!(authed.dict_ready);
         assert_eq!(authed.model_name.as_deref(), Some("SenseVoiceSmall-int8"));
@@ -1531,6 +2197,57 @@ mod tests {
 
         assert!(matches!(result, Err(OnboardingError::SidecarExitedEarly { .. })));
         assert!(!manager.has_owned_child());
+        let snap = manager.telemetry_snapshot();
+        assert_eq!(snap.startup_phase, StartupPhase::Error);
+        assert!(snap
+            .last_error
+            .as_deref()
+            .is_some_and(|msg| msg.contains("fatal-bootstrap-error")));
+        assert!(snap
+            .last_log_tail
+            .iter()
+            .any(|line| line.contains("fatal-bootstrap-error")));
+    }
+
+    #[tokio::test]
+    async fn sidecar_spawn_missing_binary_propagates_actionable_error_telemetry() {
+        let listener = match TcpListener::bind("127.0.0.1:0").await {
+            Ok(l) => l,
+            Err(err) => panic!("bind unused port failed: {err}"),
+        };
+        let unused_addr = match listener.local_addr() {
+            Ok(a) => a,
+            Err(err) => panic!("local_addr failed: {err}"),
+        };
+        drop(listener);
+        let dead_base_url = format!("http://{unused_addr}");
+
+        let manager = SidecarProcessManager::new();
+        let client = reqwest::Client::new();
+        let missing_spec = SidecarLaunchSpec {
+            program: PathBuf::from("definitely-missing-pinyinstream-uvx-binary"),
+            args: vec!["--version".to_string()],
+            working_dir: None,
+            is_local: false,
+            runtime_bundled: false,
+        };
+        let result = manager
+            .start_locked(
+                &client,
+                &dead_base_url,
+                &missing_spec,
+                Duration::from_millis(25),
+                Duration::from_secs(2),
+            )
+            .await;
+
+        assert!(matches!(result, Err(OnboardingError::Io(_))));
+        let snap = manager.telemetry_snapshot();
+        assert_eq!(snap.startup_phase, StartupPhase::Error);
+        assert!(snap
+            .last_error
+            .as_deref()
+            .is_some_and(|msg| msg.contains("Failed to launch")));
     }
 
     #[tokio::test]
@@ -1565,7 +2282,7 @@ mod tests {
                             serde_json::json!({
                                 "ok": true,
                                 "service": "pinyin-stream-sidecar",
-                                "version": "3.2.1",
+                                "version": "3.3.0",
                                 "schema_version": 2,
                                 "auth_required": true,
                                 "models_ready": true,
@@ -1704,6 +2421,22 @@ mod tests {
         assert_eq!(
             resolve_windows_explorer_from(Some(OsStr::new(r"D:\Windows"))),
             PathBuf::from(r"D:\Windows\explorer.exe")
+        );
+        assert_eq!(
+            resolve_windows_explorer_from(Some(OsStr::new(r"D:\Windows\"))),
+            PathBuf::from(r"D:\Windows\explorer.exe")
+        );
+        assert_eq!(
+            resolve_windows_explorer_from(Some(OsStr::new(r"D:\Windows/"))),
+            PathBuf::from(r"D:\Windows\explorer.exe")
+        );
+        assert_eq!(
+            resolve_windows_explorer_from(Some(OsStr::new(""))),
+            PathBuf::from("explorer.exe")
+        );
+        assert_eq!(
+            resolve_windows_explorer_from(Some(OsStr::new("   "))),
+            PathBuf::from("explorer.exe")
         );
         assert_eq!(
             resolve_windows_explorer_from(None),

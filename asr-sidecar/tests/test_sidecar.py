@@ -68,11 +68,17 @@ from asr_sidecar.languages import (
 )
 from asr_sidecar.lookahead import (
     BOUNDARY_OVERLAP_SEC,
+    LOOKAHEAD_HORIZON_SEC,
+    VAD_MAX_SPEECH_DURATION_SEC,
+    VAD_MIN_SILENCE_DURATION_SEC,
+    VAD_MIN_SPEECH_DURATION_SEC,
+    VAD_THRESHOLD,
     VodLookaheadEngine,
     covered_until,
     merge_intervals,
     merge_timed_cues,
     plan_next_chunk,
+    transcribe_pcm_to_cues,
 )
 from asr_sidecar.media import (
     AUDIO_FILTER_ARGS,
@@ -164,16 +170,18 @@ def test_caption_event_strict_validation() -> None:
 
 
 def test_lookahead_chunk_planner_and_overlap_dedup() -> None:
+    assert LOOKAHEAD_HORIZON_SEC == 60.0
+
     first = plan_next_chunk([], current_time=100.0, duration=2000.0)
     assert first == (100.0, 120.0)
 
     second = plan_next_chunk([(100.0, 120.0)], current_time=100.0, duration=2000.0)
-    assert second == (120.0, 165.0)
+    assert second == (120.0, 160.0)
 
-    sliver = plan_next_chunk([(100.0, 215.0)], current_time=100.0, duration=2000.0)
+    sliver = plan_next_chunk([(100.0, 155.0)], current_time=100.0, duration=2000.0)
     assert sliver is None
 
-    tail = plan_next_chunk([(1900.0, 1995.0)], current_time=1900.0, duration=2000.0)
+    tail = plan_next_chunk([(1950.0, 1995.0)], current_time=1950.0, duration=2000.0)
     assert tail == (1995.0, 2000.0)
 
     assert covered_until([(100.0, 120.0), (119.8, 165.0)], 105.0) == 165.0
@@ -933,7 +941,7 @@ def test_server_branding_and_lan_host_binding(tmp_path: Path) -> None:
                 payload = await resp.json()
                 assert payload["ok"] is True
                 assert payload["service"] == "pinyin-stream-sidecar"
-                assert payload["version"] == "3.2.1"
+                assert payload["version"] == "3.3.0"
                 assert payload["schema_version"] == 2
                 assert payload["auth_required"] is True
                 assert payload["models_ready"] is False
@@ -1739,7 +1747,7 @@ def test_server_multilang_dict_and_setup_api(
                     assert resp.status == 200
                     status_data = await resp.json()
                     assert status_data["ok"] is True
-                    assert status_data["version"] == "3.2.1"
+                    assert status_data["version"] == "3.3.0"
                     assert status_data["engine"]["ready"] is False
                     assert status_data["engine"]["models_ready"] is False
                     assert status_data["dictionaries"]["zh"]["name"] == "CC-CEDICT"
@@ -2424,3 +2432,103 @@ def test_bounded_ws_broadcast_queue_drops_slow_consumer(tmp_path: Path) -> None:
         assert closed_reasons == [(1008, b"Slow consumer")]
 
     asyncio.run(scenario())
+
+
+def test_lookahead_silero_vad_defaults_and_config_wiring(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert VAD_THRESHOLD == 0.30
+    assert VAD_MAX_SPEECH_DURATION_SEC == 12.0
+    assert VAD_MIN_SILENCE_DURATION_SEC == 0.35
+    assert VAD_MIN_SPEECH_DURATION_SEC == 0.20
+
+    import asr_sidecar.lookahead as lookahead_module
+
+    captured_cfgs: list[Any] = []
+
+    class _FakeSileroCfg:
+        model: str = ""
+        threshold: float = 0.0
+        min_silence_duration: float = 0.0
+        min_speech_duration: float = 0.0
+        max_speech_duration: float = 0.0
+        window_size: int = 0
+
+    class _FakeVadModelConfig:
+        def __init__(self) -> None:
+            self.silero_vad = _FakeSileroCfg()
+            self.sample_rate = 0
+            self.num_threads = 0
+
+    class _FakeVoiceActivityDetector:
+        def __init__(self, cfg: _FakeVadModelConfig, buffer_size_in_seconds: float) -> None:
+            _ = buffer_size_in_seconds
+            captured_cfgs.append(cfg)
+
+        def accept_waveform(self, _chunk: list[float]) -> None:
+            return None
+
+        def flush(self) -> None:
+            return None
+
+        def empty(self) -> bool:
+            return True
+
+    class _FakeSherpa:
+        VadModelConfig = _FakeVadModelConfig
+        VoiceActivityDetector = _FakeVoiceActivityDetector
+
+    class _DummyTranscriber:
+        def transcribe(
+            self,
+            _samples: np.ndarray[Any, np.dtype[np.float32]],
+            initial_prompt: str = "",
+            language: LanguageCode = "zh",
+        ) -> Any:
+            _ = (initial_prompt, language)
+            raise AssertionError("No segments expected from empty fake VAD")
+
+    monkeypatch.setattr(lookahead_module, "_sherpa", _FakeSherpa)
+    samples = np.zeros(2048, dtype=np.float32)
+    cues = transcribe_pcm_to_cues(
+        samples=samples,
+        chunk_start_sec=0.0,
+        transcriber=_DummyTranscriber(),  # type: ignore[arg-type]
+        silero_vad_path=tmp_path / "silero_vad.onnx",
+    )
+    assert cues == []
+    assert len(captured_cfgs) == 1
+    silero_cfg = captured_cfgs[0].silero_vad
+    assert silero_cfg.threshold == pytest.approx(0.30)
+    assert silero_cfg.max_speech_duration == pytest.approx(12.0)
+    assert silero_cfg.min_silence_duration == pytest.approx(0.35)
+    assert silero_cfg.min_speech_duration == pytest.approx(0.20)
+
+
+def test_lookahead_15s_horizon_prevents_sliver_amplification() -> None:
+    intervals: list[tuple[float, float]] = []
+    dispatched: list[tuple[float, float]] = []
+
+    for current_time in range(0, 120):
+        planned = plan_next_chunk(
+            intervals,
+            current_time=float(current_time),
+            duration=600.0,
+            horizon_sec=15.0,
+        )
+        if planned is not None:
+            dispatched.append(planned)
+            intervals = merge_intervals([*intervals, planned])
+
+    assert len(dispatched) <= 20
+    for start, end in dispatched:
+        assert (end - start) >= 7.5 - 1e-9
+
+    interior_sliver = plan_next_chunk(
+        [(0.0, 10.0), (13.0, 20.0)],
+        current_time=0.0,
+        duration=600.0,
+        horizon_sec=15.0,
+    )
+    assert interior_sliver is None

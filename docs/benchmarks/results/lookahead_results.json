@@ -1,0 +1,455 @@
+{
+  "benchmark": "local_hardware_lookahead_deadline_and_seek",
+  "generated_at": "2026-12-29T12:32:55+00:00",
+  "hardware_and_config": {
+    "cpu_model": "AMD Ryzen 5 2600 Six-Core Processor",
+    "logical_cpus": 12,
+    "asr_num_threads": 4,
+    "asr_model": "SenseVoiceSmall-int8",
+    "vad_model": "silero_vad.onnx",
+    "initial_chunk_sec": 20.0,
+    "steady_chunk_sec": 45.0,
+    "boundary_overlap_sec": 1.5,
+    "sync_heartbeat_sec": 5.0,
+    "continuous_playback_duration_sec": 300.0,
+    "peak_process_rss_mb": 402.59
+  },
+  "audio_timeline": {
+    "dataset": "google/fleurs",
+    "config": "cmn_hans_cn",
+    "split": "test",
+    "license": "CC-BY-4.0",
+    "sample_rate_hz": 16000,
+    "pause_distribution_sec": [
+      0.8,
+      2.0
+    ],
+    "rng_seed": 42,
+    "intro_silence_sec": 1.5,
+    "utterance_count": 50,
+    "total_speech_sec": 535.52,
+    "total_duration_sec": 609.137,
+    "speech_ratio": 0.8791,
+    "first_10_clips": [
+      "10026684690566417990.wav",
+      "10040380210557600780.wav",
+      "10048525650290665384.wav",
+      "10053956375630517392.wav",
+      "10056338555786085046.wav",
+      "10073099671796350432.wav",
+      "10081186303620187437.wav",
+      "10104380129516909856.wav",
+      "10112798408996336578.wav",
+      "10134195680525011353.wav"
+    ]
+  },
+  "provenance": {
+    "git_sha": "476ba5956eff10a2798d99f8f0a80af3a313dac7",
+    "python_version": "3.12.4",
+    "os_platform": "Windows-10-10.0.19045-SP0",
+    "cpu_count": 12,
+    "library_versions": {
+      "numpy": "2.5.5",
+      "pydantic": "2.14.4",
+      "sherpa-onnx": "2.0.4",
+      "fugashi": "1.5.2",
+      "unidic-lite": "1.0.8",
+      "kiwipiepy": "0.26.0",
+      "pykakasi": "2.3.0"
+    },
+    "artifact_sha256": {
+      "cedict_ts.u8": "0c4bfe13d02e4f0583c56eb8abd196246ffc61a0cbde54a18ad47b813e4c17e8",
+      "JMdict_e.gz": "d658118bd85c1a3482c4f98d48890475ba080168f584c1d47fa2680d256a7858",
+      "jmdict_index.json": "0f0c4fdce08e6c73f3ae899277393183690419d36040aaad7ef42aac809adf55",
+      "kengdic.tsv": "d23236d5676f506514721e605534647ba4735a85bbb76b9e12d1ec067b8cfdb4",
+      "silero_vad.onnx": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+      "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/model.int8.onnx": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"
+    }
+  },
+  "horizons": {
+    "15s": {
+      "horizon_sec": 15.0,
+      "continuous_cold_start": {
+        "horizon_sec": 15.0,
+        "playback_duration_sec": 300.0,
+        "chunk_count": 58,
+        "mean_chunk_decoded_sec": 6.65,
+        "total_decoded_audio_sec": 385.5,
+        "overlap_amplification_ratio": 1.285,
+        "total_cues": 90,
+        "time_to_first_usable_caption_sec": 0.6434,
+        "deadline_hit_count": 90,
+        "deadline_miss_count": 0,
+        "caption_deadline_hit_rate": 1.0,
+        "caption_deadline_hit_rate_pct": 100.0,
+        "missed_cue_lateness_p50_sec": 0.0,
+        "missed_cue_lateness_p95_sec": 0.0,
+        "missed_cue_lateness_max_sec": 0.0,
+        "total_decode_wall_sec": 3.0324,
+        "total_vad_asr_seg_wall_sec": 23.8448,
+        "total_pipeline_wall_sec": 26.8772,
+        "end_to_end_pipeline_rtf": 0.0896,
+        "raw_decoded_audio_rtf": 0.0697,
+        "working_set_peak_mb": 379.07,
+        "process_peak_rss_mb": 382.8
+      },
+      "mid_video_seek_stress": {
+        "horizon_sec": 15.0,
+        "uncached_jump_count": 5,
+        "warm_cache_jump_count": 2,
+        "dwell_sec_per_stop": 15.0,
+        "cold_seek_recovery_p50_sec": 0.9164,
+        "cold_seek_recovery_p95_sec": 1.251,
+        "cold_seek_recovery_mean_sec": 0.9544,
+        "warm_cache_seek_latency_p50_ms": 0.00398,
+        "warm_cache_seek_latency_mean_ms": 0.00398,
+        "unique_transcribed_audio_sec": 210.0,
+        "watched_covered_audio_sec": 105.0,
+        "wasted_speculative_audio_sec": 105.0,
+        "wasted_speculative_audio_ratio": 0.5,
+        "wasted_speculative_audio_pct": 50.0,
+        "total_decoded_with_overlap_sec": 250.5,
+        "total_chunks_executed": 28,
+        "jumps": [
+          {
+            "session_id": "episode_A",
+            "jump_type": "cold_uncached",
+            "target_sec": 455.0,
+            "recovery_sec": 0.8432,
+            "chunks_executed_during_dwell": 4
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "cold_uncached",
+            "target_sec": 300.0,
+            "recovery_sec": 0.6641,
+            "chunks_executed_during_dwell": 4
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "cold_uncached",
+            "target_sec": 150.0,
+            "recovery_sec": 1.046,
+            "chunks_executed_during_dwell": 4
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "warm_cache",
+            "target_sec": 460.0,
+            "warm_lookup_ms": 0.00455,
+            "cue_available_immediately": true
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "warm_cache",
+            "target_sec": 305.0,
+            "warm_lookup_ms": 0.00342,
+            "cue_available_immediately": true
+          },
+          {
+            "session_id": "episode_B",
+            "jump_type": "cold_uncached",
+            "target_sec": 410.0,
+            "recovery_sec": 1.3022,
+            "chunks_executed_during_dwell": 4
+          },
+          {
+            "session_id": "episode_B",
+            "jump_type": "cold_uncached",
+            "target_sec": 210.0,
+            "recovery_sec": 0.9164,
+            "chunks_executed_during_dwell": 4
+          }
+        ]
+      }
+    },
+    "30s": {
+      "horizon_sec": 30.0,
+      "continuous_cold_start": {
+        "horizon_sec": 30.0,
+        "playback_duration_sec": 300.0,
+        "chunk_count": 29,
+        "mean_chunk_decoded_sec": 11.79,
+        "total_decoded_audio_sec": 342.0,
+        "overlap_amplification_ratio": 1.14,
+        "total_cues": 90,
+        "time_to_first_usable_caption_sec": 1.3285,
+        "deadline_hit_count": 90,
+        "deadline_miss_count": 0,
+        "caption_deadline_hit_rate": 1.0,
+        "caption_deadline_hit_rate_pct": 100.0,
+        "missed_cue_lateness_p50_sec": 0.0,
+        "missed_cue_lateness_p95_sec": 0.0,
+        "missed_cue_lateness_max_sec": 0.0,
+        "total_decode_wall_sec": 1.5485,
+        "total_vad_asr_seg_wall_sec": 20.9187,
+        "total_pipeline_wall_sec": 22.4671,
+        "end_to_end_pipeline_rtf": 0.0749,
+        "raw_decoded_audio_rtf": 0.0657,
+        "working_set_peak_mb": 391.83,
+        "process_peak_rss_mb": 395.55
+      },
+      "mid_video_seek_stress": {
+        "horizon_sec": 30.0,
+        "uncached_jump_count": 5,
+        "warm_cache_jump_count": 2,
+        "dwell_sec_per_stop": 15.0,
+        "cold_seek_recovery_p50_sec": 1.2403,
+        "cold_seek_recovery_p95_sec": 2.0476,
+        "cold_seek_recovery_mean_sec": 1.3442,
+        "warm_cache_seek_latency_p50_ms": 0.00595,
+        "warm_cache_seek_latency_mean_ms": 0.00595,
+        "unique_transcribed_audio_sec": 280.0,
+        "watched_covered_audio_sec": 105.0,
+        "wasted_speculative_audio_sec": 175.0,
+        "wasted_speculative_audio_ratio": 0.625,
+        "wasted_speculative_audio_pct": 62.5,
+        "total_decoded_with_overlap_sec": 310.0,
+        "total_chunks_executed": 21,
+        "jumps": [
+          {
+            "session_id": "episode_A",
+            "jump_type": "cold_uncached",
+            "target_sec": 455.0,
+            "recovery_sec": 1.1581,
+            "chunks_executed_during_dwell": 3
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "cold_uncached",
+            "target_sec": 300.0,
+            "recovery_sec": 0.7604,
+            "chunks_executed_during_dwell": 3
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "cold_uncached",
+            "target_sec": 150.0,
+            "recovery_sec": 1.3368,
+            "chunks_executed_during_dwell": 3
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "warm_cache",
+            "target_sec": 460.0,
+            "warm_lookup_ms": 0.00632,
+            "cue_available_immediately": true
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "warm_cache",
+            "target_sec": 305.0,
+            "warm_lookup_ms": 0.00557,
+            "cue_available_immediately": true
+          },
+          {
+            "session_id": "episode_B",
+            "jump_type": "cold_uncached",
+            "target_sec": 410.0,
+            "recovery_sec": 2.2253,
+            "chunks_executed_during_dwell": 3
+          },
+          {
+            "session_id": "episode_B",
+            "jump_type": "cold_uncached",
+            "target_sec": 210.0,
+            "recovery_sec": 1.2403,
+            "chunks_executed_during_dwell": 3
+          }
+        ]
+      }
+    },
+    "60s": {
+      "horizon_sec": 60.0,
+      "continuous_cold_start": {
+        "horizon_sec": 60.0,
+        "playback_duration_sec": 300.0,
+        "chunk_count": 18,
+        "mean_chunk_decoded_sec": 18.08,
+        "total_decoded_audio_sec": 325.5,
+        "overlap_amplification_ratio": 1.085,
+        "total_cues": 88,
+        "time_to_first_usable_caption_sec": 1.1339,
+        "deadline_hit_count": 88,
+        "deadline_miss_count": 0,
+        "caption_deadline_hit_rate": 1.0,
+        "caption_deadline_hit_rate_pct": 100.0,
+        "missed_cue_lateness_p50_sec": 0.0,
+        "missed_cue_lateness_p95_sec": 0.0,
+        "missed_cue_lateness_max_sec": 0.0,
+        "total_decode_wall_sec": 0.9638,
+        "total_vad_asr_seg_wall_sec": 19.3315,
+        "total_pipeline_wall_sec": 20.2953,
+        "end_to_end_pipeline_rtf": 0.0677,
+        "raw_decoded_audio_rtf": 0.0624,
+        "working_set_peak_mb": 393.54,
+        "process_peak_rss_mb": 401.0
+      },
+      "mid_video_seek_stress": {
+        "horizon_sec": 60.0,
+        "uncached_jump_count": 5,
+        "warm_cache_jump_count": 2,
+        "dwell_sec_per_stop": 15.0,
+        "cold_seek_recovery_p50_sec": 1.4167,
+        "cold_seek_recovery_p95_sec": 1.7128,
+        "cold_seek_recovery_mean_sec": 1.361,
+        "warm_cache_seek_latency_p50_ms": 0.01167,
+        "warm_cache_seek_latency_mean_ms": 0.01167,
+        "unique_transcribed_audio_sec": 525.0,
+        "watched_covered_audio_sec": 105.0,
+        "wasted_speculative_audio_sec": 420.0,
+        "wasted_speculative_audio_ratio": 0.8,
+        "wasted_speculative_audio_pct": 80.0,
+        "total_decoded_with_overlap_sec": 555.0,
+        "total_chunks_executed": 21,
+        "jumps": [
+          {
+            "session_id": "episode_A",
+            "jump_type": "cold_uncached",
+            "target_sec": 455.0,
+            "recovery_sec": 1.2148,
+            "chunks_executed_during_dwell": 3
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "cold_uncached",
+            "target_sec": 300.0,
+            "recovery_sec": 0.957,
+            "chunks_executed_during_dwell": 3
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "cold_uncached",
+            "target_sec": 150.0,
+            "recovery_sec": 1.4167,
+            "chunks_executed_during_dwell": 3
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "warm_cache",
+            "target_sec": 460.0,
+            "warm_lookup_ms": 0.01556,
+            "cue_available_immediately": true
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "warm_cache",
+            "target_sec": 305.0,
+            "warm_lookup_ms": 0.00777,
+            "cue_available_immediately": true
+          },
+          {
+            "session_id": "episode_B",
+            "jump_type": "cold_uncached",
+            "target_sec": 410.0,
+            "recovery_sec": 1.7826,
+            "chunks_executed_during_dwell": 3
+          },
+          {
+            "session_id": "episode_B",
+            "jump_type": "cold_uncached",
+            "target_sec": 210.0,
+            "recovery_sec": 1.4336,
+            "chunks_executed_during_dwell": 3
+          }
+        ]
+      }
+    },
+    "120s": {
+      "horizon_sec": 120.0,
+      "continuous_cold_start": {
+        "horizon_sec": 120.0,
+        "playback_duration_sec": 300.0,
+        "chunk_count": 16,
+        "mean_chunk_decoded_sec": 20.16,
+        "total_decoded_audio_sec": 322.5,
+        "overlap_amplification_ratio": 1.075,
+        "total_cues": 86,
+        "time_to_first_usable_caption_sec": 1.5484,
+        "deadline_hit_count": 86,
+        "deadline_miss_count": 0,
+        "caption_deadline_hit_rate": 1.0,
+        "caption_deadline_hit_rate_pct": 100.0,
+        "missed_cue_lateness_p50_sec": 0.0,
+        "missed_cue_lateness_p95_sec": 0.0,
+        "missed_cue_lateness_max_sec": 0.0,
+        "total_decode_wall_sec": 0.9798,
+        "total_vad_asr_seg_wall_sec": 20.8755,
+        "total_pipeline_wall_sec": 21.8553,
+        "end_to_end_pipeline_rtf": 0.0729,
+        "raw_decoded_audio_rtf": 0.0678,
+        "working_set_peak_mb": 393.27,
+        "process_peak_rss_mb": 401.86
+      },
+      "mid_video_seek_stress": {
+        "horizon_sec": 120.0,
+        "uncached_jump_count": 5,
+        "warm_cache_jump_count": 2,
+        "dwell_sec_per_stop": 15.0,
+        "cold_seek_recovery_p50_sec": 1.3289,
+        "cold_seek_recovery_p95_sec": 1.8049,
+        "cold_seek_recovery_mean_sec": 1.3095,
+        "warm_cache_seek_latency_p50_ms": 0.01319,
+        "warm_cache_seek_latency_mean_ms": 0.01319,
+        "unique_transcribed_audio_sec": 875.0,
+        "watched_covered_audio_sec": 105.0,
+        "wasted_speculative_audio_sec": 770.0,
+        "wasted_speculative_audio_ratio": 0.88,
+        "wasted_speculative_audio_pct": 88.0,
+        "total_decoded_with_overlap_sec": 915.5,
+        "total_chunks_executed": 28,
+        "jumps": [
+          {
+            "session_id": "episode_A",
+            "jump_type": "cold_uncached",
+            "target_sec": 455.0,
+            "recovery_sec": 1.1097,
+            "chunks_executed_during_dwell": 4
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "cold_uncached",
+            "target_sec": 300.0,
+            "recovery_sec": 0.7941,
+            "chunks_executed_during_dwell": 4
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "cold_uncached",
+            "target_sec": 150.0,
+            "recovery_sec": 1.4117,
+            "chunks_executed_during_dwell": 4
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "warm_cache",
+            "target_sec": 460.0,
+            "warm_lookup_ms": 0.0156,
+            "cue_available_immediately": true
+          },
+          {
+            "session_id": "episode_A",
+            "jump_type": "warm_cache",
+            "target_sec": 305.0,
+            "warm_lookup_ms": 0.01079,
+            "cue_available_immediately": true
+          },
+          {
+            "session_id": "episode_B",
+            "jump_type": "cold_uncached",
+            "target_sec": 410.0,
+            "recovery_sec": 1.9032,
+            "chunks_executed_during_dwell": 4
+          },
+          {
+            "session_id": "episode_B",
+            "jump_type": "cold_uncached",
+            "target_sec": 210.0,
+            "recovery_sec": 1.3289,
+            "chunks_executed_during_dwell": 4
+          }
+        ]
+      }
+    }
+  }
+}

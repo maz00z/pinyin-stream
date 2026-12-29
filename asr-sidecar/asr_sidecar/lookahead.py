@@ -47,9 +47,13 @@ from .transcriber import EngineChoice, Transcriber, create_transcriber
 _sherpa: Any = sherpa_onnx
 
 VAD_WINDOW_SIZE = 512
+VAD_THRESHOLD = 0.30
+VAD_MIN_SILENCE_DURATION_SEC = 0.35
+VAD_MIN_SPEECH_DURATION_SEC = 0.20
+VAD_MAX_SPEECH_DURATION_SEC = 12.0
 INITIAL_CHUNK_SEC = 20.0
 STEADY_CHUNK_SEC = 45.0
-LOOKAHEAD_HORIZON_SEC = 120.0
+LOOKAHEAD_HORIZON_SEC = 60.0
 BOUNDARY_OVERLAP_SEC = 1.5
 MIN_VERIFIED_DECODE_SEC = 0.25
 DEFAULT_MAX_EPISODES = 8
@@ -95,6 +99,9 @@ def plan_next_chunk(
     if target_limit <= current_time + 1.0:
         return None
 
+    sliver_lead_sec = min(20.0, horizon_sec * 0.5)
+    min_sliver_sec = min(15.0, horizon_sec * 0.5)
+
     merged = merge_intervals(intervals)
     cursor = current_time
     for start, end in merged:
@@ -106,8 +113,8 @@ def plan_next_chunk(
             chunk_len = INITIAL_CHUNK_SEC if abs(cursor - current_time) < 2.0 else STEADY_CHUNK_SEC
             chunk_end = min(start + BOUNDARY_OVERLAP_SEC, cursor + chunk_len, target_limit)
             is_sliver = (
-                cursor > current_time + 20.0
-                and (chunk_end - cursor) < 15.0
+                cursor > current_time + sliver_lead_sec
+                and (chunk_end - cursor) < min_sliver_sec
                 and (duration <= 1.0 or chunk_end < duration - 0.5)
             )
             if not is_sliver:
@@ -119,7 +126,11 @@ def plan_next_chunk(
     if cursor < target_limit - 0.5:
         remaining = target_limit - cursor
         at_video_end = duration > 1.0 and target_limit >= duration - 0.5
-        if cursor > current_time + 20.0 and remaining < 15.0 and not at_video_end:
+        if (
+            cursor > current_time + sliver_lead_sec
+            and remaining < min_sliver_sec
+            and not at_video_end
+        ):
             return None
         chunk_len = INITIAL_CHUNK_SEC if abs(cursor - current_time) < 2.0 else STEADY_CHUNK_SEC
         return (cursor, min(cursor + chunk_len, target_limit))
@@ -239,10 +250,10 @@ def transcribe_pcm_to_cues(
 
     vad_cfg: Any = _sherpa.VadModelConfig()
     vad_cfg.silero_vad.model = str(silero_vad_path)
-    vad_cfg.silero_vad.threshold = 0.45
-    vad_cfg.silero_vad.min_silence_duration = 0.22
-    vad_cfg.silero_vad.min_speech_duration = 0.20
-    vad_cfg.silero_vad.max_speech_duration = 4.0
+    vad_cfg.silero_vad.threshold = VAD_THRESHOLD
+    vad_cfg.silero_vad.min_silence_duration = VAD_MIN_SILENCE_DURATION_SEC
+    vad_cfg.silero_vad.min_speech_duration = VAD_MIN_SPEECH_DURATION_SEC
+    vad_cfg.silero_vad.max_speech_duration = VAD_MAX_SPEECH_DURATION_SEC
     vad_cfg.silero_vad.window_size = VAD_WINDOW_SIZE
     vad_cfg.sample_rate = TARGET_SAMPLE_RATE
     vad_cfg.num_threads = 1

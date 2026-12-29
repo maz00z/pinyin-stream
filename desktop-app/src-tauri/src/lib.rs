@@ -197,6 +197,10 @@ pub fn run() {
             hide_to_tray
         ])
         .setup(|app| {
+            if let Ok(resource_dir) = app.path().resource_dir() {
+                let state = app.state::<AppState>();
+                state.sidecar.set_resource_dir(resource_dir);
+            }
             build_tray(app.handle())?;
             Ok(())
         })

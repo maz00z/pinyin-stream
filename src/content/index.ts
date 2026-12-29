@@ -252,6 +252,12 @@ class PinyinStreamController {
       },
       onClipRequested: () => {
         void this.saveCurrentClip();
+      },
+      onOverlayBottomPctChange: (isFullscreen, bottomPct) => {
+        this.settings = isFullscreen
+          ? { ...this.settings, fullscreenOverlayBottomPct: bottomPct }
+          : { ...this.settings, overlayBottomPct: bottomPct };
+        void saveSettings(this.settings);
       }
     });
 
@@ -1034,6 +1040,8 @@ class PinyinStreamController {
         hoverPauseEnabled: this.settings.hoverPauseEnabled,
         hoverDictEnabled: this.settings.hoverDictEnabled,
         karaokeEnabled: this.settings.karaokeEnabled,
+        overlayBottomPct: this.settings.overlayBottomPct,
+        fullscreenOverlayBottomPct: this.settings.fullscreenOverlayBottomPct,
         domZhCaption: domZh
       },
       host

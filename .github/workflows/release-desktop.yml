@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to build and publish (e.g., v3.2.1)"
+        description: "Existing release tag to build and publish (e.g., v3.3.0)"
         required: true
-        default: "v3.2.1"
+        default: "v3.3.0"
   push:
     tags:
       - "v*"
@@ -80,16 +80,27 @@ jobs:
         include:
           - label: macOS-arm64
             os: macos-latest
+            uv_asset: uv-aarch64-apple-darwin.tar.gz
+            uv_sha256: 4ea4731010fbd1bc8e790e07f199f55a5c7c2c732e9b77f85e302b0bee61b756
+            uv_format: tar.gz
             artifact_glob: desktop-app/src-tauri/target/release/bundle/dmg/*.dmg
           - label: Windows-x64
             os: windows-latest
+            uv_asset: uv-x86_64-pc-windows-msvc.zip
+            uv_sha256: 93b29fc234758e381df461d7638ff73d0f08bdf3a0dc37923b1ee0b9e442ca3f
+            uv_format: zip
             artifact_glob: desktop-app/src-tauri/target/release/bundle/nsis/*.exe
           - label: Linux-x64
             os: ubuntu-latest
+            uv_asset: uv-x86_64-unknown-linux-gnu.tar.gz
+            uv_sha256: 0aaf451c391d3913823bfb8ed354b446dcfd0553a32ed8266611e4181c61fd51
+            uv_format: tar.gz
             artifact_glob: |
               desktop-app/src-tauri/target/release/bundle/appimage/*.AppImage
               desktop-app/src-tauri/target/release/bundle/deb/*.deb
     runs-on: ${{ matrix.os }}
+    env:
+      UV_VERSION: "0.6.14"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -108,6 +119,74 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Stage pinned uv/uvx runtime (SHA-256 verified) & sidecar wheel (Unix)
+        if: runner.os != 'Windows'
+        env:
+          UV_ASSET: ${{ matrix.uv_asset }}
+          UV_SHA256: ${{ matrix.uv_sha256 }}
+        run: |
+          set -euo pipefail
+          BIN_DIR="desktop-app/src-tauri/assets/bin"
+          WHEEL_DIR="desktop-app/src-tauri/assets/wheel"
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          mkdir -p "$BIN_DIR" "$WHEEL_DIR"
+          ARCHIVE="$TMP_DIR/$UV_ASSET"
+          curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/${UV_ASSET}" -o "$ARCHIVE"
+          if command -v sha256sum >/dev/null 2>&1; then
+            ACTUAL="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+          else
+            ACTUAL="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
+          fi
+          if [ "$ACTUAL" != "$UV_SHA256" ]; then
+            echo "SHA-256 mismatch for $UV_ASSET: expected $UV_SHA256, got $ACTUAL" >&2
+            exit 1
+          fi
+          tar -xzf "$ARCHIVE" -C "$TMP_DIR"
+          UV_BIN="$(find "$TMP_DIR" -type f -name uv | head -n 1)"
+          UVX_BIN="$(find "$TMP_DIR" -type f -name uvx | head -n 1)"
+          cp "$UV_BIN" "$BIN_DIR/uv"
+          cp "$UVX_BIN" "$BIN_DIR/uvx"
+          chmod +x "$BIN_DIR/uv" "$BIN_DIR/uvx"
+          "$BIN_DIR/uv" --version
+          "$BIN_DIR/uvx" --version
+          "$BIN_DIR/uv" build --wheel --python 3.12 --out-dir "$WHEEL_DIR" asr-sidecar
+          rm -f "$WHEEL_DIR/.gitignore"
+      - name: Stage pinned uv/uvx runtime (SHA-256 verified) & sidecar wheel (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          UV_ASSET: ${{ matrix.uv_asset }}
+          UV_SHA256: ${{ matrix.uv_sha256 }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $binDir = "desktop-app/src-tauri/assets/bin"
+          $wheelDir = "desktop-app/src-tauri/assets/wheel"
+          $tmpDir = Join-Path $env:RUNNER_TEMP ("uv-stage-" + [guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $binDir, $wheelDir, $tmpDir -Force | Out-Null
+          try {
+            $archive = Join-Path $tmpDir $env:UV_ASSET
+            $url = "https://github.com/astral-sh/uv/releases/download/$($env:UV_VERSION)/$($env:UV_ASSET)"
+            Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing
+            $actual = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $env:UV_SHA256.ToLowerInvariant()) {
+              throw "SHA-256 mismatch for $($env:UV_ASSET): expected $($env:UV_SHA256), got $actual"
+            }
+            Expand-Archive -Path $archive -DestinationPath $tmpDir -Force
+            $uvExe = Get-ChildItem -Path $tmpDir -Recurse -Filter "uv.exe" | Select-Object -First 1 -ExpandProperty FullName
+            $uvxExe = Get-ChildItem -Path $tmpDir -Recurse -Filter "uvx.exe" | Select-Object -First 1 -ExpandProperty FullName
+            if (-not $uvExe -or -not $uvxExe) {
+              throw "Expected uv.exe and uvx.exe inside $($env:UV_ASSET)"
+            }
+            Copy-Item -Path $uvExe -Destination (Join-Path $binDir "uv.exe") -Force
+            Copy-Item -Path $uvxExe -Destination (Join-Path $binDir "uvx.exe") -Force
+            & (Join-Path $binDir "uv.exe") --version
+            & (Join-Path $binDir "uvx.exe") --version
+            & (Join-Path $binDir "uv.exe") build --wheel --python 3.12 --out-dir $wheelDir asr-sidecar
+            Remove-Item -Path (Join-Path $wheelDir ".gitignore") -Force -ErrorAction SilentlyContinue
+          } finally {
+            Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+          }
       - name: Install pinned Tauri CLI
         run: npm --prefix desktop-app install --no-save --save-exact @tauri-apps/cli@2.5.0
       - name: Verify desktop UI syntax
@@ -125,6 +204,12 @@ jobs:
         with:
           name: desktop-${{ matrix.label }}
           path: ${{ matrix.artifact_glob }}
+      - name: Upload pure-Python sidecar wheel
+        if: matrix.label == 'Linux-x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidecar-wheel
+          path: desktop-app/src-tauri/assets/wheel/pinyin_stream_sidecar-*.whl
 
   publish-release:
     name: Publish Assets to GitHub Release

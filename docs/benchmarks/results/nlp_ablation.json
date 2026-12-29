@@ -1,0 +1,2222 @@
+{
+  "benchmark": "heldout_nlp_2x2_factorial",
+  "generated_at": "2026-12-29T12:29:07+00:00",
+  "suite_path": "asr-sidecar/evals/heldout_nlp_suite.json",
+  "suite_name": "pinyin-stream-heldout-cjk-nlp-v1",
+  "total_cases": 150,
+  "cases_per_language": {
+    "zh": 50,
+    "ja": 50,
+    "ko": 50
+  },
+  "contamination_check": {
+    "fallback_dict_sizes": {
+      "zh": 51,
+      "ja": 180,
+      "ko": 160
+    },
+    "overlap_count_by_language": {
+      "zh": 0,
+      "ja": 0,
+      "ko": 0
+    },
+    "total_overlap_count": 0,
+    "asserted_zero_overlap": true
+  },
+  "provenance": {
+    "git_sha": "476ba5956eff10a2798d99f8f0a80af3a313dac7",
+    "python_version": "3.12.4",
+    "os_platform": "Windows-10-10.0.19045-SP0",
+    "cpu_count": 12,
+    "library_versions": {
+      "numpy": "2.5.5",
+      "pydantic": "2.14.4",
+      "sherpa-onnx": "2.0.4",
+      "fugashi": "1.5.2",
+      "unidic-lite": "1.0.8",
+      "kiwipiepy": "0.26.0",
+      "pykakasi": "2.3.0"
+    },
+    "artifact_sha256": {
+      "cedict_ts.u8": "0c4bfe13d02e4f0583c56eb8abd196246ffc61a0cbde54a18ad47b813e4c17e8",
+      "JMdict_e.gz": "d658118bd85c1a3482c4f98d48890475ba080168f584c1d47fa2680d256a7858",
+      "jmdict_index.json": "0f0c4fdce08e6c73f3ae899277393183690419d36040aaad7ef42aac809adf55",
+      "kengdic.tsv": "d23236d5676f506514721e605534647ba4735a85bbb76b9e12d1ec067b8cfdb4",
+      "silero_vad.onnx": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+      "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/model.int8.onnx": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"
+    },
+    "machine": "AMD64",
+    "processor": "AMD64 Family 23 Model 8 Stepping 2, AuthenticAMD",
+    "node_version": "v22.24.0",
+    "pinyin_pro_version": "3.29.5"
+  },
+  "factorial_cells": {
+    "legacy_fallback_only": {
+      "analyzer_mode": "legacy",
+      "dictionary_source": "fallback_only",
+      "disable_fallback": false,
+      "by_language": {
+        "zh": {
+          "backend_name": "cedict-maxmatch",
+          "dictionary_ready": false,
+          "dictionary_entries": 51,
+          "total_cases": 50,
+          "reading_match_rate": 0.0,
+          "lemma_hit_rate": 0.0,
+          "gloss_keyword_coverage": 0.0,
+          "exact_all3_rate": 0.0
+        },
+        "ja": {
+          "backend_name": "pykakasi+jmdict-maxmatch",
+          "dictionary_ready": false,
+          "dictionary_entries": 180,
+          "total_cases": 50,
+          "reading_match_rate": 0.7,
+          "lemma_hit_rate": 0.34,
+          "gloss_keyword_coverage": 0.0,
+          "exact_all3_rate": 0.0
+        },
+        "ko": {
+          "backend_name": "regex-stemmer+kengdic",
+          "dictionary_ready": false,
+          "dictionary_entries": 160,
+          "total_cases": 50,
+          "reading_match_rate": 1.0,
+          "lemma_hit_rate": 0.04,
+          "gloss_keyword_coverage": 0.0,
+          "exact_all3_rate": 0.0
+        },
+        "overall": {
+          "total_cases": 150,
+          "reading_match_rate": 0.5667,
+          "lemma_hit_rate": 0.1267,
+          "gloss_keyword_coverage": 0.0,
+          "exact_all3_rate": 0.0
+        }
+      },
+      "calibrated_latency": {
+        "warmup_passes": 2,
+        "timed_passes": 20,
+        "total_lookups": 3000,
+        "bootstrap_resamples": 10000,
+        "by_language": {
+          "zh": {
+            "samples": 1000,
+            "mean_ms": 0.1429,
+            "p50": {
+              "estimate_ms": 0.1299,
+              "ci95_low_ms": 0.127,
+              "ci95_high_ms": 0.1328
+            },
+            "p95": {
+              "estimate_ms": 0.219,
+              "ci95_low_ms": 0.2085,
+              "ci95_high_ms": 0.237
+            },
+            "p99": {
+              "estimate_ms": 0.3291,
+              "ci95_low_ms": 0.2899,
+              "ci95_high_ms": 0.3972
+            }
+          },
+          "ja": {
+            "samples": 1000,
+            "mean_ms": 1.7143,
+            "p50": {
+              "estimate_ms": 1.6416,
+              "ci95_low_ms": 1.6135,
+              "ci95_high_ms": 1.6783
+            },
+            "p95": {
+              "estimate_ms": 2.6631,
+              "ci95_low_ms": 2.5815,
+              "ci95_high_ms": 2.7543
+            },
+            "p99": {
+              "estimate_ms": 3.0545,
+              "ci95_low_ms": 2.9706,
+              "ci95_high_ms": 3.3722
+            }
+          },
+          "ko": {
+            "samples": 1000,
+            "mean_ms": 0.2222,
+            "p50": {
+              "estimate_ms": 0.205,
+              "ci95_low_ms": 0.2015,
+              "ci95_high_ms": 0.2096
+            },
+            "p95": {
+              "estimate_ms": 0.3469,
+              "ci95_low_ms": 0.3245,
+              "ci95_high_ms": 0.3663
+            },
+            "p99": {
+              "estimate_ms": 0.4603,
+              "ci95_low_ms": 0.4083,
+              "ci95_high_ms": 0.4888
+            }
+          },
+          "overall": {
+            "samples": 3000,
+            "mean_ms": 0.6931,
+            "p50": {
+              "estimate_ms": 0.2136,
+              "ci95_low_ms": 0.2076,
+              "ci95_high_ms": 0.2195
+            },
+            "p95": {
+              "estimate_ms": 2.2186,
+              "ci95_low_ms": 2.1544,
+              "ci95_high_ms": 2.2766
+            },
+            "p99": {
+              "estimate_ms": 2.8442,
+              "ci95_low_ms": 2.7229,
+              "ci95_high_ms": 2.9191
+            }
+          }
+        }
+      }
+    },
+    "legacy_real_dict": {
+      "analyzer_mode": "legacy",
+      "dictionary_source": "real_dict_no_fallback",
+      "disable_fallback": true,
+      "by_language": {
+        "zh": {
+          "backend_name": "cedict-maxmatch",
+          "dictionary_ready": true,
+          "dictionary_entries": 121902,
+          "total_cases": 50,
+          "reading_match_rate": 0.92,
+          "lemma_hit_rate": 0.88,
+          "gloss_keyword_coverage": 0.88,
+          "exact_all3_rate": 0.88
+        },
+        "ja": {
+          "backend_name": "pykakasi+jmdict-maxmatch",
+          "dictionary_ready": true,
+          "dictionary_entries": 461423,
+          "total_cases": 50,
+          "reading_match_rate": 0.54,
+          "lemma_hit_rate": 0.48,
+          "gloss_keyword_coverage": 0.48,
+          "exact_all3_rate": 0.46
+        },
+        "ko": {
+          "backend_name": "regex-stemmer+kengdic",
+          "dictionary_ready": true,
+          "dictionary_entries": 106231,
+          "total_cases": 50,
+          "reading_match_rate": 1.0,
+          "lemma_hit_rate": 0.58,
+          "gloss_keyword_coverage": 0.58,
+          "exact_all3_rate": 0.58
+        },
+        "overall": {
+          "total_cases": 150,
+          "reading_match_rate": 0.82,
+          "lemma_hit_rate": 0.6467,
+          "gloss_keyword_coverage": 0.6467,
+          "exact_all3_rate": 0.64
+        }
+      },
+      "calibrated_latency": {
+        "warmup_passes": 2,
+        "timed_passes": 20,
+        "total_lookups": 3000,
+        "bootstrap_resamples": 10000,
+        "by_language": {
+          "zh": {
+            "samples": 1000,
+            "mean_ms": 0.1104,
+            "p50": {
+              "estimate_ms": 0.1046,
+              "ci95_low_ms": 0.1034,
+              "ci95_high_ms": 0.1062
+            },
+            "p95": {
+              "estimate_ms": 0.1593,
+              "ci95_low_ms": 0.1511,
+              "ci95_high_ms": 0.1753
+            },
+            "p99": {
+              "estimate_ms": 0.2002,
+              "ci95_low_ms": 0.1951,
+              "ci95_high_ms": 0.2294
+            }
+          },
+          "ja": {
+            "samples": 1000,
+            "mean_ms": 0.9859,
+            "p50": {
+              "estimate_ms": 0.9678,
+              "ci95_low_ms": 0.9477,
+              "ci95_high_ms": 0.9838
+            },
+            "p95": {
+              "estimate_ms": 1.4422,
+              "ci95_low_ms": 1.4085,
+              "ci95_high_ms": 1.4725
+            },
+            "p99": {
+              "estimate_ms": 1.6522,
+              "ci95_low_ms": 1.5733,
+              "ci95_high_ms": 1.7754
+            }
+          },
+          "ko": {
+            "samples": 1000,
+            "mean_ms": 0.1861,
+            "p50": {
+              "estimate_ms": 0.1804,
+              "ci95_low_ms": 0.1776,
+              "ci95_high_ms": 0.1826
+            },
+            "p95": {
+              "estimate_ms": 0.2509,
+              "ci95_low_ms": 0.2399,
+              "ci95_high_ms": 0.2658
+            },
+            "p99": {
+              "estimate_ms": 0.3295,
+              "ci95_low_ms": 0.3064,
+              "ci95_high_ms": 0.3786
+            }
+          },
+          "overall": {
+            "samples": 3000,
+            "mean_ms": 0.4274,
+            "p50": {
+              "estimate_ms": 0.1825,
+              "ci95_low_ms": 0.1786,
+              "ci95_high_ms": 0.1863
+            },
+            "p95": {
+              "estimate_ms": 1.2807,
+              "ci95_low_ms": 1.2572,
+              "ci95_high_ms": 1.3089
+            },
+            "p99": {
+              "estimate_ms": 1.5356,
+              "ci95_low_ms": 1.4603,
+              "ci95_high_ms": 1.5599
+            }
+          }
+        }
+      }
+    },
+    "modern_fallback_only": {
+      "analyzer_mode": "modern",
+      "dictionary_source": "fallback_only",
+      "disable_fallback": false,
+      "by_language": {
+        "zh": {
+          "backend_name": "cedict-maxmatch",
+          "dictionary_ready": false,
+          "dictionary_entries": 51,
+          "total_cases": 50,
+          "reading_match_rate": 0.0,
+          "lemma_hit_rate": 0.0,
+          "gloss_keyword_coverage": 0.0,
+          "exact_all3_rate": 0.0
+        },
+        "ja": {
+          "backend_name": "fugashi-unidic+jmdict",
+          "dictionary_ready": false,
+          "dictionary_entries": 180,
+          "total_cases": 50,
+          "reading_match_rate": 0.98,
+          "lemma_hit_rate": 0.96,
+          "gloss_keyword_coverage": 0.0,
+          "exact_all3_rate": 0.0
+        },
+        "ko": {
+          "backend_name": "kiwipiepy+kengdic",
+          "dictionary_ready": false,
+          "dictionary_entries": 160,
+          "total_cases": 50,
+          "reading_match_rate": 1.0,
+          "lemma_hit_rate": 0.96,
+          "gloss_keyword_coverage": 0.0,
+          "exact_all3_rate": 0.0
+        },
+        "overall": {
+          "total_cases": 150,
+          "reading_match_rate": 0.66,
+          "lemma_hit_rate": 0.64,
+          "gloss_keyword_coverage": 0.0,
+          "exact_all3_rate": 0.0
+        }
+      },
+      "calibrated_latency": {
+        "warmup_passes": 2,
+        "timed_passes": 20,
+        "total_lookups": 3000,
+        "bootstrap_resamples": 10000,
+        "by_language": {
+          "zh": {
+            "samples": 1000,
+            "mean_ms": 0.14,
+            "p50": {
+              "estimate_ms": 0.1268,
+              "ci95_low_ms": 0.1252,
+              "ci95_high_ms": 0.1287
+            },
+            "p95": {
+              "estimate_ms": 0.2214,
+              "ci95_low_ms": 0.2157,
+              "ci95_high_ms": 0.2298
+            },
+            "p99": {
+              "estimate_ms": 0.3166,
+              "ci95_low_ms": 0.2729,
+              "ci95_high_ms": 0.3418
+            }
+          },
+          "ja": {
+            "samples": 1000,
+            "mean_ms": 0.722,
+            "p50": {
+              "estimate_ms": 0.6514,
+              "ci95_low_ms": 0.6133,
+              "ci95_high_ms": 0.69
+            },
+            "p95": {
+              "estimate_ms": 1.2864,
+              "ci95_low_ms": 1.2113,
+              "ci95_high_ms": 1.3634
+            },
+            "p99": {
+              "estimate_ms": 1.6906,
+              "ci95_low_ms": 1.5567,
+              "ci95_high_ms": 1.9871
+            }
+          },
+          "ko": {
+            "samples": 1000,
+            "mean_ms": 0.8963,
+            "p50": {
+              "estimate_ms": 0.861,
+              "ci95_low_ms": 0.8464,
+              "ci95_high_ms": 0.8739
+            },
+            "p95": {
+              "estimate_ms": 1.3581,
+              "ci95_low_ms": 1.3138,
+              "ci95_high_ms": 1.4142
+            },
+            "p99": {
+              "estimate_ms": 1.7138,
+              "ci95_low_ms": 1.5823,
+              "ci95_high_ms": 1.8167
+            }
+          },
+          "overall": {
+            "samples": 3000,
+            "mean_ms": 0.5861,
+            "p50": {
+              "estimate_ms": 0.5903,
+              "ci95_low_ms": 0.5593,
+              "ci95_high_ms": 0.6239
+            },
+            "p95": {
+              "estimate_ms": 1.2362,
+              "ci95_low_ms": 1.1937,
+              "ci95_high_ms": 1.2736
+            },
+            "p99": {
+              "estimate_ms": 1.6078,
+              "ci95_low_ms": 1.537,
+              "ci95_high_ms": 1.7058
+            }
+          }
+        }
+      }
+    },
+    "modern_real_dict": {
+      "analyzer_mode": "modern",
+      "dictionary_source": "real_dict_no_fallback",
+      "disable_fallback": true,
+      "by_language": {
+        "zh": {
+          "backend_name": "cedict-maxmatch",
+          "dictionary_ready": true,
+          "dictionary_entries": 121902,
+          "total_cases": 50,
+          "reading_match_rate": 0.92,
+          "lemma_hit_rate": 0.88,
+          "gloss_keyword_coverage": 0.88,
+          "exact_all3_rate": 0.88
+        },
+        "ja": {
+          "backend_name": "fugashi-unidic+jmdict",
+          "dictionary_ready": true,
+          "dictionary_entries": 461423,
+          "total_cases": 50,
+          "reading_match_rate": 0.98,
+          "lemma_hit_rate": 0.92,
+          "gloss_keyword_coverage": 0.92,
+          "exact_all3_rate": 0.92
+        },
+        "ko": {
+          "backend_name": "kiwipiepy+kengdic",
+          "dictionary_ready": true,
+          "dictionary_entries": 106231,
+          "total_cases": 50,
+          "reading_match_rate": 1.0,
+          "lemma_hit_rate": 0.96,
+          "gloss_keyword_coverage": 0.94,
+          "exact_all3_rate": 0.94
+        },
+        "overall": {
+          "total_cases": 150,
+          "reading_match_rate": 0.9667,
+          "lemma_hit_rate": 0.92,
+          "gloss_keyword_coverage": 0.9133,
+          "exact_all3_rate": 0.9133
+        }
+      },
+      "calibrated_latency": {
+        "warmup_passes": 2,
+        "timed_passes": 20,
+        "total_lookups": 3000,
+        "bootstrap_resamples": 10000,
+        "by_language": {
+          "zh": {
+            "samples": 1000,
+            "mean_ms": 0.1369,
+            "p50": {
+              "estimate_ms": 0.1266,
+              "ci95_low_ms": 0.1245,
+              "ci95_high_ms": 0.1283
+            },
+            "p95": {
+              "estimate_ms": 0.2081,
+              "ci95_low_ms": 0.2012,
+              "ci95_high_ms": 0.2196
+            },
+            "p99": {
+              "estimate_ms": 0.2905,
+              "ci95_low_ms": 0.2497,
+              "ci95_high_ms": 0.3698
+            }
+          },
+          "ja": {
+            "samples": 1000,
+            "mean_ms": 0.7686,
+            "p50": {
+              "estimate_ms": 0.7174,
+              "ci95_low_ms": 0.6762,
+              "ci95_high_ms": 0.7581
+            },
+            "p95": {
+              "estimate_ms": 1.2915,
+              "ci95_low_ms": 1.2419,
+              "ci95_high_ms": 1.3559
+            },
+            "p99": {
+              "estimate_ms": 1.5685,
+              "ci95_low_ms": 1.5157,
+              "ci95_high_ms": 1.6552
+            }
+          },
+          "ko": {
+            "samples": 1000,
+            "mean_ms": 0.6362,
+            "p50": {
+              "estimate_ms": 0.6204,
+              "ci95_low_ms": 0.609,
+              "ci95_high_ms": 0.6342
+            },
+            "p95": {
+              "estimate_ms": 0.9853,
+              "ci95_low_ms": 0.9379,
+              "ci95_high_ms": 1.0271
+            },
+            "p99": {
+              "estimate_ms": 1.1602,
+              "ci95_low_ms": 1.129,
+              "ci95_high_ms": 1.2634
+            }
+          },
+          "overall": {
+            "samples": 3000,
+            "mean_ms": 0.5139,
+            "p50": {
+              "estimate_ms": 0.521,
+              "ci95_low_ms": 0.5082,
+              "ci95_high_ms": 0.5339
+            },
+            "p95": {
+              "estimate_ms": 1.1144,
+              "ci95_low_ms": 1.088,
+              "ci95_high_ms": 1.1362
+            },
+            "p99": {
+              "estimate_ms": 1.4003,
+              "ci95_low_ms": 1.3296,
+              "ci95_high_ms": 1.4906
+            }
+          }
+        }
+      }
+    }
+  },
+  "factorial_effects": {
+    "zh": {
+      "reading_match_rate": {
+        "analyzer_given_real_dict": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "analyzer_given_fallback": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "analyzer_marginal_main_effect": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "dictionary_given_modern": {
+          "delta": 0.92,
+          "ci95_low": 0.84,
+          "ci95_high": 0.98,
+          "delta_pp": 92.0,
+          "ci95_low_pp": 84.0,
+          "ci95_high_pp": 98.0
+        },
+        "dictionary_given_legacy": {
+          "delta": 0.92,
+          "ci95_low": 0.84,
+          "ci95_high": 0.98,
+          "delta_pp": 92.0,
+          "ci95_low_pp": 84.0,
+          "ci95_high_pp": 98.0
+        },
+        "dictionary_marginal_main_effect": {
+          "delta": 0.92,
+          "ci95_low": 0.84,
+          "ci95_high": 0.98,
+          "delta_pp": 92.0,
+          "ci95_low_pp": 84.0,
+          "ci95_high_pp": 98.0
+        },
+        "interaction_synergy": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "combined_total_gain": {
+          "delta": 0.92,
+          "ci95_low": 0.84,
+          "ci95_high": 0.98,
+          "delta_pp": 92.0,
+          "ci95_low_pp": 84.0,
+          "ci95_high_pp": 98.0
+        }
+      },
+      "lemma_hit_rate": {
+        "analyzer_given_real_dict": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "analyzer_given_fallback": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "analyzer_marginal_main_effect": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "dictionary_given_modern": {
+          "delta": 0.88,
+          "ci95_low": 0.78,
+          "ci95_high": 0.96,
+          "delta_pp": 88.0,
+          "ci95_low_pp": 78.0,
+          "ci95_high_pp": 96.0
+        },
+        "dictionary_given_legacy": {
+          "delta": 0.88,
+          "ci95_low": 0.78,
+          "ci95_high": 0.96,
+          "delta_pp": 88.0,
+          "ci95_low_pp": 78.0,
+          "ci95_high_pp": 96.0
+        },
+        "dictionary_marginal_main_effect": {
+          "delta": 0.88,
+          "ci95_low": 0.78,
+          "ci95_high": 0.96,
+          "delta_pp": 88.0,
+          "ci95_low_pp": 78.0,
+          "ci95_high_pp": 96.0
+        },
+        "interaction_synergy": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "combined_total_gain": {
+          "delta": 0.88,
+          "ci95_low": 0.78,
+          "ci95_high": 0.96,
+          "delta_pp": 88.0,
+          "ci95_low_pp": 78.0,
+          "ci95_high_pp": 96.0
+        }
+      },
+      "gloss_keyword_coverage": {
+        "analyzer_given_real_dict": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "analyzer_given_fallback": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "analyzer_marginal_main_effect": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "dictionary_given_modern": {
+          "delta": 0.88,
+          "ci95_low": 0.78,
+          "ci95_high": 0.96,
+          "delta_pp": 88.0,
+          "ci95_low_pp": 78.0,
+          "ci95_high_pp": 96.0
+        },
+        "dictionary_given_legacy": {
+          "delta": 0.88,
+          "ci95_low": 0.78,
+          "ci95_high": 0.96,
+          "delta_pp": 88.0,
+          "ci95_low_pp": 78.0,
+          "ci95_high_pp": 96.0
+        },
+        "dictionary_marginal_main_effect": {
+          "delta": 0.88,
+          "ci95_low": 0.78,
+          "ci95_high": 0.96,
+          "delta_pp": 88.0,
+          "ci95_low_pp": 78.0,
+          "ci95_high_pp": 96.0
+        },
+        "interaction_synergy": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "combined_total_gain": {
+          "delta": 0.88,
+          "ci95_low": 0.78,
+          "ci95_high": 0.96,
+          "delta_pp": 88.0,
+          "ci95_low_pp": 78.0,
+          "ci95_high_pp": 96.0
+        }
+      }
+    },
+    "ja": {
+      "reading_match_rate": {
+        "analyzer_given_real_dict": {
+          "delta": 0.44,
+          "ci95_low": 0.28,
+          "ci95_high": 0.58,
+          "delta_pp": 44.0,
+          "ci95_low_pp": 28.0,
+          "ci95_high_pp": 58.0
+        },
+        "analyzer_given_fallback": {
+          "delta": 0.28,
+          "ci95_low": 0.16,
+          "ci95_high": 0.4,
+          "delta_pp": 28.0,
+          "ci95_low_pp": 16.0,
+          "ci95_high_pp": 40.0
+        },
+        "analyzer_marginal_main_effect": {
+          "delta": 0.36,
+          "ci95_low": 0.25,
+          "ci95_high": 0.47,
+          "delta_pp": 36.0,
+          "ci95_low_pp": 25.0,
+          "ci95_high_pp": 47.0
+        },
+        "dictionary_given_modern": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "dictionary_given_legacy": {
+          "delta": -0.16,
+          "ci95_low": -0.32,
+          "ci95_high": 0.0,
+          "delta_pp": -16.0,
+          "ci95_low_pp": -32.0,
+          "ci95_high_pp": 0.0
+        },
+        "dictionary_marginal_main_effect": {
+          "delta": -0.08,
+          "ci95_low": -0.16,
+          "ci95_high": 0.0,
+          "delta_pp": -8.0,
+          "ci95_low_pp": -16.0,
+          "ci95_high_pp": 0.0
+        },
+        "interaction_synergy": {
+          "delta": 0.16,
+          "ci95_low": 0.0,
+          "ci95_high": 0.32,
+          "delta_pp": 16.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 32.0
+        },
+        "combined_total_gain": {
+          "delta": 0.28,
+          "ci95_low": 0.16,
+          "ci95_high": 0.4,
+          "delta_pp": 28.0,
+          "ci95_low_pp": 16.0,
+          "ci95_high_pp": 40.0
+        }
+      },
+      "lemma_hit_rate": {
+        "analyzer_given_real_dict": {
+          "delta": 0.44,
+          "ci95_low": 0.26,
+          "ci95_high": 0.62,
+          "delta_pp": 44.0,
+          "ci95_low_pp": 26.0,
+          "ci95_high_pp": 62.0
+        },
+        "analyzer_given_fallback": {
+          "delta": 0.62,
+          "ci95_low": 0.48,
+          "ci95_high": 0.76,
+          "delta_pp": 62.0,
+          "ci95_low_pp": 48.0,
+          "ci95_high_pp": 76.0
+        },
+        "analyzer_marginal_main_effect": {
+          "delta": 0.53,
+          "ci95_low": 0.4,
+          "ci95_high": 0.66,
+          "delta_pp": 53.0,
+          "ci95_low_pp": 40.0,
+          "ci95_high_pp": 66.0
+        },
+        "dictionary_given_modern": {
+          "delta": -0.04,
+          "ci95_low": -0.1,
+          "ci95_high": 0.0,
+          "delta_pp": -4.0,
+          "ci95_low_pp": -10.0,
+          "ci95_high_pp": 0.0
+        },
+        "dictionary_given_legacy": {
+          "delta": 0.14,
+          "ci95_low": -0.02,
+          "ci95_high": 0.3,
+          "delta_pp": 14.0,
+          "ci95_low_pp": -2.0,
+          "ci95_high_pp": 30.0
+        },
+        "dictionary_marginal_main_effect": {
+          "delta": 0.05,
+          "ci95_low": -0.03,
+          "ci95_high": 0.13,
+          "delta_pp": 5.0,
+          "ci95_low_pp": -3.0,
+          "ci95_high_pp": 13.0
+        },
+        "interaction_synergy": {
+          "delta": -0.18,
+          "ci95_low": -0.38,
+          "ci95_high": 0.0,
+          "delta_pp": -18.0,
+          "ci95_low_pp": -38.0,
+          "ci95_high_pp": 0.0
+        },
+        "combined_total_gain": {
+          "delta": 0.58,
+          "ci95_low": 0.44,
+          "ci95_high": 0.72,
+          "delta_pp": 58.0,
+          "ci95_low_pp": 44.0,
+          "ci95_high_pp": 72.0
+        }
+      },
+      "gloss_keyword_coverage": {
+        "analyzer_given_real_dict": {
+          "delta": 0.44,
+          "ci95_low": 0.26,
+          "ci95_high": 0.62,
+          "delta_pp": 44.0,
+          "ci95_low_pp": 26.0,
+          "ci95_high_pp": 62.0
+        },
+        "analyzer_given_fallback": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "analyzer_marginal_main_effect": {
+          "delta": 0.22,
+          "ci95_low": 0.13,
+          "ci95_high": 0.31,
+          "delta_pp": 22.0,
+          "ci95_low_pp": 13.0,
+          "ci95_high_pp": 31.0
+        },
+        "dictionary_given_modern": {
+          "delta": 0.92,
+          "ci95_low": 0.84,
+          "ci95_high": 0.98,
+          "delta_pp": 92.0,
+          "ci95_low_pp": 84.0,
+          "ci95_high_pp": 98.0
+        },
+        "dictionary_given_legacy": {
+          "delta": 0.48,
+          "ci95_low": 0.34,
+          "ci95_high": 0.62,
+          "delta_pp": 48.0,
+          "ci95_low_pp": 34.0,
+          "ci95_high_pp": 62.0
+        },
+        "dictionary_marginal_main_effect": {
+          "delta": 0.7,
+          "ci95_low": 0.63,
+          "ci95_high": 0.77,
+          "delta_pp": 70.0,
+          "ci95_low_pp": 63.0,
+          "ci95_high_pp": 77.0
+        },
+        "interaction_synergy": {
+          "delta": 0.44,
+          "ci95_low": 0.26,
+          "ci95_high": 0.62,
+          "delta_pp": 44.0,
+          "ci95_low_pp": 26.0,
+          "ci95_high_pp": 62.0
+        },
+        "combined_total_gain": {
+          "delta": 0.92,
+          "ci95_low": 0.84,
+          "ci95_high": 0.98,
+          "delta_pp": 92.0,
+          "ci95_low_pp": 84.0,
+          "ci95_high_pp": 98.0
+        }
+      }
+    },
+    "ko": {
+      "reading_match_rate": {
+        "analyzer_given_real_dict": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "analyzer_given_fallback": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "analyzer_marginal_main_effect": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "dictionary_given_modern": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "dictionary_given_legacy": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "dictionary_marginal_main_effect": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "interaction_synergy": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "combined_total_gain": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        }
+      },
+      "lemma_hit_rate": {
+        "analyzer_given_real_dict": {
+          "delta": 0.38,
+          "ci95_low": 0.24,
+          "ci95_high": 0.52,
+          "delta_pp": 38.0,
+          "ci95_low_pp": 24.0,
+          "ci95_high_pp": 52.0
+        },
+        "analyzer_given_fallback": {
+          "delta": 0.92,
+          "ci95_low": 0.84,
+          "ci95_high": 0.98,
+          "delta_pp": 92.0,
+          "ci95_low_pp": 84.0,
+          "ci95_high_pp": 98.0
+        },
+        "analyzer_marginal_main_effect": {
+          "delta": 0.65,
+          "ci95_low": 0.56,
+          "ci95_high": 0.74,
+          "delta_pp": 65.0,
+          "ci95_low_pp": 56.0,
+          "ci95_high_pp": 74.0
+        },
+        "dictionary_given_modern": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "dictionary_given_legacy": {
+          "delta": 0.54,
+          "ci95_low": 0.4,
+          "ci95_high": 0.68,
+          "delta_pp": 54.0,
+          "ci95_low_pp": 40.0,
+          "ci95_high_pp": 68.0
+        },
+        "dictionary_marginal_main_effect": {
+          "delta": 0.27,
+          "ci95_low": 0.2,
+          "ci95_high": 0.34,
+          "delta_pp": 27.0,
+          "ci95_low_pp": 20.0,
+          "ci95_high_pp": 34.0
+        },
+        "interaction_synergy": {
+          "delta": -0.54,
+          "ci95_low": -0.68,
+          "ci95_high": -0.4,
+          "delta_pp": -54.0,
+          "ci95_low_pp": -68.0,
+          "ci95_high_pp": -40.0
+        },
+        "combined_total_gain": {
+          "delta": 0.92,
+          "ci95_low": 0.84,
+          "ci95_high": 0.98,
+          "delta_pp": 92.0,
+          "ci95_low_pp": 84.0,
+          "ci95_high_pp": 98.0
+        }
+      },
+      "gloss_keyword_coverage": {
+        "analyzer_given_real_dict": {
+          "delta": 0.36,
+          "ci95_low": 0.22,
+          "ci95_high": 0.5,
+          "delta_pp": 36.0,
+          "ci95_low_pp": 22.0,
+          "ci95_high_pp": 50.0
+        },
+        "analyzer_given_fallback": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "analyzer_marginal_main_effect": {
+          "delta": 0.18,
+          "ci95_low": 0.11,
+          "ci95_high": 0.25,
+          "delta_pp": 18.0,
+          "ci95_low_pp": 11.0,
+          "ci95_high_pp": 25.0
+        },
+        "dictionary_given_modern": {
+          "delta": 0.94,
+          "ci95_low": 0.86,
+          "ci95_high": 1.0,
+          "delta_pp": 94.0,
+          "ci95_low_pp": 86.0,
+          "ci95_high_pp": 100.0
+        },
+        "dictionary_given_legacy": {
+          "delta": 0.58,
+          "ci95_low": 0.44,
+          "ci95_high": 0.72,
+          "delta_pp": 58.0,
+          "ci95_low_pp": 44.0,
+          "ci95_high_pp": 72.0
+        },
+        "dictionary_marginal_main_effect": {
+          "delta": 0.76,
+          "ci95_low": 0.67,
+          "ci95_high": 0.84,
+          "delta_pp": 76.0,
+          "ci95_low_pp": 67.0,
+          "ci95_high_pp": 84.0
+        },
+        "interaction_synergy": {
+          "delta": 0.36,
+          "ci95_low": 0.22,
+          "ci95_high": 0.5,
+          "delta_pp": 36.0,
+          "ci95_low_pp": 22.0,
+          "ci95_high_pp": 50.0
+        },
+        "combined_total_gain": {
+          "delta": 0.94,
+          "ci95_low": 0.86,
+          "ci95_high": 1.0,
+          "delta_pp": 94.0,
+          "ci95_low_pp": 86.0,
+          "ci95_high_pp": 100.0
+        }
+      }
+    },
+    "overall": {
+      "reading_match_rate": {
+        "analyzer_given_real_dict": {
+          "delta": 0.146667,
+          "ci95_low": 0.086667,
+          "ci95_high": 0.206667,
+          "delta_pp": 14.67,
+          "ci95_low_pp": 8.67,
+          "ci95_high_pp": 20.67
+        },
+        "analyzer_given_fallback": {
+          "delta": 0.093333,
+          "ci95_low": 0.053333,
+          "ci95_high": 0.14,
+          "delta_pp": 9.33,
+          "ci95_low_pp": 5.33,
+          "ci95_high_pp": 14.0
+        },
+        "analyzer_marginal_main_effect": {
+          "delta": 0.12,
+          "ci95_low": 0.076667,
+          "ci95_high": 0.166667,
+          "delta_pp": 12.0,
+          "ci95_low_pp": 7.67,
+          "ci95_high_pp": 16.67
+        },
+        "dictionary_given_modern": {
+          "delta": 0.306667,
+          "ci95_low": 0.233333,
+          "ci95_high": 0.38,
+          "delta_pp": 30.67,
+          "ci95_low_pp": 23.33,
+          "ci95_high_pp": 38.0
+        },
+        "dictionary_given_legacy": {
+          "delta": 0.253333,
+          "ci95_low": 0.153333,
+          "ci95_high": 0.346667,
+          "delta_pp": 25.33,
+          "ci95_low_pp": 15.33,
+          "ci95_high_pp": 34.67
+        },
+        "dictionary_marginal_main_effect": {
+          "delta": 0.28,
+          "ci95_low": 0.2,
+          "ci95_high": 0.363333,
+          "delta_pp": 28.0,
+          "ci95_low_pp": 20.0,
+          "ci95_high_pp": 36.33
+        },
+        "interaction_synergy": {
+          "delta": 0.053333,
+          "ci95_low": 0.0,
+          "ci95_high": 0.106833,
+          "delta_pp": 5.33,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 10.68
+        },
+        "combined_total_gain": {
+          "delta": 0.4,
+          "ci95_low": 0.32,
+          "ci95_high": 0.48,
+          "delta_pp": 40.0,
+          "ci95_low_pp": 32.0,
+          "ci95_high_pp": 48.0
+        }
+      },
+      "lemma_hit_rate": {
+        "analyzer_given_real_dict": {
+          "delta": 0.273333,
+          "ci95_low": 0.193333,
+          "ci95_high": 0.353333,
+          "delta_pp": 27.33,
+          "ci95_low_pp": 19.33,
+          "ci95_high_pp": 35.33
+        },
+        "analyzer_given_fallback": {
+          "delta": 0.513333,
+          "ci95_low": 0.433333,
+          "ci95_high": 0.593333,
+          "delta_pp": 51.33,
+          "ci95_low_pp": 43.33,
+          "ci95_high_pp": 59.33
+        },
+        "analyzer_marginal_main_effect": {
+          "delta": 0.393333,
+          "ci95_low": 0.323333,
+          "ci95_high": 0.463333,
+          "delta_pp": 39.33,
+          "ci95_low_pp": 32.33,
+          "ci95_high_pp": 46.33
+        },
+        "dictionary_given_modern": {
+          "delta": 0.28,
+          "ci95_low": 0.206667,
+          "ci95_high": 0.36,
+          "delta_pp": 28.0,
+          "ci95_low_pp": 20.67,
+          "ci95_high_pp": 36.0
+        },
+        "dictionary_given_legacy": {
+          "delta": 0.52,
+          "ci95_low": 0.426667,
+          "ci95_high": 0.613333,
+          "delta_pp": 52.0,
+          "ci95_low_pp": 42.67,
+          "ci95_high_pp": 61.33
+        },
+        "dictionary_marginal_main_effect": {
+          "delta": 0.4,
+          "ci95_low": 0.326667,
+          "ci95_high": 0.473333,
+          "delta_pp": 40.0,
+          "ci95_low_pp": 32.67,
+          "ci95_high_pp": 47.33
+        },
+        "interaction_synergy": {
+          "delta": -0.24,
+          "ci95_low": -0.326667,
+          "ci95_high": -0.153333,
+          "delta_pp": -24.0,
+          "ci95_low_pp": -32.67,
+          "ci95_high_pp": -15.33
+        },
+        "combined_total_gain": {
+          "delta": 0.793333,
+          "ci95_low": 0.72,
+          "ci95_high": 0.86,
+          "delta_pp": 79.33,
+          "ci95_low_pp": 72.0,
+          "ci95_high_pp": 86.0
+        }
+      },
+      "gloss_keyword_coverage": {
+        "analyzer_given_real_dict": {
+          "delta": 0.266667,
+          "ci95_low": 0.186667,
+          "ci95_high": 0.346667,
+          "delta_pp": 26.67,
+          "ci95_low_pp": 18.67,
+          "ci95_high_pp": 34.67
+        },
+        "analyzer_given_fallback": {
+          "delta": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "delta_pp": 0.0,
+          "ci95_low_pp": 0.0,
+          "ci95_high_pp": 0.0
+        },
+        "analyzer_marginal_main_effect": {
+          "delta": 0.133333,
+          "ci95_low": 0.093333,
+          "ci95_high": 0.173333,
+          "delta_pp": 13.33,
+          "ci95_low_pp": 9.33,
+          "ci95_high_pp": 17.33
+        },
+        "dictionary_given_modern": {
+          "delta": 0.913333,
+          "ci95_low": 0.866667,
+          "ci95_high": 0.953333,
+          "delta_pp": 91.33,
+          "ci95_low_pp": 86.67,
+          "ci95_high_pp": 95.33
+        },
+        "dictionary_given_legacy": {
+          "delta": 0.646667,
+          "ci95_low": 0.566667,
+          "ci95_high": 0.72,
+          "delta_pp": 64.67,
+          "ci95_low_pp": 56.67,
+          "ci95_high_pp": 72.0
+        },
+        "dictionary_marginal_main_effect": {
+          "delta": 0.78,
+          "ci95_low": 0.73,
+          "ci95_high": 0.826667,
+          "delta_pp": 78.0,
+          "ci95_low_pp": 73.0,
+          "ci95_high_pp": 82.67
+        },
+        "interaction_synergy": {
+          "delta": 0.266667,
+          "ci95_low": 0.186667,
+          "ci95_high": 0.346667,
+          "delta_pp": 26.67,
+          "ci95_low_pp": 18.67,
+          "ci95_high_pp": 34.67
+        },
+        "combined_total_gain": {
+          "delta": 0.913333,
+          "ci95_low": 0.866667,
+          "ci95_high": 0.953333,
+          "delta_pp": 91.33,
+          "ci95_low_pp": 86.67,
+          "ci95_high_pp": 95.33
+        }
+      }
+    }
+  },
+  "failure_taxonomy": {
+    "modern_real_dict_total_failures": 13,
+    "root_cause_counts": {
+      "ja:lemma_normalization_miss": 3,
+      "ja:segmentation_or_deinflection_miss": 1,
+      "ko:gloss_keyword_mismatch": 1,
+      "ko:lemma_normalization_miss": 2,
+      "zh:lemma_normalization_miss": 2,
+      "zh:segmentation_or_deinflection_miss": 4
+    },
+    "modern_real_dict_failures": [
+      {
+        "case_id": "ho_zh_20",
+        "language": "zh",
+        "category": "polyphone_yue",
+        "sentence": "周末晚上我和朋友去听了一场摇滚乐队的演出。",
+        "target_surface": "乐队",
+        "expected_readings": [
+          "yuè duì"
+        ],
+        "actual_reading": "yáo gǔn yuè duì",
+        "reading_correct": false,
+        "expected_lemmas": [
+          "乐队"
+        ],
+        "actual_lemmas": [
+          "队"
+        ],
+        "lemma_correct": false,
+        "expected_def_keywords": [
+          "band",
+          "orchestra"
+        ],
+        "actual_definitions": [
+          "squadron",
+          "team",
+          "group",
+          "CL:個|个[ge4]"
+        ],
+        "definition_hit": false,
+        "root_cause_bucket": "segmentation_or_deinflection_miss",
+        "diagnosis": "Span/lemma mismatch: expected lemmas=['乐队'] readings=['yuè duì'], got lemmas=['队'] reading='yáo gǔn yuè duì'."
+      },
+      {
+        "case_id": "ho_zh_27",
+        "language": "zh",
+        "category": "polyphone_zhao",
+        "sentence": "清晨推开窗户就能看见满天灿烂的朝霞。",
+        "target_surface": "朝霞",
+        "expected_readings": [
+          "zhāo xiá"
+        ],
+        "actual_reading": "cháo xiá",
+        "reading_correct": false,
+        "expected_lemmas": [
+          "朝霞"
+        ],
+        "actual_lemmas": [
+          "朝",
+          "霞"
+        ],
+        "lemma_correct": false,
+        "expected_def_keywords": [
+          "rosy clouds",
+          "morning",
+          "sunrise",
+          "dawn"
+        ],
+        "actual_definitions": [
+          "imperial or royal court",
+          "government",
+          "dynasty",
+          "reign of a sovereign or emperor"
+        ],
+        "definition_hit": false,
+        "root_cause_bucket": "segmentation_or_deinflection_miss",
+        "diagnosis": "Span/lemma mismatch: expected lemmas=['朝霞'] readings=['zhāo xiá'], got lemmas=['朝', '霞'] reading='cháo xiá'."
+      },
+      {
+        "case_id": "ho_zh_31",
+        "language": "zh",
+        "category": "polyphone_chuan",
+        "sentence": "关于这座古镇的民间传说至今仍在流传。",
+        "target_surface": "传说",
+        "expected_readings": [
+          "chuán shuō"
+        ],
+        "actual_reading": "mín jiān chuán shuō",
+        "reading_correct": false,
+        "expected_lemmas": [
+          "传说"
+        ],
+        "actual_lemmas": [
+          "民间传说"
+        ],
+        "lemma_correct": false,
+        "expected_def_keywords": [
+          "legend",
+          "folklore",
+          "tradition",
+          "said"
+        ],
+        "actual_definitions": [
+          "popular tradition",
+          "folk legend"
+        ],
+        "definition_hit": false,
+        "root_cause_bucket": "segmentation_or_deinflection_miss",
+        "diagnosis": "Span/lemma mismatch: expected lemmas=['传说'] readings=['chuán shuō'], got lemmas=['民间传说'] reading='mín jiān chuán shuō'."
+      },
+      {
+        "case_id": "ho_zh_34",
+        "language": "zh",
+        "category": "compound_3char",
+        "sentence": "周末我打算去市中心的历史博物馆参观新展览。",
+        "target_surface": "博物馆",
+        "expected_readings": [
+          "bó wù guǎn"
+        ],
+        "actual_reading": "lì shǐ bó wù guǎn",
+        "reading_correct": false,
+        "expected_lemmas": [
+          "博物馆"
+        ],
+        "actual_lemmas": [
+          "历史博物馆"
+        ],
+        "lemma_correct": false,
+        "expected_def_keywords": [
+          "museum"
+        ],
+        "actual_definitions": [
+          "historical museum"
+        ],
+        "definition_hit": false,
+        "root_cause_bucket": "segmentation_or_deinflection_miss",
+        "diagnosis": "Span/lemma mismatch: expected lemmas=['博物馆'] readings=['bó wù guǎn'], got lemmas=['历史博物馆'] reading='lì shǐ bó wù guǎn'."
+      },
+      {
+        "case_id": "ho_zh_36",
+        "language": "zh",
+        "category": "compound_3char",
+        "sentence": "他们俩在大学辩论赛上认识，现在是好搭档。",
+        "target_surface": "辩论赛",
+        "expected_readings": [
+          "biàn lùn sài"
+        ],
+        "actual_reading": "biàn lùn sài",
+        "reading_correct": true,
+        "expected_lemmas": [
+          "辩论赛"
+        ],
+        "actual_lemmas": [
+          "辩论",
+          "赛"
+        ],
+        "lemma_correct": false,
+        "expected_def_keywords": [
+          "debate"
+        ],
+        "actual_definitions": [
+          "debate",
+          "argument",
+          "to argue over",
+          "CL:場|场[chang3],次[ci4]"
+        ],
+        "definition_hit": false,
+        "root_cause_bucket": "lemma_normalization_miss",
+        "diagnosis": "Reading matched ('biàn lùn sài') but lemma ['辩论', '赛'] missed expected ['辩论赛']."
+      },
+      {
+        "case_id": "ho_zh_39",
+        "language": "zh",
+        "category": "compound_3char",
+        "sentence": "她正在练习室里认真准备明天的面试。",
+        "target_surface": "练习室",
+        "expected_readings": [
+          "liàn xí shì"
+        ],
+        "actual_reading": "liàn xí shì",
+        "reading_correct": true,
+        "expected_lemmas": [
+          "练习室"
+        ],
+        "actual_lemmas": [
+          "练习",
+          "室"
+        ],
+        "lemma_correct": false,
+        "expected_def_keywords": [
+          "practice room",
+          "rehearsal"
+        ],
+        "actual_definitions": [
+          "to practice",
+          "exercise",
+          "drill",
+          "practice"
+        ],
+        "definition_hit": false,
+        "root_cause_bucket": "lemma_normalization_miss",
+        "diagnosis": "Reading matched ('liàn xí shì') but lemma ['练习', '室'] missed expected ['练习室']."
+      },
+      {
+        "case_id": "ho_ja_07",
+        "language": "ja",
+        "category": "kanji_compound",
+        "sentence": "テストの前に参考書を借りるため図書館へ寄った。",
+        "target_surface": "図書館",
+        "expected_readings": [
+          "としょかん"
+        ],
+        "actual_reading": "としょかん",
+        "reading_correct": true,
+        "expected_lemmas": [
+          "図書館"
+        ],
+        "actual_lemmas": [
+          "図書",
+          "館"
+        ],
+        "lemma_correct": false,
+        "expected_def_keywords": [
+          "library"
+        ],
+        "actual_definitions": [
+          "books",
+          "(large) building",
+          "public building",
+          "hall"
+        ],
+        "definition_hit": false,
+        "root_cause_bucket": "lemma_normalization_miss",
+        "diagnosis": "Reading matched ('としょかん') but lemma ['図書', '館'] missed expected ['図書館']."
+      },
+      {
+        "case_id": "ho_ja_21",
+        "language": "ja",
+        "category": "conj_te_form",
+        "sentence": "窓を開けて外の涼しい風を入れよう。",
+        "target_surface": "開けて",
+        "expected_readings": [
+          "あけて"
+        ],
+        "actual_reading": "あけて",
+        "reading_correct": true,
+        "expected_lemmas": [
+          "開ける"
+        ],
+        "actual_lemmas": [
+          "開け",
+          "て"
+        ],
+        "lemma_correct": false,
+        "expected_def_keywords": [
+          "open"
+        ],
+        "actual_definitions": [
+          "newly commenced ...",
+          "just started ...",
+          "hand",
+          "arm"
+        ],
+        "definition_hit": false,
+        "root_cause_bucket": "lemma_normalization_miss",
+        "diagnosis": "Reading matched ('あけて') but lemma ['開け', 'て'] missed expected ['開ける']."
+      },
+      {
+        "case_id": "ho_ja_24",
+        "language": "ja",
+        "category": "conj_te_form",
+        "sentence": "部屋をきれいに片付けてから出かけましょう。",
+        "target_surface": "片付けて",
+        "expected_readings": [
+          "かたづけて"
+        ],
+        "actual_reading": "かたづけて",
+        "reading_correct": true,
+        "expected_lemmas": [
+          "片付ける",
+          "片付く"
+        ],
+        "actual_lemmas": [
+          "片付け",
+          "て"
+        ],
+        "lemma_correct": false,
+        "expected_def_keywords": [
+          "tidy up",
+          "put in order",
+          "clean up",
+          "clear away"
+        ],
+        "actual_definitions": [
+          "tidying up",
+          "cleaning up",
+          "finishing",
+          "hand"
+        ],
+        "definition_hit": false,
+        "root_cause_bucket": "lemma_normalization_miss",
+        "diagnosis": "Reading matched ('かたづけて') but lemma ['片付け', 'て'] missed expected ['片付ける', '片付く']."
+      },
+      {
+        "case_id": "ho_ja_39",
+        "language": "ja",
+        "category": "conj_neg_past",
+        "sentence": "昨日送った小包がまだ届かなかったらしい。",
+        "target_surface": "届かなかった",
+        "expected_readings": [
+          "とどかなかった"
+        ],
+        "actual_reading": "とどかなかったらしい",
+        "reading_correct": false,
+        "expected_lemmas": [
+          "届く"
+        ],
+        "actual_lemmas": [
+          "届く"
+        ],
+        "lemma_correct": false,
+        "expected_def_keywords": [
+          "reach",
+          "arrive",
+          "get through"
+        ],
+        "actual_definitions": [
+          "to reach",
+          "to touch",
+          "to get to",
+          "to carry (of sound)"
+        ],
+        "definition_hit": false,
+        "root_cause_bucket": "segmentation_or_deinflection_miss",
+        "diagnosis": "Span/lemma mismatch: expected lemmas=['届く'] readings=['とどかなかった'], got lemmas=['届く'] reading='とどかなかったらしい'."
+      },
+      {
+        "case_id": "ho_ko_17",
+        "language": "ko",
+        "category": "irregular_h",
+        "sentence": "봄에 핀 개나리꽃이 정말 노래요.",
+        "target_surface": "노래요",
+        "expected_readings": [
+          "noraeyo"
+        ],
+        "actual_reading": "noraeyo",
+        "reading_correct": true,
+        "expected_lemmas": [
+          "노랗다"
+        ],
+        "actual_lemmas": [
+          "노래"
+        ],
+        "lemma_correct": false,
+        "expected_def_keywords": [
+          "yellow"
+        ],
+        "actual_definitions": [
+          "Song"
+        ],
+        "definition_hit": false,
+        "root_cause_bucket": "lemma_normalization_miss",
+        "diagnosis": "Reading matched ('noraeyo') but lemma ['노래'] missed expected ['노랗다']."
+      },
+      {
+        "case_id": "ho_ko_20",
+        "language": "ko",
+        "category": "irregular_s",
+        "sentence": "할아버지께서 직접 나무로 작은 집을 지었어요.",
+        "target_surface": "지었어요",
+        "expected_readings": [
+          "jieosseoyo"
+        ],
+        "actual_reading": "jieosseoyo",
+        "reading_correct": true,
+        "expected_lemmas": [
+          "짓다"
+        ],
+        "actual_lemmas": [
+          "지다"
+        ],
+        "lemma_correct": false,
+        "expected_def_keywords": [
+          "build",
+          "make",
+          "construct",
+          "compose"
+        ],
+        "actual_definitions": [
+          "To fade away, come off",
+          "Carry (on the back)",
+          "to stain (with coffee), commit a crime",
+          "Set (the sun)"
+        ],
+        "definition_hit": false,
+        "root_cause_bucket": "lemma_normalization_miss",
+        "diagnosis": "Reading matched ('jieosseoyo') but lemma ['지다'] missed expected ['짓다']."
+      },
+      {
+        "case_id": "ho_ko_22",
+        "language": "ko",
+        "category": "irregular_s",
+        "sentence": "설탕이 잘 녹도록 숟가락으로 천천히 저었어요.",
+        "target_surface": "저었어요",
+        "expected_readings": [
+          "jeoeosseoyo"
+        ],
+        "actual_reading": "jeoeosseoyo",
+        "reading_correct": true,
+        "expected_lemmas": [
+          "젓다"
+        ],
+        "actual_lemmas": [
+          "젓다"
+        ],
+        "lemma_correct": true,
+        "expected_def_keywords": [
+          "stir",
+          "row",
+          "wave"
+        ],
+        "actual_definitions": [
+          "To make a sign,gesticulate"
+        ],
+        "definition_hit": false,
+        "root_cause_bucket": "gloss_keyword_mismatch",
+        "diagnosis": "Dictionary glosses ['To make a sign,gesticulate'] lacked expected keywords ['stir', 'row', 'wave']."
+      }
+    ],
+    "rescued_by_modern_analyzer_count": 44,
+    "rescued_by_modern_analyzer_samples": [
+      {
+        "case_id": "ho_ja_02",
+        "language": "ja",
+        "category": "homograph",
+        "target_surface": "市場",
+        "legacy_reading": "うおいちば",
+        "modern_reading": "しじょう",
+        "legacy_lemmas": [
+          "魚市場"
+        ],
+        "modern_lemmas": [
+          "市場"
+        ]
+      },
+      {
+        "case_id": "ho_ja_03",
+        "language": "ja",
+        "category": "homograph",
+        "target_surface": "工夫",
+        "legacy_reading": "くふうして",
+        "modern_reading": "くふう",
+        "legacy_lemmas": [
+          "工夫"
+        ],
+        "modern_lemmas": [
+          "工夫"
+        ]
+      },
+      {
+        "case_id": "ho_ja_04",
+        "language": "ja",
+        "category": "homograph",
+        "target_surface": "大家",
+        "legacy_reading": "おおやさん",
+        "modern_reading": "おおや",
+        "legacy_lemmas": [
+          "大家さん"
+        ],
+        "modern_lemmas": [
+          "大家"
+        ]
+      },
+      {
+        "case_id": "ho_ja_08",
+        "language": "ja",
+        "category": "kanji_compound",
+        "target_surface": "確認",
+        "legacy_reading": "かくにんして",
+        "modern_reading": "かくにん",
+        "legacy_lemmas": [
+          "確認"
+        ],
+        "modern_lemmas": [
+          "確認"
+        ]
+      },
+      {
+        "case_id": "ho_ja_10",
+        "language": "ja",
+        "category": "kanji_compound",
+        "target_surface": "相談",
+        "legacy_reading": "そうだんした",
+        "modern_reading": "そうだん",
+        "legacy_lemmas": [
+          "相談"
+        ],
+        "modern_lemmas": [
+          "相談"
+        ]
+      },
+      {
+        "case_id": "ho_ja_11",
+        "language": "ja",
+        "category": "kanji_compound",
+        "target_surface": "説明",
+        "legacy_reading": "せつめいして",
+        "modern_reading": "せつめい",
+        "legacy_lemmas": [
+          "説明"
+        ],
+        "modern_lemmas": [
+          "説明"
+        ]
+      },
+      {
+        "case_id": "ho_ja_12",
+        "language": "ja",
+        "category": "kanji_compound",
+        "target_surface": "到着",
+        "legacy_reading": "とうちゃくした",
+        "modern_reading": "とうちゃく",
+        "legacy_lemmas": [
+          "到着"
+        ],
+        "modern_lemmas": [
+          "到着"
+        ]
+      },
+      {
+        "case_id": "ho_ja_14",
+        "language": "ja",
+        "category": "kanji_compound",
+        "target_surface": "安心",
+        "legacy_reading": "あんしんした",
+        "modern_reading": "あんしん",
+        "legacy_lemmas": [
+          "安心"
+        ],
+        "modern_lemmas": [
+          "安心"
+        ]
+      },
+      {
+        "case_id": "ho_ja_20",
+        "language": "ja",
+        "category": "kanji_compound",
+        "target_surface": "感謝",
+        "legacy_reading": "かんしゃしている",
+        "modern_reading": "かんしゃ",
+        "legacy_lemmas": [
+          "感謝"
+        ],
+        "modern_lemmas": [
+          "感謝"
+        ]
+      },
+      {
+        "case_id": "ho_ja_23",
+        "language": "ja",
+        "category": "conj_te_form",
+        "target_surface": "迷って",
+        "legacy_reading": "みちにまよって",
+        "modern_reading": "まよって",
+        "legacy_lemmas": [
+          "道に迷う"
+        ],
+        "modern_lemmas": [
+          "迷う",
+          "て"
+        ]
+      },
+      {
+        "case_id": "ho_ja_26",
+        "language": "ja",
+        "category": "conj_te_form",
+        "target_surface": "急いで",
+        "legacy_reading": "いそいで",
+        "modern_reading": "いそいで",
+        "legacy_lemmas": [
+          "急いで"
+        ],
+        "modern_lemmas": [
+          "急ぐ",
+          "で"
+        ]
+      },
+      {
+        "case_id": "ho_ja_27",
+        "language": "ja",
+        "category": "conj_passive",
+        "target_surface": "褒められて",
+        "legacy_reading": "ほうめられて",
+        "modern_reading": "ほめられて",
+        "legacy_lemmas": [
+          "褒",
+          "めら",
+          "れる"
+        ],
+        "modern_lemmas": [
+          "褒める",
+          "て"
+        ]
+      },
+      {
+        "case_id": "ho_ja_28",
+        "language": "ja",
+        "category": "conj_passive",
+        "target_surface": "叱られた",
+        "legacy_reading": "しかりられた",
+        "modern_reading": "しかられた",
+        "legacy_lemmas": [
+          "叱",
+          "られる"
+        ],
+        "modern_lemmas": [
+          "叱る"
+        ]
+      },
+      {
+        "case_id": "ho_ja_29",
+        "language": "ja",
+        "category": "conj_passive",
+        "target_surface": "盗まれた",
+        "legacy_reading": "とうまれた",
+        "modern_reading": "ぬすまれた",
+        "legacy_lemmas": [
+          "盗",
+          "まれ",
+          "た"
+        ],
+        "modern_lemmas": [
+          "盗む"
+        ]
+      },
+      {
+        "case_id": "ho_ja_30",
+        "language": "ja",
+        "category": "conj_passive",
+        "target_surface": "壊された",
+        "legacy_reading": "かいされた",
+        "modern_reading": "こわされた",
+        "legacy_lemmas": [
+          "壊",
+          "される"
+        ],
+        "modern_lemmas": [
+          "壊す"
+        ]
+      },
+      {
+        "case_id": "ho_ja_31",
+        "language": "ja",
+        "category": "conj_passive",
+        "target_surface": "誘われた",
+        "legacy_reading": "ゆうわれた",
+        "modern_reading": "さそわれた",
+        "legacy_lemmas": [
+          "誘",
+          "われる"
+        ],
+        "modern_lemmas": [
+          "誘う"
+        ]
+      },
+      {
+        "case_id": "ho_ja_32",
+        "language": "ja",
+        "category": "conj_passive",
+        "target_surface": "断られて",
+        "legacy_reading": "だんられて",
+        "modern_reading": "ことわられて",
+        "legacy_lemmas": [
+          "断",
+          "られる"
+        ],
+        "modern_lemmas": [
+          "断る",
+          "て"
+        ]
+      },
+      {
+        "case_id": "ho_ja_33",
+        "language": "ja",
+        "category": "conj_causative",
+        "target_surface": "驚かせた",
+        "legacy_reading": "おどろかせた",
+        "modern_reading": "おどろかせた",
+        "legacy_lemmas": [
+          "驚かせる"
+        ],
+        "modern_lemmas": [
+          "驚く"
+        ]
+      },
+      {
+        "case_id": "ho_ja_35",
+        "language": "ja",
+        "category": "conj_causative",
+        "target_surface": "黙らせた",
+        "legacy_reading": "もくらせた",
+        "modern_reading": "だまらせた",
+        "legacy_lemmas": [
+          "黙",
+          "ら",
+          "せる"
+        ],
+        "modern_lemmas": [
+          "黙る"
+        ]
+      },
+      {
+        "case_id": "ho_ja_36",
+        "language": "ja",
+        "category": "conj_causative",
+        "target_surface": "手伝わせた",
+        "legacy_reading": "てでんわせた",
+        "modern_reading": "てつだわせた",
+        "legacy_lemmas": [
+          "手",
+          "伝",
+          "わせ",
+          "た"
+        ],
+        "modern_lemmas": [
+          "手伝う"
+        ]
+      }
+    ]
+  },
+  "mandarin_client_vs_server_audit": {
+    "node_version": "v22.24.0",
+    "pinyin_pro_version": "3.29.5",
+    "total_cases": 50,
+    "exact_agreement_count": 43,
+    "exact_agreement_rate": 0.86,
+    "toneless_agreement_count": 45,
+    "toneless_agreement_rate": 0.9,
+    "client_reading_match_rate": 0.96,
+    "server_reading_match_rate": 0.92,
+    "client_minus_server_accuracy": {
+      "delta": 0.04,
+      "ci95_low": -0.06,
+      "ci95_high": 0.14,
+      "delta_pp": 4.0
+    },
+    "divergence_counts_by_type": {
+      "tone_difference_same_syllables": 2,
+      "server_maxmatch_span_overlap": 3,
+      "polyphone_syllable_divergence": 2
+    },
+    "divergences": [
+      {
+        "case_id": "ho_zh_11",
+        "category": "polyphone_hai",
+        "sentence": "外面下这么大雨，你还是留下来吃晚饭吧。",
+        "target_surface": "还是",
+        "expected_readings": [
+          "hái shi",
+          "hái shì"
+        ],
+        "client_pinyin_pro": "hái shì",
+        "server_cedict": "hái shi",
+        "client_matches_ground_truth": true,
+        "server_matches_ground_truth": true,
+        "divergence_type": "tone_difference_same_syllables"
+      },
+      {
+        "case_id": "ho_zh_20",
+        "category": "polyphone_yue",
+        "sentence": "周末晚上我和朋友去听了一场摇滚乐队的演出。",
+        "target_surface": "乐队",
+        "expected_readings": [
+          "yuè duì"
+        ],
+        "client_pinyin_pro": "yuè duì",
+        "server_cedict": "yáo gǔn yuè duì",
+        "client_matches_ground_truth": true,
+        "server_matches_ground_truth": false,
+        "divergence_type": "server_maxmatch_span_overlap"
+      },
+      {
+        "case_id": "ho_zh_27",
+        "category": "polyphone_zhao",
+        "sentence": "清晨推开窗户就能看见满天灿烂的朝霞。",
+        "target_surface": "朝霞",
+        "expected_readings": [
+          "zhāo xiá"
+        ],
+        "client_pinyin_pro": "zhāo xiá",
+        "server_cedict": "cháo xiá",
+        "client_matches_ground_truth": true,
+        "server_matches_ground_truth": false,
+        "divergence_type": "polyphone_syllable_divergence"
+      },
+      {
+        "case_id": "ho_zh_31",
+        "category": "polyphone_chuan",
+        "sentence": "关于这座古镇的民间传说至今仍在流传。",
+        "target_surface": "传说",
+        "expected_readings": [
+          "chuán shuō"
+        ],
+        "client_pinyin_pro": "chuán shuō",
+        "server_cedict": "mín jiān chuán shuō",
+        "client_matches_ground_truth": true,
+        "server_matches_ground_truth": false,
+        "divergence_type": "server_maxmatch_span_overlap"
+      },
+      {
+        "case_id": "ho_zh_33",
+        "category": "polyphone_chuan",
+        "sentence": "这个家族的酿酒手艺已经传承了五代人。",
+        "target_surface": "传承",
+        "expected_readings": [
+          "chuán chéng"
+        ],
+        "client_pinyin_pro": "zhuàn chéng",
+        "server_cedict": "chuán chéng",
+        "client_matches_ground_truth": false,
+        "server_matches_ground_truth": true,
+        "divergence_type": "polyphone_syllable_divergence"
+      },
+      {
+        "case_id": "ho_zh_34",
+        "category": "compound_3char",
+        "sentence": "周末我打算去市中心的历史博物馆参观新展览。",
+        "target_surface": "博物馆",
+        "expected_readings": [
+          "bó wù guǎn"
+        ],
+        "client_pinyin_pro": "bó wù guǎn",
+        "server_cedict": "lì shǐ bó wù guǎn",
+        "client_matches_ground_truth": true,
+        "server_matches_ground_truth": false,
+        "divergence_type": "server_maxmatch_span_overlap"
+      },
+      {
+        "case_id": "ho_zh_49",
+        "category": "idiom_conversational",
+        "sentence": "他嘴上说不在乎，其实心里早就一清二楚了。",
+        "target_surface": "一清二楚",
+        "expected_readings": [
+          "yī qīng èr chǔ"
+        ],
+        "client_pinyin_pro": "yì qīng èr chǔ",
+        "server_cedict": "yī qīng èr chǔ",
+        "client_matches_ground_truth": false,
+        "server_matches_ground_truth": true,
+        "divergence_type": "tone_difference_same_syllables"
+      }
+    ]
+  }
+}

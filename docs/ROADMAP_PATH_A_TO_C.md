@@ -14,7 +14,8 @@ This document codifies the product and evidence plan for **PinyinStream**:
 | **`v3.0.0` – `v3.1.0`** | Shipped | Multi-language CJK foundation (`fugashi`, `kiwipiepy`, `JMdict`, `KengDic`), Rust/Tauri v2 desktop companion, initial 65-case NLP regression suite |
 | **`v3.2.0`** | Shipped | P0/P1 AppSec lockdown (origin allowlist, LAN Bearer auth, SSRF/CRLF guards, zero-CVE `zod` v4), universal custom player support (`allFrames`, sticky per-origin opt-in, open Shadow DOM), wire-contract parity, fixed desktop release uploads |
 | **`v3.2.1`** | Shipped | Sol & Astra audit remediation: dictionary de-contamination (real dicts always beat fallbacks), JMdict `<re_restr>`/`<stagk>`/`<stagr>`/`<pos>` parsing, Korean NFC + nasalization/palatalization/aspiration, publication-grade eval harness (`corpus_cer`, `inference_rtf` vs `pipeline_rtf`, `wer=None` for ZH/JA, decode-failure gating, paired bootstrap 95% CIs, provenance hashing), `autoSearchCaptions=false` privacy alignment, honest docs |
-| **`v3.3.0`** | **Next (Evidence & Distribution Release)** | Held-out CJK OST-ASR benchmark (FLEURS + synthetic music SNR + real lookahead deadline hit-rate), held-out 2×2 NLP factorial ablations, Extension-Only zero-install onboarding polish, and Mozilla AMO + Chrome Web Store listings |
+| **`v3.3.0`** | **Shipped (Evidence & Distribution Release)** | 11,880-run held-out CJK OST-ASR benchmark (`$0.75` Modal), Ryzen 5 2600 lookahead deadline sweep, 150-sentence 0%-overlap 2×2 NLP factorial, closed-loop Silero VAD & 60s lookahead tuning, self-contained bundled-`uv` Tauri installers, draggable/fullscreen vertical subtitle positioning, Typst Research Brief PDF, HF dataset card & repeatable 10-video/20-tester validation protocols |
+| **`v4.0`** | **Planned Future Track (Collaborative)** | Arabic (`ar`) MSA-first pack (RTL/Bidi rendering, unsplit cursive ligatures, contextual *tashkeel*/transliteration, root/clitic morphology + open lexicon, `faster-whisper` ASR + 4-language `ar_eg` OST-SNR benchmark) — built with real Arabic-learning testers |
 
 ---
 
@@ -70,14 +71,22 @@ Convert Mandarin learners into active users in **under 90 seconds** via an **Ext
 | **Mandarin (`zh`)** | **Primary (Production)** | `pinyin-pro` (in-browser) + `CC-CEDICT` | `CC-CEDICT` (`121k` entries + HSK) | Works extension-only on captioned YouTube/Netflix + full sidecar ASR/clipping |
 | **Japanese (`ja`)** | **Experimental Pack** | `fugashi` (MeCab) + `unidic-lite` Furigana `<ruby>` | `JMdict` (`461k` entries w/ `<re_restr>`/`<stagk>`/`<stagr>`/`<pos>` + JLPT) | Requires local sidecar for dictionary/Furigana and ASR |
 | **Korean (`ko`)** | **Experimental Pack** | `kiwipiepy` + NFC Revised Romanization (liaison, assimilation, nasalization, palatalization, aspiration) | `KengDic` (`106k` entries + TOPIK) | Requires local sidecar for lemmatization/glosses and ASR |
+| **Arabic (`ar` — MSA)** | **Planned (`v4.0`)** | RTL/Bidi caption layer + contextual *tashkeel* / transliteration (TBD) | Open Arabic–English lexicon + root/clitic analyzer (TBD) | Scoped to Modern Standard Arabic first; requires `faster-whisper` (`SenseVoiceSmall` lacks Arabic) |
 | **Cantonese (`yue`)** | **Explicitly Cut** | — | — | **Cut from active roadmap** (no Jyutping / `CC-Canto` pack planned). `SenseVoiceSmall` retains raw `yue` ASR support as an unsupported toggle, but active engineering stays focused on Mandarin core + Experimental JA/KO. |
 
 ---
 
-## Path D: Comprehensible Input (`v4+` Parking Lot)
+## Path D: `v4.0` Arabic (MSA) & Comprehensible Input (Future Parking Lot)
 
 > Deferred until `v3.3.0` held-out benchmarks and AMO/CWS store listings ship.
 
+### D1. `v4.0` Arabic (`ar`) — MSA-First Collaborative Track
+*Motivation: Strong learner demand with real Arabic-learning friends available for authentic viewing-list testing and dialect feedback.*
+1. [ ] **Extension-Only MSA MVP (`dir="rtl"` + Bidi-Safe UI):** Add `direction: "ltr" | "rtl"` to `LanguageInfo` (`src/core/languages/types.ts`), isolate Latin transliteration/glosses inside `<bdi>`/`dir="ltr"`, keep whole Arabic words unsplit so cursive ligatures never break, and ship word-level hover lookup on captioned Arabic YouTube/news first.
+2. [ ] **Morphology, Clitics & Optional *Tashkeel* Spike:** Integrate root/lemma/clitic stripping (e.g., `وبكتابه` → `و + ب + كتاب + ه`) + optional contextual diacritization (*tashkeel*) / Latin transliteration, backed by an open Arabic–English lexicon and validated on real learner-sourced sentences (explicitly noting MSA vs. dialect limits).
+3. [ ] **`faster-whisper` Routing & 4-Language Benchmark:** Route `ar` to `faster-whisper` (since `SenseVoiceSmall` only covers `zh/ja/ko/yue/en`), switch cue chunking in `languages.py` from CJK char caps to word-count caps, and optionally add `google/fleurs` (`ar_eg`) into the music-interference SNR benchmark harness.
+
+### D2. Comprehensible Input
 1. [ ] **Personal Known-Word Graph + Fading Scaffolding:** Local SQLite mastery state (`unknown` → `learning` → `known`) synced from Anki to fade Pinyin/Furigana on already-known words.
 2. [ ] **True `i+1` Sentence Scorer & Auto-Mining:** Flag lookahead lines with 1 unknown target word and queue clips to `clips/vault.db`.
 3. [ ] **Adaptive Playback Physics:** Optional blind-first reveal and cue-locked `R` replay with pre-roll.

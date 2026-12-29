@@ -47,7 +47,7 @@ from .setup_api import build_setup_status
 from .tab_audio import TabAudioDecoder, TabAudioPipeline
 from .transcriber import EngineChoice
 
-SIDECAR_VERSION = "3.2.1"
+SIDECAR_VERSION = "3.3.0"
 SCHEMA_VERSION = 2
 MAX_CLIENT_QUEUE_SIZE = 64
 

@@ -5,6 +5,8 @@
 
   let currentStep = 1;
   let tokenRevealed = false;
+  let startInFlight = false;
+  let lastAutoExpandedError = null;
   let cachedTokenInfo = {
     available: false,
     token: null,
@@ -27,6 +29,10 @@
     sidecar_model: null,
     sidecar_detail: null,
     sidecar_owned: false,
+    runtime_bundled: false,
+    startup_phase: "idle",
+    last_error: null,
+    last_log_tail: [],
   };
 
   const el = (id) => document.getElementById(id);
@@ -105,6 +111,12 @@
         active_ws_clients: activeWsClients,
         sidecar_model: null,
         sidecar_detail: detail,
+        runtime_bundled: false,
+        startup_phase: sidecarRunning
+          ? (modelsReady ? "ready" : "downloading_models")
+          : "idle",
+        last_error: null,
+        last_log_tail: [],
         os_platform: navigator.platform.toLowerCase().includes("mac")
           ? "macos"
           : navigator.platform.toLowerCase().includes("win")
@@ -223,15 +235,50 @@
     };
     el("platformSubtitle").textContent = platformMap[status.os_platform] || platformMap.other;
 
+    const phase = status.startup_phase || (status.sidecar_running ? "ready" : "idle");
+    const isBusyPhase =
+      phase === "bootstrapping_runtime" ||
+      phase === "downloading_models" ||
+      phase === "starting_server";
+    const isErrorPhase = phase === "error" && !status.sidecar_running;
+
     const globalPill = el("globalPill");
     globalPill.classList.toggle("live", status.sidecar_running);
-    el("globalPillText").textContent = status.sidecar_running
-      ? "Local Engine Online (:8766)"
-      : "Local Engine Offline";
+    if (status.sidecar_running) {
+      el("globalPillText").textContent = status.models_ready
+        ? "Local Engine Online (:8766)"
+        : "Downloading Models (:8766)";
+    } else if (phase === "bootstrapping_runtime") {
+      el("globalPillText").textContent = "Bootstrapping Runtime…";
+    } else if (phase === "downloading_models") {
+      el("globalPillText").textContent = "Downloading Models…";
+    } else if (phase === "starting_server") {
+      el("globalPillText").textContent = "Starting Local Engine…";
+    } else if (isErrorPhase) {
+      el("globalPillText").textContent = "Engine Startup Failed";
+    } else {
+      el("globalPillText").textContent = "Local Engine Offline";
+    }
 
+    const runtimeBadge = el("runtimeBadgeChip");
+    if (status.runtime_bundled) {
+      runtimeBadge.className = "chip emerald";
+      runtimeBadge.textContent = "Bundled uv Runtime ✓";
+    } else {
+      runtimeBadge.className = "chip muted";
+      runtimeBadge.textContent = "System uv Fallback";
+    }
+
+    const phaseHeadlines = {
+      bootstrapping_runtime: "Bootstrapping Local Runtime…",
+      downloading_models: "Downloading Local AI Models…",
+      starting_server: "Starting Local Server…",
+      error: "Engine Failed to Start",
+    };
     el("engineHeadline").textContent = status.sidecar_running
       ? "Local Sidecar Running"
-      : "Sidecar Not Started";
+      : (phaseHeadlines[phase] || "Sidecar Not Started");
+
     const versionChip = el("engineVersionChip");
     if (status.sidecar_running && status.sidecar_version) {
       versionChip.className = "chip emerald";
@@ -239,22 +286,102 @@
     } else if (status.sidecar_running) {
       versionChip.className = "chip muted";
       versionChip.textContent = "Version unreported";
+    } else if (isBusyPhase) {
+      versionChip.className = "chip orange";
+      versionChip.textContent = "Starting";
+    } else if (isErrorPhase) {
+      versionChip.className = "chip orange";
+      versionChip.textContent = "Error";
     } else {
       versionChip.className = "chip muted";
       versionChip.textContent = "Offline";
     }
 
+    const phaseDetails = {
+      bootstrapping_runtime:
+        "Provisioning Python 3.12 and sidecar packages via uv (first run takes ~1–2 min; zero system Python or Git needed)…",
+      downloading_models:
+        "Downloading SenseVoiceSmall-int8, Silero VAD, and offline CC-CEDICT…",
+      starting_server: "Waiting for local engine /health check on 127.0.0.1:8766…",
+      error:
+        "Startup interrupted. Inspect the error details below and click Retry Engine.",
+    };
     el("engineDetail").textContent = status.sidecar_running
       ? (status.sidecar_detail || "Verified pinyin-stream-sidecar on 127.0.0.1:8766")
-      : "Click Start Local Engine to launch PinyinStream locally.";
+      : (phaseDetails[phase] || "Click Start Local Engine to launch PinyinStream locally.");
 
     const startBtn = el("startSidecarBtn");
+    const retryBtn = el("retrySidecarBtn");
     if (status.sidecar_running) {
       startBtn.textContent = "Running Locally ✓";
       startBtn.disabled = true;
+      retryBtn.classList.add("is-collapsed");
+      retryBtn.disabled = false;
+    } else if (isBusyPhase || startInFlight) {
+      startBtn.textContent = "Starting…";
+      startBtn.disabled = true;
+      retryBtn.classList.add("is-collapsed");
+    } else if (isErrorPhase) {
+      startBtn.textContent = "Start Local Engine";
+      startBtn.disabled = false;
+      retryBtn.classList.remove("is-collapsed");
+      retryBtn.disabled = false;
     } else {
       startBtn.textContent = "Start Local Engine";
       startBtn.disabled = false;
+      retryBtn.classList.add("is-collapsed");
+    }
+
+    const progressWrap = el("startupProgressWrap");
+    if (isBusyPhase || (startInFlight && !status.sidecar_running)) {
+      progressWrap.classList.remove("is-collapsed");
+      const progressLabels = {
+        bootstrapping_runtime: "Phase 1/3 — Bootstrapping Python 3.12 & sidecar runtime",
+        downloading_models: "Phase 2/3 — Downloading SenseVoiceSmall-int8 & dictionaries",
+        starting_server: "Phase 3/3 — Starting local HTTP/WebSocket server (:8766)",
+      };
+      const progressChips = {
+        bootstrapping_runtime: "Bootstrapping",
+        downloading_models: "Downloading",
+        starting_server: "Starting",
+      };
+      el("startupPhaseLabel").textContent =
+        progressLabels[phase] || "Preparing local sidecar runtime…";
+      el("startupPhaseChip").textContent = progressChips[phase] || "Starting";
+    } else {
+      progressWrap.classList.add("is-collapsed");
+    }
+
+    const errorBox = el("startupErrorBox");
+    const errorText = el("startupErrorText");
+    if (isErrorPhase && status.last_error) {
+      errorBox.classList.remove("is-collapsed");
+      errorText.textContent = status.last_error;
+    } else {
+      errorBox.classList.add("is-collapsed");
+      errorText.textContent = "";
+    }
+
+    const logLines = Array.isArray(status.last_log_tail) ? status.last_log_tail : [];
+    const logsDetails = el("startupLogsDetails");
+    const logsCountChip = el("startupLogsCountChip");
+    const logTailEl = el("startupLogTail");
+    if (logLines.length > 0 || isErrorPhase) {
+      logsDetails.classList.remove("is-collapsed");
+      logsCountChip.textContent = `${logLines.length} ${logLines.length === 1 ? "line" : "lines"}`;
+      logTailEl.textContent =
+        logLines.length > 0
+          ? logLines.join("\n")
+          : "No process output captured before exit.";
+      logTailEl.scrollTop = logTailEl.scrollHeight;
+      if (isErrorPhase && status.last_error && status.last_error !== lastAutoExpandedError) {
+        logsDetails.open = true;
+        lastAutoExpandedError = status.last_error;
+      }
+    } else {
+      logsDetails.classList.add("is-collapsed");
+      logsCountChip.textContent = "0 lines";
+      logTailEl.textContent = "";
     }
 
     const asrReady = status.sidecar_running && status.models_ready;
@@ -377,21 +504,30 @@
     }
   });
 
-  el("startSidecarBtn").addEventListener("click", async () => {
+  async function triggerSidecarLaunch(commandName) {
+    if (startInFlight) {
+      return;
+    }
+    startInFlight = true;
     const btn = el("startSidecarBtn");
+    const retryBtn = el("retrySidecarBtn");
     btn.disabled = true;
+    retryBtn.disabled = true;
     btn.textContent = "Starting…";
     try {
-      const outcome = await invokeCommand("start_sidecar");
+      const outcome = await invokeCommand(commandName);
       setToast(`Sidecar status: ${outcome || "started"}`);
-      await pollStatus();
-      await refreshPairingToken();
     } catch (err) {
       setToast(`Could not start sidecar: ${err}`);
-      btn.disabled = false;
-      btn.textContent = "Start Local Engine";
+    } finally {
+      startInFlight = false;
+      await pollStatus();
+      await refreshPairingToken();
     }
-  });
+  }
+
+  el("startSidecarBtn").addEventListener("click", () => triggerSidecarLaunch("start_sidecar"));
+  el("retrySidecarBtn").addEventListener("click", () => triggerSidecarLaunch("restart_sidecar"));
 
   el("copyTokenBtn").addEventListener("click", async () => {
     await refreshPairingToken();

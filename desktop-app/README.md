@@ -12,18 +12,32 @@ Native Menu-Bar / System-Tray companion app and 4-step guided onboarding wizard 
   4. **All Set:** 1-click minimize to Menu Bar / System Tray.
 - **Branded Assets & Styled macOS `.dmg`:** Zero-dependency generator (`scripts/generate-assets.mjs`) creates multi-resolution app icons (`32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, `icon.ico`) and a `1320x800` Retina macOS `.dmg` drag-and-drop background (`src-tauri/assets/dmg-background.png`).
 
-## Sidecar Resolution & Pairing Token
+## Zero-Prerequisite Self-Contained Runtime
 
-- **Sidecar lookup order:**
+Release installers (`.exe`, `.dmg`, `.AppImage`, `.deb`) are **100% self-contained for end users** — requiring **zero system Python, Git, `uv`, or FFmpeg**:
+
+- **Bundled `uv` + `uvx` binary:** Built by `.github/workflows/release-desktop.yml` from the pinned official `uv 0.6.14` release archive (SHA-256 verified) and packaged into the Tauri bundle (`resources/bin/uv(.exe)` and `resources/bin/uvx(.exe)`). `uv` automatically provisions isolated Python 3.12 on first launch.
+- **Bundled sidecar wheel & zero-`git` fallback:** Release builds stage the pure-Python `pinyin_stream_sidecar-3.2.1-py3-none-any.whl` inside `resources/wheel/` (and attach it to the GitHub Release). When no local checkout or bundled wheel is present, the fallback uses the pinned HTTPS tag archive (`https://github.com/maz00z/pinyin-stream/archive/refs/tags/v3.2.1.tar.gz#subdirectory=asr-sidecar`) — never `git+https://` — so `git` is never required on the user's machine.
+- **Bundled FFmpeg:** `asr-sidecar` pulls `imageio-ffmpeg`, so no system `ffmpeg` install is needed.
+- **Live Startup Telemetry:** Child `stdout`/`stderr` streams into a bounded 40-line ring buffer that drives live phase indicators (`bootstrapping_runtime` → `downloading_models` → `starting_server` → `ready` / `error`), expandable logs, and 1-click **Retry Engine** recovery in Step 1.
+
+## Sidecar & Runtime Resolution
+
+- **`uv` / `uvx` binary resolution order:**
+  1. Bundled inside Tauri app resources (`<resource_dir>/resources/bin/uv(.exe)` / `uvx(.exe)`)
+  2. OS AppData bin (`%LOCALAPPDATA%\PinyinStream\bin\uv(.exe)` on Windows; `~/Library/Application Support/PinyinStream/bin/uv` on macOS; `$XDG_DATA_HOME/pinyinstream/bin/uv` on Linux)
+  3. System `PATH` fallback
+- **Sidecar package lookup order:**
   1. `PINYINSTREAM_DEV_SIDECAR_DIR` environment variable (explicit local checkout override for development)
-  2. Bundled companion runtime directory alongside the desktop executable or OS AppData
-  3. Pinned `uvx` fallback (`git+https://github.com/maz00z/pinyin-stream.git@v3.2.1#subdirectory=asr-sidecar`)
+  2. Bundled `asr-sidecar/` source directory alongside the executable or OS AppData
+  3. Bundled `resources/wheel/pinyin_stream_sidecar-*.whl` executed via `uvx --python 3.12 --from <wheel> pinyin-stream`
+  4. Pinned zero-`git` HTTPS archive fallback (`https://github.com/maz00z/pinyin-stream/archive/refs/tags/v3.2.1.tar.gz#subdirectory=asr-sidecar`)
 - **Pairing token (`auth.token`) paths:**
   - **Windows:** `%LOCALAPPDATA%\PinyinStream\auth.token`
   - **macOS:** `~/Library/Application Support/PinyinStream/auth.token`
   - **Linux:** `$XDG_DATA_HOME/pinyinstream/auth.token` (or `~/.local/share/pinyinstream/auth.token`)
 
-## Prerequisites
+## Build-From-Source Prerequisites (Developers Only)
 
 - **Rust** (`rustup` / `cargo` 1.77+)
 - **Node.js** 20+ (only needed for `@tauri-apps/cli` and `scripts/generate-assets.mjs`)

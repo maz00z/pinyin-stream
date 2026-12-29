@@ -168,6 +168,8 @@ export const UserSettingsSchema = z.object({
   pinyinMode: PinyinDisplayModeSchema.default("pinyin_hanzi"),
   toneColors: z.boolean().default(true),
   subtitleOffsetSec: z.number().finite().min(-30).max(30).default(0),
+  overlayBottomPct: z.number().finite().min(2).max(85).default(14),
+  fullscreenOverlayBottomPct: z.number().finite().min(2).max(85).default(24),
   autoSearchCaptions: z.boolean().default(false),
   allowTranslatedCaptions: z.boolean().default(false),
   liveAsrEnabled: z.boolean().default(true),

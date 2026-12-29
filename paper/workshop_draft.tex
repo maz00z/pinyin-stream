@@ -1,0 +1,234 @@
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[margin=0.72in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{caption}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+\captionsetup{font=small,labelfont=bf}
+
+\title{\textbf{Can Local ASR Keep Up? Measuring CJK Speech Recognition Under Music Interference, VAD Chopping, and Subtitle Deadlines}}
+\author{
+  PinyinStream Contributors\\
+  \texttt{https://github.com/maz00z/pinyin-stream}
+}
+\date{December 29, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Clean read-speech leaderboards poorly predict how local automatic speech recognition (ASR) pipelines fail when subtitling music-heavy East Asian video. We present a reproducible, copyright-clean empirical study comprising 11,880 paired Mandarin (\texttt{zh}), Japanese (\texttt{ja}), and Korean (\texttt{ko}) ASR evaluations on Google FLEURS utterances mixed with OpenSLR-17 MUSAN instrumental music across six signal-to-music ratios (Clean to $-5$\,dB), a consumer-CPU speculative lookahead benchmark on a 2018 AMD Ryzen~5 2600, and an uncontaminated $2\times 2$ CJK morphological NLP ablation ($N=150$, 0\% fallback overlap). Four findings overturn common local-ASR engineering heuristics: (1) aggressive 4.0\,s Silero VAD segmentation degrades pooled CJK corpus CER by $+9.48$\,pp at $+5$\,dB and $+17.13$\,pp at $0$\,dB ($p<0.0001$)---far outweighing model selection or filtering; (2) 4-thread CPU \texttt{SenseVoiceSmall-int8} beats NVIDIA A10G \texttt{Whisper large-v3-turbo} on Mandarin at every noise tier ($-2.83$\,pp at $+5$\,dB, $-5.22$\,pp at $0$\,dB, $-8.48$\,pp at $-5$\,dB), whereas \texttt{large-v3-turbo} wins on Japanese and Korean through $0$\,dB; (3) FFmpeg bandpass and dynamic loudness normalization (\texttt{dynaudnorm}) yield null pooled gain ($+0.03$\,pp at $+5$\,dB, $p=0.794$) and significantly degrade Japanese ($+0.35$ to $+0.47$\,pp, $p<0.05$); and (4) speculative lookahead achieves 100.0\% subtitle deadline hits on a 2018 CPU at 402.6\,MB peak RSS, while exposing 88.0\% wasted compute under seeks at a 120\,s horizon versus 62.5\% at 30\,s. All data scripts, pinned digests, and 11,880 raw records (executed for \$0.75 cloud compute) are openly released under CC-BY-4.0 / MIT.
+\end{abstract}
+
+\section{Introduction}
+Language learners increasingly rely on local, privacy-preserving browser companions to generate interactive CJK captions (Pinyin, Furigana, Revised Romanization, and dictionary glosses) over uncaptioned video streams without uploading copyrighted media or paying per-minute cloud ASR fees. Unlike laboratory read-speech benchmarks, video subtitling combines three simultaneous stressors: continuous background music, upstream Voice Activity Detection (VAD) chunking, and strict real-time playback deadlines on modest consumer CPUs.
+
+We evaluate these stressors end-to-end in PinyinStream (\texttt{v3.3.0}), isolating (i)~model robustness across calibrated music interference for \texttt{SenseVoiceSmall-int8}~\cite{an2024funaudiollm} versus \texttt{faster-whisper} \texttt{small} and \texttt{large-v3-turbo}~\cite{radford2023whisper}, (ii)~a four-way FFmpeg pre-filtering ablation, (iii)~the accuracy cost of 4.0\,s Silero VAD chunking, (iv)~consumer-CPU speculative lookahead deadlines and seek waste, and (v)~an uncontaminated $2\times 2$ factorial ablation of downstream CJK morphological analyzers~\cite{mccann2020fugashi}.
+
+\section{Experimental Methodology}
+
+\subsection{Copyright-Clean Datasets and Active-Speech Mixing}
+To avoid redistributing copyrighted drama audio, we pair two CC-BY-4.0 public corpora pinned by SHA-256 digests:
+\begin{itemize}
+  \item \textbf{Speech:} Google FLEURS \texttt{test} split~\cite{conneau2022fleurs} (Hugging Face commit \texttt{70bb2e84b976b7e960aa89f1c648e09c59f894dd}), configs \texttt{cmn\_hans\_cn} (\texttt{zh}, 4,198 ref chars), \texttt{ja\_jp} (\texttt{ja}, 6,319 chars), and \texttt{ko\_kr} (\texttt{ko}, 5,843 chars); 120 deduplicated utterances per language (360 total, 16,360 pooled chars, \texttt{seed=20261229}).
+  \item \textbf{Music:} Eight instrumental-only (\texttt{vocals=N}) tracks from OpenSLR-17 MUSAN \texttt{music/fma}~\cite{snyder2015musan} spanning blues, jazz, rock/folk, and pop/electronica (mid-band energy ratios $0.016$--$0.816$; dynamic CVs $0.174$--$0.733$).
+\end{itemize}
+
+Speech power $P_s$ is measured exclusively over 20\,ms active frames (10\,ms hop, 16\,kHz) exceeding $-35$\,dB relative to peak frame RMS so utterance-edge silence cannot bias SNR. Each utterance is paired with the exact same deterministic music track and sample offset across all six SNRs (Clean, $+20$, $+10$, $+5$, $0$, $-5$\,dB):
+\begin{equation}
+  \alpha = \sqrt{\frac{P_s}{P_m \cdot 10^{r/10}}}, \qquad x_{\text{raw}} = s + \alpha m,
+\end{equation}
+with linear peak normalization to $0.99$ whenever $\max|x_{\text{raw}}| > 0.99$ to prevent clipping distortion.
+
+\subsection{Evaluation Matrix, Scoring, and Statistics}
+Across 99 parallel Modal workers (6,575.4 worker-seconds processing 40.8\,hours of audio; total estimated cost \$0.7484), we ran 11,880 paired ASR inferences with zero failed decodes:
+\begin{enumerate}
+  \item \textbf{Exp 1 (Model $\times$ SNR, 6,480 runs):} \texttt{SenseVoiceSmall-int8} (\texttt{sherpa-onnx} 2.0.4, CPU 4 threads), \texttt{faster-whisper small}, and \texttt{faster-whisper large-v3-turbo} (\texttt{ctranslate2} 4.9.5, \texttt{int8\_float16}, \texttt{beam\_size=1}, NVIDIA A10G) across 3 languages $\times$ 6 SNRs (\texttt{audio\_filter="none"}, reference boundaries).
+  \item \textbf{Exp 2 (4-Way Filter Ablation, 4,320 new / 5,760 paired):} \texttt{none}, \texttt{bandpass} (\texttt{highpass=f=80,lowpass=f=7600}), \texttt{dynaudnorm} (\texttt{f=150:g=15:p=0.9}), and \texttt{speech} (\texttt{bandpass+dynaudnorm}) on \texttt{SenseVoiceSmall-int8} at Clean, $+10$, $+5$, $0$\,dB.
+  \item \textbf{Exp 3 (Production 4.0\,s Silero VAD, 1,080 runs):} Pre-\texttt{v3.3.0} Silero VAD (\texttt{threshold=0.45}, \texttt{min\_silence=0.22\,s}, \texttt{min\_speech=0.20\,s}, \texttt{max\_speech=4.0\,s}, drop $<0.18$\,s) before \texttt{SenseVoiceSmall-int8} at Clean, $+5$, $0$\,dB.
+\end{enumerate}
+
+References and hypotheses undergo Unicode \texttt{NFKC}, lowercasing, punctuation/symbol stripping, and OpenCC \texttt{t2s} Traditional$\to$Simplified conversion on Mandarin so Whisper Traditional Hanzi outputs are not miscounted as acoustic errors (without \texttt{t2s}, Clean Mandarin \texttt{Whisper small} jumps from 12.10\% to 21.89\% raw NFKC CER). All confidence intervals and two-sided $p$-values use 10,000-resample paired bootstrap (\texttt{seed=42}) at the \texttt{utterance\_id} level.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{../docs/benchmarks/assets/cer_vs_snr.png}
+  \caption{Corpus CER (\%) across calibrated active-speech signal-to-music ratios (Clean to $-5$\,dB) on $n=120$ paired Google FLEURS utterances per language (360 total) mixed with OpenSLR-17 MUSAN instrumental music. Shaded ribbons show 10,000-resample paired bootstrap 95\% CIs.}
+  \label{fig:cer_snr}
+\end{figure*}
+
+\section{Empirical Results}
+
+\subsection{Experiment 1: Model Robustness Across Music SNRs}
+Table~\ref{tab:exp1} and Figure~\ref{fig:cer_snr} summarize Corpus CER across all 18 language--SNR cells. Two sharp cross-lingual divergences emerge:
+\begin{itemize}
+  \item \textbf{Mandarin CPU beats GPU across all SNRs:} Four-thread CPU \texttt{SenseVoiceSmall-int8} outperforms A10G \texttt{Whisper large-v3-turbo} at every Mandarin SNR, with paired advantages widening under louder music: $-1.05$\,pp Clean ($p=0.0886$), $-1.98$\,pp at $+10$\,dB ($p=0.0002$), $-2.83$\,pp at $+5$\,dB ($p<0.0001$), $-5.22$\,pp at $0$\,dB ($p<0.0001$), and $-8.48$\,pp at $-5$\,dB ($p=0.0002$).
+  \item \textbf{Japanese and Korean favor \texttt{large-v3-turbo} through $0$\,dB:} At $+5$\,dB, \texttt{large-v3-turbo} lowers CER by $-3.48$\,pp in Japanese ($p<0.0001$) and $-4.24$\,pp in Korean ($p<0.0001$). At $-5$\,dB, pooled CJK converges slightly in favor of \texttt{SenseVoiceSmall-int8} (24.17\% vs 25.86\%, $p=0.0516$).
+  \item \textbf{\texttt{Whisper small} collapses below $+5$\,dB:} At $-5$\,dB, \texttt{Whisper small} reaches 45.23\% pooled CER (50.00\% ZH) with 41/360 empty hypotheses (16 ZH, 3 JA, 22 KO) and 8.55\% Japanese insertion rate, versus 1/360 empty for \texttt{SenseVoiceSmall-int8} and 0/360 for \texttt{large-v3-turbo}.
+\end{itemize}
+
+\begin{table*}[t]
+  \centering
+  \small
+  \caption{Experiment 1: Corpus CER (\%) across active-speech music SNRs (\texttt{audio\_filter="none"}, reference boundaries, $n=120$/language, 360 pooled). RTF denotes mean end-to-end pipeline RTF at $+5$\,dB.}
+  \label{tab:exp1}
+  \begin{tabular}{llrrrrrrr}
+    \toprule
+    \textbf{Lang} & \textbf{Model (Runtime)} & \textbf{Clean} & \textbf{+20\,dB} & \textbf{+10\,dB} & \textbf{+5\,dB} & \textbf{0\,dB} & \textbf{$-$5\,dB} & \textbf{RTF} \\
+    \midrule
+    ZH & \texttt{SenseVoiceSmall-int8} (CPU 4T) & \textbf{7.05} & \textbf{7.38} & \textbf{8.27} & \textbf{10.03} & \textbf{14.94} & \textbf{27.68} & 0.0606 \\
+    ZH & \texttt{Whisper large-v3-turbo} (A10G) & 8.10 & 8.29 & 10.24 & 12.86 & 20.15 & 36.16 & 0.0272 \\
+    ZH & \texttt{Whisper small} (A10G) & 12.10 & 13.27 & 15.84 & 19.37 & 30.06 & 50.00 & 0.0236 \\
+    \midrule
+    JA & \texttt{SenseVoiceSmall-int8} (CPU 4T) & 7.66 & 7.88 & 8.59 & 9.73 & 12.63 & \textbf{21.47} & 0.0540 \\
+    JA & \texttt{Whisper large-v3-turbo} (A10G) & \textbf{5.05} & \textbf{5.14} & \textbf{5.40} & \textbf{6.25} & \textbf{8.97} & 21.92 & 0.0217 \\
+    JA & \texttt{Whisper small} (A10G) & 13.39 & 13.58 & 15.78 & 17.82 & 23.20 & 43.57 & 0.0191 \\
+    \midrule
+    KO & \texttt{SenseVoiceSmall-int8} (CPU 4T) & 8.39 & 8.57 & 9.17 & 10.80 & 15.08 & 24.58 & 0.0525 \\
+    KO & \texttt{Whisper large-v3-turbo} (A10G) & \textbf{4.98} & \textbf{5.08} & \textbf{5.51} & \textbf{6.55} & \textbf{10.32} & \textbf{22.71} & 0.0221 \\
+    KO & \texttt{Whisper small} (A10G) & 8.27 & 8.54 & 10.27 & 12.07 & 19.94 & 43.59 & 0.0190 \\
+    \midrule
+    Pooled & \texttt{SenseVoiceSmall-int8} (CPU 4T) & 7.76 & 8.00 & 8.72 & 10.19 & 14.10 & \textbf{24.17} & 0.0557 \\
+    Pooled & \texttt{Whisper large-v3-turbo} (A10G) & \textbf{5.81} & \textbf{5.93} & \textbf{6.68} & \textbf{8.06} & \textbf{12.32} & 25.86 & 0.0237 \\
+    Pooled & \texttt{Whisper small} (A10G) & 11.23 & 11.70 & 13.83 & 16.16 & 23.80 & 45.23 & 0.0206 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\subsection{Experiment 2: Negative Result on FFmpeg Audio Filtering}
+Across 5,760 paired evaluations on \texttt{SenseVoiceSmall-int8} (Figure~\ref{fig:filter}), no FFmpeg filter yielded a statistically significant accuracy gain in any language or SNR. On pooled CJK ($n=360$), \texttt{speech} (\texttt{bandpass+dynaudnorm}) produced $+0.12$\,pp Clean ($p=0.207$), $+0.10$\,pp at $+10$\,dB ($p=0.283$), $+0.03$\,pp at $+5$\,dB ($p=0.794$), and $+0.07$\,pp at $0$\,dB ($p=0.576$). Moreover, \texttt{bandpass} significantly hurt Clean pooled CER ($+0.26$\,pp $[+0.09, +0.43]$, $p=0.0034$), while \texttt{speech} significantly degraded Japanese at $+10$\,dB ($+0.35$\,pp, $p=0.036$), $+5$\,dB ($+0.35$\,pp, $p=0.033$), and $0$\,dB ($+0.47$\,pp, $p=0.012$). Attenuating high-frequency sibilants near 7.6\,kHz and pumping music gain during pauses via \texttt{dynaudnorm} actively harmed recognition.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{../docs/benchmarks/assets/filter_ablation.png}
+  \caption{Experiment 2: Paired $\Delta$ Corpus CER (\texttt{filter} $-$ \texttt{none}, pp; negative is better) on \texttt{SenseVoiceSmall-int8} with 95\% bootstrap CIs.}
+  \label{fig:filter}
+\end{figure}
+
+\subsection{Experiment 3: The 4.0\,s Silero VAD Catastrophe}
+Table~\ref{tab:vad} demonstrates that pre-\texttt{v3.3.0} Silero VAD (\texttt{threshold=0.45}, \texttt{max\_speech=4.0\,s}) dominated total pipeline error: $+3.70$\,pp Clean, $+9.48$\,pp at $+5$\,dB, and $+17.13$\,pp at $0$\,dB (all $p<0.0001$). Hard 4\,s truncation fragmented utterances into 2.10--2.63 segments while music-suppressed speech probabilities dropped 36--45\% of utterance audio, driving pooled deletions from 4.80\% to 20.82\% (30.98\% in Korean) and causing 23/360 complete dropouts at $0$\,dB.
+
+\begin{table}[t]
+  \centering
+  \scriptsize
+  \caption{Experiment 3: Production 4.0\,s Silero VAD vs reference boundaries on \texttt{SenseVoiceSmall-int8} (all paired $\Delta$ significant at $p<0.0001$).}
+  \label{tab:vad}
+  \begin{tabular}{llrrrr}
+    \toprule
+    \textbf{Scope} & \textbf{SNR} & \textbf{Ref} & \textbf{4s VAD} & \textbf{$\Delta$ CER (pp)} & \textbf{Del \%} \\
+    \midrule
+    ZH (120) & +5\,dB & 10.03 & 18.06 & +8.03 $[+5.5, +10.8]$ & 9.98 \\
+    ZH (120) & 0\,dB & 14.94 & 30.01 & +15.08 $[+11.3, +19.2]$ & 20.56 \\
+    JA (120) & +5\,dB & 9.73 & 19.01 & +9.27 $[+6.3, +12.7]$ & 7.18 \\
+    JA (120) & 0\,dB & 12.63 & 26.16 & +13.53 $[+9.6, +17.8]$ & 11.60 \\
+    KO (120) & +5\,dB & 10.80 & 21.55 & +10.75 $[+8.0, +13.9]$ & 15.47 \\
+    KO (120) & 0\,dB & 15.08 & 37.58 & +22.51 $[+18.0, +27.3]$ & 30.98 \\
+    \midrule
+    Pooled & Clean & 7.76 & 11.47 & +3.70 $[+3.1, +4.4]$ & 3.92 \\
+    Pooled & +5\,dB & 10.19 & 19.67 & +9.48 $[+7.8, +11.3]$ & 10.86 \\
+    Pooled & 0\,dB & 14.10 & 31.23 & +17.13 $[+14.7, +19.8]$ & 20.82 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Consumer-CPU Lookahead Deadlines and Seek Waste}
+On a 2018 AMD Ryzen~5 2600 (6 cores, 4 ASR threads, Windows 10) over a 609.14\,s Mandarin FLEURS timeline (87.9\% speech density), the real lookahead pipeline achieved \textbf{100.0\% caption deadline hit rate} (0 misses) across all four horizons (15\,s, 30\,s, 60\,s, 120\,s) at 402.59\,MB overall peak RSS (Table~\ref{tab:lookahead}, Figure~\ref{fig:lookahead}). However, under mid-video seek stress (5 uncached + 2 warm-cache jumps, 15\,s dwell), a 120\,s horizon wasted 88.0\% of speculatively transcribed audio (770/875\,s), motivating our reduction of the default horizon to 60\,s (minimum continuous RTF 0.0677, TTFC 1.13\,s) with horizon-scaled sliver guards for 30\,s/15\,s configurations.
+
+\begin{table}[t]
+  \centering
+  \scriptsize
+  \caption{Consumer CPU lookahead horizon trade-off (AMD Ryzen 5 2600, 4 threads; 100.0\% deadline hits on all rows).}
+  \label{tab:lookahead}
+  \begin{tabular}{rrrrrrr}
+    \toprule
+    \textbf{Hor.} & \textbf{Chunks} & \textbf{TTFC} & \textbf{RTF} & \textbf{RSS} & \textbf{Seek p50/p95} & \textbf{Waste} \\
+    \midrule
+    15\,s & 58 & 0.64\,s & 0.0896 & 382.8\,MB & 0.92 / 1.25\,s & 50.0\% \\
+    30\,s & 29 & 1.33\,s & 0.0749 & 395.6\,MB & 1.24 / 2.05\,s & 62.5\% \\
+    60\,s & 18 & 1.13\,s & \textbf{0.0677} & 401.0\,MB & 1.42 / 1.71\,s & 80.0\% \\
+    120\,s & 16 & 1.55\,s & 0.0729 & 401.9\,MB & 1.33 / 1.80\,s & 88.0\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{../docs/benchmarks/assets/lookahead_deadlines.png}
+  \caption{Consumer-CPU lookahead horizon trade-off on an AMD Ryzen~5 2600 (4 CPU threads): continuous cold-start playback (left) vs mid-video seek waste and recovery latency (right).}
+  \label{fig:lookahead}
+\end{figure}
+
+\subsection{Uncontaminated $2\times 2$ CJK NLP Factorial Ablation}
+On a newly constructed $N=150$ held-out sentence suite (50/language) with programmatically verified 0\% overlap against built-in fallback vocabularies, crossing \texttt{analyzer\_mode} $\times$ \texttt{dictionary\_source} (Table~\ref{tab:nlp}) confirms that modern morphological analyzers (\texttt{fugashi}~\cite{mccann2020fugashi} + \texttt{unidic-lite}; \texttt{kiwipiepy}) add $+44.0$\,pp $[+26.0, +62.0]$ gloss coverage in Japanese and $+36.0$\,pp $[+22.0, +50.0]$ in Korean over legacy analyzers given real dictionaries (\texttt{CC-CEDICT} 121,902; \texttt{JMdict} V2 461,423; \texttt{KengDic} 106,231), rescuing 44 cases at 0.521\,ms median (1.400\,ms p99) lookup latency. A Mandarin parity audit between browser \texttt{pinyin-pro} (v3.29.5) and server \texttt{CC-CEDICT} ($n=50$) measured 86.0\% exact (90.0\% toneless) agreement, with 96.0\% vs 92.0\% ground-truth reading match ($+4.0$\,pp $[-6.0, +14.0]$).
+
+\begin{table}[t]
+  \centering
+  \scriptsize
+  \caption{Uncontaminated $2\times 2$ CJK NLP factorial ablation ($N=150$, 0\% fallback overlap; latency across 3,000 timed lookups).}
+  \label{tab:nlp}
+  \begin{tabular}{llrrrr}
+    \toprule
+    \textbf{Cell} & \textbf{Lang} & \textbf{Read} & \textbf{Lemma} & \textbf{Gloss} & \textbf{p50/p99} \\
+    \midrule
+    Legacy + FB & All & 56.7\% & 12.7\% & 0.0\% & 0.21 / 2.84 \\
+    Legacy + Real & All & 82.0\% & 64.7\% & 64.7\% & 0.18 / 1.54 \\
+    Modern + FB & All & 66.0\% & 64.0\% & 0.0\% & 0.59 / 1.61 \\
+    \midrule
+    Modern + Real & ZH & 92.0\% & 88.0\% & 88.0\% & 0.13 / 0.29 \\
+    Modern + Real & JA & 98.0\% & 92.0\% & 92.0\% & 0.72 / 1.57 \\
+    Modern + Real & KO & 100.0\% & 96.0\% & 94.0\% & 0.62 / 1.16 \\
+    \textbf{Modern + Real} & \textbf{All} & \textbf{96.7\%} & \textbf{92.0\%} & \textbf{91.3\%} & \textbf{0.52 / 1.40} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Closed-Loop Production Fixes and Limitations}
+Translating these measurements directly into PinyinStream \texttt{v3.3.0} (\texttt{lookahead.py}), we relaxed Silero VAD defaults (\texttt{threshold} $0.45\to 0.30$, \texttt{min\_silence} $0.22\to 0.35$\,s, \texttt{max\_speech} $4.0\to 12.0$\,s), retained \texttt{audio\_filter="none"}, lowered \texttt{LOOKAHEAD\_HORIZON\_SEC} from 120\,s to 60\,s with horizon-scaled sliver guards, and documented language-aware model routing (\texttt{SenseVoiceSmall-int8} on CPU for Mandarin; \texttt{Whisper large-v3-turbo} on GPU for Japanese/Korean).
+
+\textbf{Limitations.} (1)~FLEURS consists of clean studio read speech rather than spontaneous, overlapping drama dialogue; absolute real-world CERs will be higher. (2)~MUSAN tracks are strictly instrumental (\texttt{vocals=N}) and linearly mixed, omitting vocal OST ballads and side-chain ducking. (3)~Whisper models used greedy \texttt{beam\_size=1} on A10G GPUs while \texttt{SenseVoiceSmall-int8} ran on 4 CPU threads, capturing practical deployment footprints rather than iso-hardware FLOPs. (4)~The relaxed 12.0\,s VAD fix is unit-tested locally but not yet re-swept on Modal. (5)~Our held-out NLP suite ($n=50$/language) is modest in size, and no external human learner study has yet been conducted.
+
+\section*{AI-Assisted Disclosure}
+AI coding and writing assistants were used for implementation scaffolding, test generation, and prose editing. All experimental design, data splits, statistical analyses, citations, and final claims were independently verified by the author.
+
+\begin{thebibliography}{5}
+\bibitem{conneau2022fleurs}
+A.~Conneau, M.~Ma, S.~Khanuja, Y.~Zhang, V.~Axelrod, S.~Dalmia, J.~Riesa, C.~Rivera, and A.~Bapna.
+\newblock FLEURS: Few-shot Learning Evaluation of Universal Representations of Speech.
+\newblock In \emph{IEEE Spoken Language Technology Workshop (SLT)}, 2022. arXiv:2205.12446.
+
+\bibitem{snyder2015musan}
+D.~Snyder, G.~Chen, and D.~Povey.
+\newblock MUSAN: A Music, Speech, and Noise Corpus.
+\newblock arXiv:1510.08484 (OpenSLR SLR17, CC-BY-4.0), 2015.
+
+\bibitem{an2024funaudiollm}
+K.~An, Q.~Chen, C.~Deng, Z.~Du, C.~Gao, Z.~Gao, Y.~Gu, T.~He, H.~Hu, K.~Hu, S.~Ji, Y.~Li, Z.~Li, H.~Lu, H.~Luo, X.~Lv, B.~Ma, Z.~Ni, C.~Song, J.~Shi, X.~Tong, C.~Wang, H.~Wang, Q.~Wang, X.~Wang, Y.~Xiang, Z.~Yan, S.~Zhang, Z.~Zhang, and Z.~Zhao.
+\newblock FunAudioLLM: Voice Understanding and Generation Foundation Models for Natural Interaction Between Humans and LLMs.
+\newblock arXiv:2407.04051, 2024.
+
+\bibitem{radford2023whisper}
+A.~Radford, J.~W. Kim, T.~Xu, G.~Brockman, C.~McLeavey, and I.~Sutskever.
+\newblock Robust Speech Recognition via Large-Scale Weak Supervision.
+\newblock In \emph{ICML}, 2023. arXiv:2212.04356.
+
+\bibitem{mccann2020fugashi}
+P.~O. McCann.
+\newblock fugashi, a Tool for Tokenizing Japanese in Python.
+\newblock In \emph{Proceedings of the Second Workshop for NLP Open Source Software (NLP-OSS)}, EMNLP, pp.~44--51, 2020. arXiv:2010.06858.
+\end{thebibliography}
+
+\end{document}

@@ -2,6 +2,29 @@
 
 All notable changes to **PinyinStream** are documented in this file.
 
+## [3.3.0] - 2026-12-29
+
+### Empirical Benchmarks & Statistical Verification
+- **11,880-Run CJK Music-Interference ASR Benchmark (`benchmarks/`, `docs/benchmarks/results/asr_summary.json`):** Executed a copyright-clean, fully reproducible Modal sweep (`99` workers, `$0.75` compute, `146,871s` audio, `0` failed decodes) crossing `360` Google FLEURS `test` utterances (`120` ZH / `120` JA / `120` KO, CC-BY-4.0) with `8` instrumental (`vocals=N`) OpenSLR-17 MUSAN tracks (CC-BY-4.0) across 6 active-speech RMS SNRs (`Clean, +20, +10, +5, 0, -5 dB`):
+  - **Model comparison:** CPU 4-thread `SenseVoiceSmall-int8` outperformed NVIDIA A10G `faster-whisper large-v3-turbo` on Mandarin across all noisy SNRs (`-2.83 pp` at `+5 dB`, `-5.22 pp` at `0 dB`, `-8.48 pp` at `-5 dB`, all `p <= 0.0002`), while `Whisper large-v3-turbo` led on Japanese and Korean from Clean through `0 dB`.
+  - **FFmpeg filter ablation (`5,760` paired evals):** Documented an honest negative result — `speech` (`bandpass + dynaudnorm`) produced a null pooled effect at `+5 dB` (`+0.03 pp`, `p = 0.794`) and degraded Japanese across noisy SNRs (`+0.35` to `+0.47 pp`, `p < 0.05`); default stays `audio_filter="none"`.
+  - **Silero VAD ablation (`1,080` runs):** Isolated production `4.0s`-capped Silero VAD (`threshold=0.45`) as the largest noisy-speech error bottleneck (`+9.48 pp` pooled CER at `+5 dB`, `+17.13 pp` at `0 dB`, `23/360` empty dropouts).
+- **Local Hardware Lookahead Horizon Sweep (`benchmarks/lookahead_deadline_bench.py`, `docs/benchmarks/results/lookahead_results.json`):** Benchmarked `15s / 30s / 60s / 120s` horizons on an AMD Ryzen 5 2600 (4 CPU threads, `SenseVoiceSmall-int8`) across `300s` continuous playback + 7-jump seek stress (`100.0%` caption deadline hit rate, `0.000s` p95 lateness, `402.6 MB` overall peak RSS, `0.068` pipeline RTF at `60s`), exposing `1.285×` sliver overlap amplification at `15s` and `88.0%` scrub waste at `120s`.
+- **150-Sentence Strictly Zero-Overlap 2×2 NLP Factorial (`asr-sidecar/evals/heldout_nlp_suite.json`, `docs/benchmarks/results/nlp_ablation.json`):** Verified `0` overlap against all fallback dictionaries with 20-pass calibrated timing (`3,000` lookups/cell) — `91.3%` overall gloss coverage (`+64.7 pp` dict + `+26.7 pp` analyzer) at `0.521 ms` p50 / `1.400 ms` p99, uncovering a `-16.0 pp` legacy `JMdict` greedy-absorption failure, `86.0%` (`43/50`) Mandarin client (`pinyin-pro`) vs. server (`CC-CEDICT`) exact agreement, and a complete 13-case failure taxonomy.
+
+### Closed-Loop Production & CI Improvements
+- **Draggable & Configurable Subtitle Vertical Positioning (`src/content/subtitles.ts`, `public/popup.html`, `src/core/schemas.ts`):** Added a trusted-pointer vertical drag handle (`event.isTrusted`) plus persistent normal (`overlayBottomPct`, default `14%`) and fullscreen (`fullscreenOverlayBottomPct`, default `24%`) vertical position sliders (`2%–85%`) synced across `fullscreenchange` transitions.
+- **Softened Silero VAD Defaults:** Updated production Silero VAD defaults from `threshold=0.45, max_speech_duration=4.0s` to `threshold=0.30, max_speech_duration=12.0s` in response to Experiment 3's music-SNR deletion findings.
+- **Tuned `60s` Default Lookahead Horizon + Proportional Sliver Guard:** Lowered default lookahead horizon from `120s` to `60s` and scaled the lookahead sliver guard proportionally to horizon length to prevent both `15s` overlap amplification and `120s` scrub waste.
+- **Linux CI Compatibility Fix:** Fixed `windows_explorer_resolver` cross-platform compilation/test gating on Linux CI runners.
+
+### Truly Self-Contained Desktop Companion (`desktop-app/`, `.github/workflows/release-desktop.yml`)
+- **Zero-Prerequisite Installers (Windows, macOS, Linux):** Bundled SHA-256-verified `uv 0.6.14` (`uv`/`uvx`) binaries and the prebuilt `pinyin_stream_sidecar` `.whl` directly into release packages (`.exe`, `.dmg`, `.AppImage`, `.deb`), with a pinned zero-`git` HTTPS tag-archive fallback so end users never need Python, Git, `uv`, or FFmpeg installed.
+- **Live 3-Phase Startup Progress UI:** Streamed child `stdout`/`stderr` into a bounded 40-line ring buffer driving live `<progress>` phases (`bootstrapping_runtime` → `downloading_models` → `starting_server` → `ready` / `error`), expandable startup logs, and 1-click **Retry Engine** recovery.
+
+### Publication & Validation Artifacts
+- Added [`docs/RESEARCH_REPORT.md`](docs/RESEARCH_REPORT.md), compiled Typst [`docs/benchmarks/PinyinStream_Research_Brief_v3.3.pdf`](docs/benchmarks/PinyinStream_Research_Brief_v3.3.pdf), Hugging Face CC-BY-4.0 dataset card, `workshop_draft.tex`, [`docs/COMPATIBILITY_SUITE.md`](docs/COMPATIBILITY_SUITE.md), [`docs/USER_STUDY_PROTOCOL.md`](docs/USER_STUDY_PROTOCOL.md), rewritten Staff-level [`docs/WEBSITE_CASE_STUDY.md`](docs/WEBSITE_CASE_STUDY.md), and master [`docs/benchmarks/SCORECARD.md`](docs/benchmarks/SCORECARD.md).
+
 ## [3.2.1] - 2026-12-29
 
 ### NLP De-Contamination, Phonology & Dictionary Fidelity

@@ -1,62 +1,53 @@
-# CJK Linguistic Regression & Benchmark Scorecard
+# PinyinStream `v3.3.0` Master Benchmark Scorecard
 
-> **Scope & Honesty Notice:** The 65-case suite (`asr-sidecar/evals/golden_nlp_suite.json`) is a **CJK Linguistic Regression Suite** designed to catch tokenization, lemmatization, reading, and dictionary regressions. It is **not** an unbiased held-out SOTA benchmark. Full held-out FLEURS + synthetic music-SNR OST-ASR benchmarks and held-out 2×2 NLP factorial ablations are the primary deliverable of **`v3.3.0`**.
-
----
-
-## Self-Audit & Retraction of `v3.1.0` Framing
-
-During our `v3.2.1` scientific audit (Sol & Astra reviews), we identified two methodological defects in how `v3.1.0` results were previously reported:
-
-1. **Fallback Overlay Contamination (`44/45` JA/KO overlap):**
-   - In `v3.1.0`, `JapaneseDictionary._merge_entries()` and `KoreanDictionary.load_from_lines()` called `merged.update(fallback)` *after* loading `JMdict` / `KengDic`, allowing built-in `_FALLBACK_JA_ROWS` / `_FALLBACK_KO_ROWS` entries to overwrite real downloaded dictionary entries.
-   - Across our 65-case suite, **`22/23`** Japanese targets and **`22/22`** Korean targets (**`44/45`** = `97.8%`) overlapped the fallback table (`9/20` for Mandarin).
-   - **Fix in `v3.2.1`:** Real downloaded dictionaries (`CC-CEDICT`, `JMdict` V2 with `<re_restr>`/`<stagk>`/`<stagr>`/`<pos>`, `KengDic`) now **always win** on merge (`setdefault` only fills missing keys), and `run_nlp_eval()` supports `disable_fallback=True` for uncontaminated ablations.
-2. **Misleading `"40% faster"` Latency Claim (Retracted):**
-   - Comparing `v3.0.0_baseline.json` vs. `v3.1.0_sota.json`: overall median (`p50`) latency actually **increased from `0.1216 ms` to `0.4558 ms` (`+275%`)**, and Korean `p50` rose from `0.1195 ms` to `0.4342 ms` (`+263%`), because full morphological analyzers (`fugashi` / `kiwipiepy`) do real work per sentence.
-   - Overall `p99` dropped from `1.624 ms` to `0.973 ms` primarily because a single `2.312 ms` Korean regex-stemmer outlier disappeared — not because typical per-sentence execution got 40% faster.
-   - **Action:** The `"40% faster"` and `"100% SOTA"` claims have been permanently removed from `README.md`, `ROADMAP_PATH_A_TO_C.md`, and `STORE_LISTING.md`.
+Central index of all empirical benchmarks, statistical protocols, limitations, charts, and machine-readable artifacts for **PinyinStream `v3.3.0`**.
 
 ---
 
-## `v3.2.1` De-Contaminated 2×2 Factorial Ablation (65-Case Regression Suite)
+## Artifact Index
 
-Run on real downloaded dictionaries (`cedict_ts.u8`, `JMdict_e.gz` V2 index, `kengdic.tsv`) via `run_nlp_eval()` with `analyzer_mode ∈ {"legacy", "modern"}` and `disable_fallback ∈ {False, True}`:
+### Reports & Documentation
+| Document | Purpose |
+| :--- | :--- |
+| [**Empirical Research Report (`docs/RESEARCH_REPORT.md`)**](../RESEARCH_REPORT.md) | Complete technical report covering all three `v3.3.0` empirical studies and closed-loop production fixes |
+| [**Typeset Research Brief (`PinyinStream_Research_Brief_v3.3.pdf`)**](PinyinStream_Research_Brief_v3.3.pdf) | Compiled Typst research brief with headline tables and publication figures |
+| [**ASR Music-Interference Scorecard (`ASR_SCORECARD.md`)**](ASR_SCORECARD.md) | Full 11,880-run FLEURS × MUSAN model, filter, and Silero VAD tables with 10,000-resample paired bootstrap CIs |
+| [**CJK NLP Regression Suite (`NLP_REGRESSION.md`)**](NLP_REGRESSION.md) | Deterministic 65-case regression suite (reclassified from `v3.1.0` following the `v3.2.1` self-audit) |
+| [**Evaluation Methodology (`METHODOLOGY.md`)**](METHODOLOGY.md) | Corpus vs. macro CER, OpenCC `t2s`, WER applicability, inference vs. pipeline RTF, decode-failure gating, and bootstrap CI rules |
+| [**Limitations & Threats to Validity (`LIMITATIONS.md`)**](LIMITATIONS.md) | Explicit scope boundaries (synthetic vs. live OST mixes, timestamp subdivision, pending post-fix VAD re-sweep, unexecuted user study) |
+| [**1-Command Reproduction Guide (`benchmarks/README.md`)**](../../benchmarks/README.md) | Modal cloud sweep + local analysis commands from pinned CC-BY-4.0 FLEURS and MUSAN datasets |
 
-### Pure Downloaded Dictionaries Only (`disable_fallback=True`, Zero Fallback Vocabulary)
+### Verified Figures (`docs/benchmarks/assets/`)
+- [**`cer_vs_snr.png`**](assets/cer_vs_snr.png) — Corpus CER (%) across 6 background-music SNRs (`Clean` to `-5 dB`) for `SenseVoiceSmall-int8` (CPU 4T), `Whisper large-v3-turbo` (A10G), and `Whisper small` (A10G) across ZH, JA, and KO.
+- [**`pareto_cer_vs_rtf.png`**](assets/pareto_cer_vs_rtf.png) — Accuracy (`CER`) vs. speed (`pipeline_rtf`) Pareto frontier across models and languages.
+- [**`filter_ablation.png`**](assets/filter_ablation.png) — 4-way FFmpeg audio filter ablation (`none`, `bandpass`, `dynaudnorm`, `speech`) showing null pooled gain and Japanese degradation.
+- [**`lookahead_deadlines.png`**](assets/lookahead_deadlines.png) — Local AMD Ryzen 5 2600 horizon sweep (`15s / 30s / 60s / 120s`): overlap amplification, pipeline RTF, seek recovery, and scrub waste.
+- [**`nlp_factorial.png`**](assets/nlp_factorial.png) — Uncontaminated 150-sentence 2×2 NLP factorial (`legacy` vs `modern` × `fallback_only` vs `real_dict`) with `0` fallback overlap.
 
-| Language | Backend (`legacy` → `modern`) | Dict Entries | Fallback Overlap in Suite | Reading Match | Lemma Hit | Gloss Keyword Coverage | p50 (ms) | p99 (ms) |
-| :--- | :--- | ---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`zh`** | `cedict-maxmatch` (unchanged) | 121,902 | 9/20 | 100.0% → 100.0% | 95.0% → 95.0% | 95.0% → 95.0% | 0.076 → 0.072 | 0.123 → 0.115 |
-| **`ja`** | `pykakasi+jmdict-maxmatch` → `fugashi-unidic+jmdict` | 461,423 | 22/23 | 73.9% → 100.0% | 73.9% → 100.0% | 69.6% → 100.0% | 0.792 → 0.756 | 1.219 → 0.973 |
-| **`ko`** | `regex-stemmer+kengdic` → `kiwipiepy+kengdic` | 106,231 | 22/22 | 100.0% → 100.0% | 63.6% → 100.0% | 63.6% → 100.0% | 0.136 → 0.410 | 2.443 → 0.571 |
-
-> **Key empirical finding (`disable_fallback=True`):**
-> - **Japanese & Korean hold `100.0%` (`23/23` JA, `22/22` KO) on pure downloaded `JMdict` (V2) and `KengDic` with ZERO fallback entries**, proving the morphological gains come from `fugashi` + `kiwipiepy` + JMdict restriction parsing rather than hardcoded fallback rows.
-> - **Mandarin drops from `100.0%` to `95.0%` (`19/20`)** when fallback is disabled: `zh_01` (`手冲`, pour-over coffee) is genuinely absent from upstream `CC-CEDICT` and only matches when the 1-entry fallback supplement (`121,903` entries) is active.
-> - **Korean `p50` latency is ~3× higher with `kiwipiepy` (`0.136 ms` → `0.410 ms`)**, while remaining sub-millisecond (`0.571 ms` p99).
-
-### Paired Bootstrap 95% Confidence Intervals (`modern` − `legacy`, `disable_fallback=True`, 10,000 Resamples, `seed=42`)
-
-| Scope | Metric | Point Delta | 95% Bootstrap CI |
-| :--- | :--- | :---: | :---: |
-| **Overall (`n=65`)** | Reading Match Rate | `+9.2 pp` | `[+3.1 pp, +16.9 pp]` |
-| **Overall (`n=65`)** | Lemma Hit Rate | `+21.5 pp` | `[+12.3 pp, +32.3 pp]` |
-| **Overall (`n=65`)** | Gloss Keyword Coverage | `+23.1 pp` | `[+13.8 pp, +33.8 pp]` |
-| **`ja` (`n=23`)** | Reading Match Rate | `+26.1 pp` | `[+8.7 pp, +43.5 pp]` |
-| **`ja` (`n=23`)** | Lemma Hit Rate | `+26.1 pp` | `[+8.7 pp, +43.5 pp]` |
-| **`ja` (`n=23`)** | Gloss Keyword Coverage | `+30.4 pp` | `[+13.0 pp, +47.8 pp]` |
-| **`ko` (`n=22`)** | Lemma Hit Rate | `+36.4 pp` | `[+18.2 pp, +59.1 pp]` |
-| **`ko` (`n=22`)** | Gloss Keyword Coverage | `+36.4 pp` | `[+18.2 pp, +59.1 pp]` |
-| **Overall (`n=65`)** | Mean Latency Delta | `+0.045 ms` | `[-0.059 ms, +0.117 ms]` |
+### Machine-Readable Ground-Truth Results (`docs/benchmarks/results/`)
+- [`asr_summary.json`](results/asr_summary.json) & [`asr_results.jsonl.gz`](results/asr_results.jsonl.gz) (`11,880` rows, `0` failures)
+- [`environment.json`](environment.json) (dataset commit SHA, Parquet & track SHA-256 digests, model SHA-256 hashes, 99 Modal worker telemetry records)
+- [`lookahead_results.json`](results/lookahead_results.json) (AMD Ryzen 5 2600 `15s/30s/60s/120s` continuous + seek-stress telemetry)
+- [`nlp_ablation.json`](results/nlp_ablation.json) (`150`-case zero-overlap factorial, 20-pass calibrated latencies, Mandarin client-vs-server audit, 13-case failure taxonomy)
 
 ---
 
-## Upcoming `v3.3.0` Held-Out Benchmarks
+## Headline Verified Numbers (`v3.3.0`)
 
-The `v3.2.1` evaluation harness (`asr_sidecar/evals.py`) now implements the statistical and engineering primitives required for `v3.3.0` (see [`METHODOLOGY.md`](METHODOLOGY.md)):
-- **Held-Out CJK OST-ASR Benchmark:** Public FLEURS speech mixed at controlled music SNRs (`clean`, `+10 dB`, `+5 dB`, `0 dB`) across `SenseVoiceSmall-int8` and `faster-whisper` with 4-way audio filter ablation (`none`, `bandpass`, `dynaudnorm`, `speech`), reporting corpus CER, macro CER, Sub/Del/Ins rates, spaced Korean WER, `inference_rtf`, and end-to-end `pipeline_rtf`.
-- **Lookahead Deadline Hit-Rate:** Real-world buffering latency and playhead on-time delivery metrics across CPU and CUDA hosts.
-- **Held-Out NLP Generalization Corpus:** Larger non-overlapping CJK sentence sample evaluated strictly under `disable_fallback=True`.
+| Study Pillar | Scope & Hardware | Primary Verified Metrics | Closed-Loop Engineering Impact |
+| :--- | :--- | :--- | :--- |
+| **1. CJK Music-Interference ASR (`cjk_asr_v1`)** | `11,880` paired runs (`360` Google FLEURS × `8` MUSAN `vocals=N` tracks × 6 SNRs), `99` Modal workers (`$0.75`, `0` failures) | **ZH:** CPU `SenseVoiceSmall-int8` beats A10G `Whisper large-v3-turbo` across all noisy SNRs (`10.03%` vs `12.86%` at `+5 dB`, **`-2.83 pp*`**; `14.94%` vs `20.15%` at `0 dB`, **`-5.22 pp*`**; `27.68%` vs `36.16%` at `-5 dB`, **`-8.48 pp*`**). **JA/KO:** `Whisper large-v3-turbo` leads Clean–`0 dB` (`-2.61` to `-4.76 pp*`). | Kept CPU `SenseVoiceSmall-int8` as zero-GPU Mandarin default; retained optional GPU Whisper for JA/KO users. |
+| **1b. FFmpeg Filter Ablation** | `5,760` paired evals (`none`, `bandpass`, `dynaudnorm`, `speech`) on `SenseVoiceSmall-int8` | **`speech` (`bandpass+dynaudnorm`):** null pooled effect at `+5 dB` (**`+0.03 pp`**, `[-0.16, +0.23]`, `p = 0.794`); degrades Japanese across `+10/+5/0 dB` (**`+0.35` to `+0.47 pp*`**). `bandpass` alone hurts Clean pooled speech (`+0.26 pp*`). | Kept `audio_filter="none"` as the default; treated `speech` strictly as opt-in diagnostic flag. |
+| **1c. Production `4.0s` Silero VAD Ablation** | `1,080` runs (`Clean`, `+5 dB`, `0 dB`) on `SenseVoiceSmall-int8` | Production `4.0s` VAD (`threshold=0.45`) added **`+3.70 pp*`** Clean, **`+9.48 pp*`** at `+5 dB` (deletions `3.7% → 10.9%`), and **`+17.13 pp*`** at `0 dB` (deletions `4.8% → 20.8%`, `23/360` empty dropouts; ZH `+15.08 pp*`, KO `+22.51 pp*`). | Softened production Silero VAD defaults in `v3.3.0` to `threshold=0.30`, `max_speech_duration=12.0s`. |
+| **2. Local Hardware Lookahead Sweep** | AMD Ryzen 5 2600 (6C/12T, 4 ASR threads), `50` FLEURS `cmn_hans_cn` utterances (`300s` play + 7-jump seek stress) | At **`60s` horizon:** **`100.0%`** deadline hit rate (`0.000s` p95 lateness), **`0.068`** (`0.0677`) pipeline RTF, **`402.6 MB`** overall peak RSS (`401.0 MB` at `60s`), `1.134s` TTFUC, `1.417s` p50 / `1.713s` p95 cold seek, `0.012 ms` warm seek. Exposed `1.285×` overlap amplification at `15s` and `88.0%` scrub waste at `120s`. | Tuned default lookahead horizon from `120s` → **`60s`** and made the sliver guard proportional to horizon in `v3.3.0`. |
+| **3. Zero-Overlap 2×2 NLP Factorial** | `150` held-out sentences (`50` ZH / `50` JA / `50` KO), `asserted_zero_overlap=true`, `3,000` timed lookups/cell | **`modern + real_dict` (`disable_fallback=True`):** **`91.3%`** overall gloss coverage (`88.0%` ZH, `92.0%` JA, `94.0%` KO; **`+64.7 pp`** dict + **`+26.7 pp`** analyzer), **`96.7%`** reading, **`92.0%`** lemma, **`0.521 ms` p50** (`[0.508, 0.534]`) / **`1.400 ms` p99**. Legacy `JMdict` max-match degraded JA reading by **`-16.0 pp`** (greedy absorption). ZH client (`pinyin-pro`) vs server (`CC-CEDICT`) exact agreement: **`86.0%`** (`43/50`). `13/150` failures cataloged. | Validated `fugashi` + `kiwipiepy` + real-dict merge precedence; documented all 13 residual failure cases for future lexicon/segmentation work. |
 
-See [`NLP_REGRESSION.md`](NLP_REGRESSION.md) for the complete 4-cell factorial breakdown and failure diagnostics.
+*\*Statistically significant at `p < 0.05` (10,000-resample paired bootstrap, `seed=42`).*
+
+---
+
+## Historical Self-Audit Record (`v3.1.0` → `v3.2.1`)
+
+During our `v3.2.1` audit, we retracted two flawed `v3.1.0` claims on the original 65-case suite (`asr-sidecar/evals/golden_nlp_suite.json`):
+1. **Fallback dictionary leakage (`44/45` JA/KO overlap):** Built-in fallback rows previously overwrote real downloaded `JMdict`/`KengDic` entries. Fixed in `v3.2.1` so real dictionaries always win on merge (`setdefault` only fills missing keys), and the 65-case suite was permanently reclassified as the deterministic regression suite in [`NLP_REGRESSION.md`](NLP_REGRESSION.md).
+2. **Retracted `"40% faster"` claim:** Overall `p50` latency rose `+275%` (`0.1216 ms → 0.4558 ms`) when moving from regex/`pykakasi` to `fugashi`/`kiwipiepy`, even though `p99` dropped from an outlier (`1.624 ms → 0.973 ms`). Calibrated 20-pass latency distributions with 95% bootstrap CIs are now reported in [`nlp_ablation.json`](results/nlp_ablation.json).

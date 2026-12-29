@@ -3,15 +3,29 @@
 **Local-First Mandarin Video Immersion Engine for Firefox & Chrome (with Experimental Japanese & Korean Packs).**
 
 [![CI](https://github.com/maz00z/pinyin-stream/actions/workflows/ci.yml/badge.svg)](https://github.com/maz00z/pinyin-stream/actions/workflows/ci.yml)
-![Release](https://img.shields.io/badge/release-v3.2.1-0ea5e9.svg)
+![Release](https://img.shields.io/badge/release-v3.3.0-0ea5e9.svg)
 ![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Browsers](https://img.shields.io/badge/browsers-Firefox%20%7C%20Chrome%20%7C%20Brave%20%7C%20Edge-orange.svg)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)
 ![Local First](https://img.shields.io/badge/API%20cost-%240%20Local--First-10b981.svg)
 
-PinyinStream enhances native Chinese subtitles on **YouTube and Netflix** directly in your browser (zero install required), and pairs with an optional local Python sidecar to add **VOD lookahead speech recognition**, **offline hover dictionaries**, and **1-key Anki scene clipping** on compatible uncaptioned HTTP / `yt-dlp` VOD sources. Everything runs locally on your machine with `$0` API costs and zero cloud telemetry.
+PinyinStream enhances native Chinese subtitles on **YouTube and Netflix** directly in your browser (zero install required), and pairs with an optional self-contained desktop companion to add **speculative VOD lookahead speech recognition**, **offline hover dictionaries**, and **1-key Anki scene clipping** on uncaptioned HTTP / `yt-dlp` VOD sources. Everything runs locally on your machine with `$0` inference APIs and zero cloud telemetry.
 
-**[📦 Download Latest Release (`v3.2.1`)](https://github.com/maz00z/pinyin-stream/releases/latest)** • **[🖥️ Desktop Companion & Guided Setup (`desktop-app/`)](desktop-app/README.md)** • **[📊 Regression & Eval Scorecard (`docs/benchmarks/SCORECARD.md`)](docs/benchmarks/SCORECARD.md)**
+**[Download Latest Release (`v3.3.0`)](https://github.com/maz00z/pinyin-stream/releases/latest)** • **[Research Report (`docs/RESEARCH_REPORT.md`)](docs/RESEARCH_REPORT.md)** • **[Research Brief PDF (`v3.3`)](docs/benchmarks/PinyinStream_Research_Brief_v3.3.pdf)** • **[Benchmark Scorecard](docs/benchmarks/SCORECARD.md)** • **[1-Command Repro (`benchmarks/README.md`)](benchmarks/README.md)**
+
+---
+
+## Empirical Findings: CJK Speech Recognition Under Music Interference (`11,880` Runs)
+
+Clean read-speech leaderboards hide how open-weight CJK ASR pipelines behave under drama soundtracks. Across **11,880 controlled runs** on Google FLEURS (`360` test utterances) × OpenSLR-17 MUSAN (`8` instrumental `vocals=N` tracks) across 6 SNRs (`$0.75` Modal compute, 10,000-resample paired bootstrap CIs, `0` failed decodes):
+
+![CJK Corpus CER Across Background Music SNRs](docs/benchmarks/assets/cer_vs_snr.png)
+
+- **CPU `SenseVoiceSmall-int8` beats GPU A10G `Whisper large-v3-turbo` on Mandarin across all noisy SNRs:** `-2.83 pp` at `+5 dB` (`10.03%` vs `12.86%`), `-5.22 pp` at `0 dB` (`14.94%` vs `20.15%`), and `-8.48 pp` at `-5 dB` (`27.68%` vs `36.16%`, all `p <= 0.0002`), while `Whisper large-v3-turbo` leads on Japanese and Korean from Clean through `0 dB`.
+- **Naive `ffmpeg` speech filtering (`bandpass + dynaudnorm`) does not improve noisy CJK ASR:** Pooled delta at `+5 dB` is null (`+0.03 pp`, 95% CI `[-0.16, +0.23]`, `p = 0.794`) and significantly degrades Japanese (`+0.35` to `+0.47 pp`, `p < 0.05`); default stays `audio_filter="none"`.
+- **Aggressive `4.0s` Silero VAD was the largest error bottleneck under music:** Production `4.0s`-capped VAD (`threshold=0.45`) added **`+9.48 pp`** CER at `+5 dB` and **`+17.13 pp`** at `0 dB` (`23/360` empty dropouts), driving `v3.3.0`'s softened VAD (`threshold=0.30`, `max_speech_duration=12.0s`) alongside our `60s` lookahead horizon (`100.0%` deadline hit rate, `0.068` pipeline RTF, `402.6 MB` peak RSS on an AMD Ryzen 5 2600).
+
+Reproduce every number and plot from pinned CC-BY-4.0 datasets: **[`benchmarks/README.md`](benchmarks/README.md)** · Full writeup: **[`docs/RESEARCH_REPORT.md`](docs/RESEARCH_REPORT.md)** · Typeset PDF: **[`docs/benchmarks/PinyinStream_Research_Brief_v3.3.pdf`](docs/benchmarks/PinyinStream_Research_Brief_v3.3.pdf)**.
 
 ![PinyinStream Demo — VOD Lookahead, Karaoke Spotlight, Hover-to-Define CC-CEDICT, and 1-Key Anki Clipping](docs/assets/demo.gif)
 
@@ -21,45 +35,51 @@ PinyinStream enhances native Chinese subtitles on **YouTube and Netflix** direct
 
 ## Quickstart Path 1: Extension-Only (Zero Install — Under 90 Seconds)
 
-If you watch **Mandarin videos with existing Chinese captions on YouTube or Netflix**, you do **not** need Python, a terminal, or any local model downloads:
+If you watch **Mandarin videos with existing Chinese captions on YouTube or Netflix**, you do **not** need the desktop companion, Python, a terminal, or any local model downloads:
 
-1. Download the extension from the [**latest GitHub Release (`v3.2.1`)**](https://github.com/maz00z/pinyin-stream/releases/latest):
+1. Download the extension from the [**latest GitHub Release (`v3.3.0`)**](https://github.com/maz00z/pinyin-stream/releases/latest):
    - **Chrome / Brave / Edge / Arc:** Unzip `pinyin-stream-chrome.zip` → open `chrome://extensions` → enable **Developer mode** → click **Load unpacked** → select the unzipped folder.
    - **Firefox:** Download `pinyin-stream-firefox.xpi` → open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → select the `.xpi` file.
      *(For permanent Firefox installation before AMO listing, sign via Mozilla self-distribution: `web-ext sign --channel=unlisted`.)*
 2. Open any **Mandarin YouTube video with Chinese captions enabled** (or a **Netflix C-drama** with Chinese subtitles).
-3. Press play — PinyinStream immediately upgrades the captions in-browser with **tone-colored Pinyin ruby**, **hover-to-pause**, **English blur/peek (`E`)**, and **clause replay (`R`)** at zero local ASR CPU cost.
+3. Press play — PinyinStream immediately upgrades captions in-browser with **tone-colored Pinyin ruby**, **hover-to-pause**, **English blur/peek (`E`)**, and **clause replay (`R`)** at zero local ASR CPU cost.
 
 > **Privacy default:** External subtitle catalog lookups (**Auto-Find Native `.srt`**, `autoSearchCaptions`) are **OFF by default** and only run if you explicitly click **Find .srt** or opt in.
 
 ---
 
-## Quickstart Path 2: Local ASR Companion (For Uncaptioned Videos, Offline Dictionaries & Anki Clips)
+## Quickstart Path 2: Self-Contained Desktop Companion (Uncaptioned Video, Offline Dictionaries & Anki Clips)
 
-Want local speech recognition on **uncaptioned Mandarin videos**, full **offline CC-CEDICT / JMdict / KengDic hover glosses**, or **1-key `.mp3` + frame Anki Scene Clipping (`S`)**? Start the optional local companion sidecar:
+Want local speech recognition on **uncaptioned Mandarin videos**, full **offline CC-CEDICT / JMdict / KengDic hover glosses**, or **1-key `.mp3` + frame Anki Scene Clipping (`S`)**?
 
-### 1. Install `uv` (if not already installed)
+### Option A: Self-Contained Desktop Installer (Recommended — Zero Python, Git, `uv`, or FFmpeg Needed)
 
-| OS | Command |
-| :--- | :--- |
-| **Windows** | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
-| **macOS / Linux** | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+Download the native installer for your OS from the [**latest GitHub Release (`v3.3.0`)**](https://github.com/maz00z/pinyin-stream/releases/latest):
 
-### 2. Start the Local Sidecar (1 Command — No Clone, No Manual `ffmpeg` Install)
+| OS | Installer | What Is Bundled |
+| :--- | :--- | :--- |
+| **Windows** | `PinyinStream_3.3.0_x64-setup.exe` (NSIS) | SHA-256-verified `uv 0.6.14` + prebuilt sidecar `.whl` + bundled `imageio-ffmpeg` |
+| **macOS** | `PinyinStream_3.3.0_*.dmg` (Apple Silicon / Intel) | Styled drag-and-drop `.dmg`, bundled `uv 0.6.14` + sidecar `.whl` + `imageio-ffmpeg` |
+| **Linux** | `PinyinStream_3.3.0_*.AppImage` / `.deb` | Bundled `uv 0.6.14` + sidecar `.whl` + `imageio-ffmpeg` |
 
-First run automatically downloads `SenseVoiceSmall-int8`, Silero VAD, bundled `imageio-ffmpeg`, `yt-dlp`, and the offline `CC-CEDICT` dictionary:
+1. Launch **PinyinStream** — the 4-step guided wizard bootstraps an isolated Python 3.12 runtime automatically with a live 3-phase progress indicator (`Bootstrapping` → `Downloading models` → `Starting server`), downloads `SenseVoiceSmall-int8`, Silero VAD, and `CC-CEDICT`, and runs quietly in your menu bar / system tray.
+2. Copy the local pairing token shown in Step 2 into the browser extension popup to pair over authenticated loopback (`127.0.0.1:8766`).
+
+See [`desktop-app/README.md`](desktop-app/README.md) for runtime resolution and build details.
+
+### Option B: CLI / Terminal Launch (`uvx`, No Repo Clone Required)
+
+If you already have [`uv`](https://docs.astral.sh/uv/) installed and prefer running the sidecar directly from a terminal:
 
 ```bash
-uvx --from "git+https://github.com/maz00z/pinyin-stream#subdirectory=asr-sidecar" pinyin-stream
+uvx --from "https://github.com/maz00z/pinyin-stream/archive/refs/tags/v3.3.0.tar.gz#subdirectory=asr-sidecar" pinyin-stream
 ```
 
 Run environment diagnostics anytime:
 
 ```bash
-uvx --from "git+https://github.com/maz00z/pinyin-stream#subdirectory=asr-sidecar" pinyin-stream doctor
+uvx --from "https://github.com/maz00z/pinyin-stream/archive/refs/tags/v3.3.0.tar.gz#subdirectory=asr-sidecar" pinyin-stream doctor
 ```
-
-*(Prefer a native menu-bar / system-tray app? See the Rust + Tauri v2 Desktop Companion in [`desktop-app/README.md`](desktop-app/README.md).)*
 
 ---
 
@@ -68,10 +88,10 @@ uvx --from "git+https://github.com/maz00z/pinyin-stream#subdirectory=asr-sidecar
 | Platform | Default Mode | Notes |
 | :--- | :--- | :--- |
 | **YouTube** (captioned Mandarin videos) | **Extension-Only Native CC Upgrade** | Instant in-browser tone-colored Pinyin ruby with zero local ASR CPU |
-| **YouTube** (uncaptioned VODs & Shorts) | **Local `yt-dlp` VOD Lookahead** | Requires local sidecar; speculative pre-transcription ahead of playhead + `S` clips `.mp3` audio |
-| **Netflix** (C-dramas & Mandarin dubs) | **Native DOM Subtitle Upgrade** (`.player-timedtext`) | DRM-respecting DOM upgrade only (no DRM decryption); works extension-only, with optional sidecar for CC-CEDICT glosses & frame clips |
-| **Bilibili / Vimeo / Twitch VODs** | **Local `yt-dlp` VOD Lookahead** | Requires local sidecar; pre-transcribes ahead of playhead and caches cues on disk |
-| **Plex / Jellyfin / Kisskh / Direct MP4 & HLS** | **Direct HTTP Range VOD Lookahead** | Requires local sidecar (`ffmpeg` range requests on compatible HTTP VOD streams); Kisskh adapter available via 1-click sticky per-origin opt-in |
+| **YouTube** (uncaptioned VODs & Shorts) | **Local `yt-dlp` VOD Lookahead** | Requires local companion; pre-transcribes `60s` ahead of playhead + `S` clips `.mp3` audio |
+| **Netflix** (C-dramas & Mandarin dubs) | **Native DOM Subtitle Upgrade** (`.player-timedtext`) | DRM-respecting DOM upgrade only (no DRM decryption); works extension-only, with optional companion for CC-CEDICT glosses & frame clips |
+| **Bilibili / Vimeo / Twitch VODs** | **Local `yt-dlp` VOD Lookahead** | Requires local companion; pre-transcribes ahead of playhead and caches cues on disk |
+| **Plex / Jellyfin / Kisskh / Direct MP4 & HLS** | **Direct HTTP Range VOD Lookahead** | Requires local companion (`ffmpeg` range requests on compatible HTTP VOD streams); Kisskh adapter available via 1-click sticky per-origin opt-in |
 | **Viki / iQIYI** | Native Chinese `<track>` upgrade / VOD Lookahead | Automatic Chinese track upgrade; VOD lookahead when direct HTTP/HLS stream is accessible |
 | **Other HTML5 Video Sites** | **1-Click "Enable on This Site"** in popup | Sticky per-origin opt-in via `scripting.registerContentScripts` (no `<all_urls>`); supports open Shadow DOM & embedded `<iframe>` players |
 | **Live Streams (no subtitles)** | Optional **Tab Audio Streaming** (or Windows WASAPI) | Opt-in toggle (OFF by default); streams 16 kHz mono PCM to local sidecar over WebSocket |
@@ -80,18 +100,18 @@ uvx --from "git+https://github.com/maz00z/pinyin-stream#subdirectory=asr-sidecar
 
 ## Highlights
 
-- **Speculative VOD Lookahead ASR (Direct HTTP + `yt-dlp`):** Pulls audio chunks ahead of your playhead (via `ffmpeg` HTTP range requests on compatible VOD streams or `yt-dlp` on YouTube/Bilibili/Vimeo/Twitch VODs), pre-transcribes and caches future cues on disk, and hides ASR inference latency once the lookahead buffer is filled. *(Formal lookahead deadline hit-rate and music-SNR accuracy benchmarks are the core deliverable of `v3.3.0` — see [`docs/benchmarks/SCORECARD.md`](docs/benchmarks/SCORECARD.md).)*
-- **Per-Character CTC Single-Clause Chunking (`6–12` Hanzi):** Uses `SenseVoiceSmall`'s per-character CTC timestamps to break utterances into learner-sized `6–12` Hanzi single-clause cues (`14`-character hard cap) rather than dense paragraphs.
+- **Speculative `60s` VOD Lookahead ASR (Direct HTTP + `yt-dlp`):** Pulls audio ahead of your playhead (`ffmpeg` range requests or `yt-dlp`), runs softened Silero VAD (`threshold=0.30`, `max_speech_duration=12.0s`) + `SenseVoiceSmall-int8`, and caches cues on disk — verified at **`100.0%` deadline hit rate** (`0.000s` p95 lateness, `0.068` pipeline RTF, `402.6 MB` peak RSS) on an AMD Ryzen 5 2600 ([`docs/benchmarks/SCORECARD.md`](docs/benchmarks/SCORECARD.md)).
+- **Clause-Aware Subtitle Segmentation (`4–11` Target Hanzi, `14` Cap):** Uses per-token CTC timestamps (and subdivided word timings on optional `faster-whisper`) to slice rapid speech into single-clause learner cues rather than multi-sentence blocks.
 - **Mandarin Core + Experimental Japanese & Korean Language Packs:**
-  - **Mandarin (`zh` — Primary):** Tone-colored Pinyin ruby (`pinyin-pro` in-browser) + offline `CC-CEDICT` (`121k` entries, HSK badges) via sidecar.
-  - **Japanese (`ja` — Experimental Language Pack):** Local **Fugashi (MeCab) + UniDic-Lite** contextual Kanji → Hiragana Furigana `<ruby>`, verb/adjective lemmatization (`食べさせられなかった → 食べる`), and offline `JMdict` (`461k` entries with `<re_restr>`/`<stagk>`/`<stagr>`/`<pos>` restriction parsing and JLPT N5–N1 badges).
-  - **Korean (`ko` — Experimental Language Pack):** Local **Kiwi (`kiwipiepy`)** morphological analyzer handling irregular conjugations (`걸었어요 → 걷다`, `몰랐어요 → 모르다`), NFC-normalized Revised Romanization (with liaison, liquid assimilation, nasalization, palatalization, and aspiration), and offline `KengDic` (`106k` entries, TOPIK 1–6 badges).
-  - **Reproducible Regression Harness (`pinyin-stream eval`):** 65-case CJK Linguistic Regression Suite with 2×2 fallback/analyzer factorial ablations and 10,000-resample paired bootstrap confidence intervals — see [`docs/benchmarks/SCORECARD.md`](docs/benchmarks/SCORECARD.md).
-- **Zero-Chrome Overlay + Corner Health Dot:** Clean caption-only box paired with a subtle 8px status dot in the top-right corner of the player that expands on hover.
+  - **Mandarin (`zh` — Primary):** Tone-colored Pinyin ruby (`pinyin-pro` in-browser) + offline `CC-CEDICT` (`121,902` entries, HSK badges) via sidecar.
+  - **Japanese (`ja` — Experimental):** Local **Fugashi (MeCab) + UniDic-Lite** Furigana `<ruby>`, verb/adjective lemmatization, and offline `JMdict` (`461,423` entries with `<re_restr>`/`<stagk>`/`<stagr>`/`<pos>` restriction parsing and JLPT N5–N1 badges).
+  - **Korean (`ko` — Experimental):** Local **Kiwi (`kiwipiepy`)** morphological analyzer handling irregular conjugations, NFC-normalized Revised Romanization (liaison, liquid assimilation, nasalization, palatalization, aspiration), and offline `KengDic` (`106,231` entries, TOPIK 1–6 badges).
+  - **Uncontaminated 150-Sentence 2×2 NLP Factorial:** `91.3%` overall gloss coverage (`88.0%` ZH, `92.0%` JA, `94.0%` KO) at `0.521 ms` p50 / `1.400 ms` p99 with `0` fallback dictionary overlap.
+- **Zero-Chrome Overlay + Corner Health Dot:** Clean caption box paired with an 8px status dot in the top-right corner of the player that expands on hover.
 - **Hover-to-Pause & Offline Hover Dictionary:** Hover any word to pause playback and inspect readings, tone colors, English glosses, and HSK/JLPT/TOPIK badges locally.
-- **1-Key Scene Clipper + SQLite Drama Vault + AnkiConnect (`S`):** Press `S` mid-playback to slice the actor's audio clip (`.mp3`), capture the current video frame, store in a local WAL SQLite vault (`clips/vault.db`), and optionally export straight to **Anki** via AnkiConnect (`127.0.0.1:8765`).
+- **1-Key Scene Clipper + SQLite Drama Vault + AnkiConnect (`S`):** Press `S` mid-playback to slice the audio clip (`.mp3`), capture the current video frame, store in a local WAL SQLite vault (`clips/vault.db`), and optionally export straight to **Anki** via AnkiConnect (`127.0.0.1:8765`).
 - **Active Listening Scaffolding (`E` Blur/Peek & `R` Replay):** Blur English subtitles by default and reveal on hover or tap `E`; press `R` anytime to replay the current clause.
-- **Local-First Security & Privacy:** Strict origin allowlisting on loopback HTTP/WS (`127.0.0.1:8766`), mandatory 256-bit Bearer token auth on non-loopback binds, SSRF/CRLF protection on media fetches, zero analytics, and `autoSearchCaptions` OFF by default.
+- **Local-First Security & Privacy:** `Host` header DNS-rebinding defense, strict origin allowlisting on loopback (`127.0.0.1:8766`), local OS AppData pairing tokens + single-use WebSocket tickets, mandatory 256-bit Bearer auth on non-loopback binds, SSRF/CRLF protection on media fetches, zero analytics, and `autoSearchCaptions` OFF by default.
 
 ---
 
@@ -102,17 +122,17 @@ flowchart LR
     subgraph Browser["Firefox / Chromium Extension (MV3)"]
         VIDEO["HTML5 Video + Site Adapters (YouTube, Netflix, Bilibili, Sticky Opt-In)"]
         UI["Zero-Chrome Overlay + Tone Pinyin + Hover Popover + Corner Health Dot"]
-        BG["Background Bridge (WebSocket + HTTP)"]
+        BG["Background Bridge (Tab-Scoped WebSocket + HTTP)"]
         VIDEO --> UI
         UI <--> BG
     end
 
     subgraph Sidecar["Optional Local Python Sidecar (127.0.0.1:8766)"]
-        WS["Unified WebSocket + HTTP Server (Strict Origin Allowlist)"]
-        LA["VOD Lookahead Engine + yt-dlp Resolver + Disk Cache"]
+        WS["Authenticated HTTP + Ticketed WS Server (Strict Origin + Host Guard)"]
+        LA["60s VOD Lookahead Engine + yt-dlp Resolver + Disk Cache"]
         FF["ffmpeg (System or Bundled imageio-ffmpeg) + Scene Clipper"]
-        ASR["SenseVoiceSmall-int8 / Whisper CUDA + Glossary"]
-        SEG["CTC Single-Clause Segmenter (6-12 Hanzi)"]
+        ASR["Softened Silero VAD + SenseVoiceSmall-int8 / Whisper CUDA + Glossary"]
+        SEG["Clause-Aware Segmenter (4-11 Target Hanzi, 14 Cap)"]
         DICT["Offline Dictionaries (CC-CEDICT + Experimental JMdict / KengDic)"]
         DB["SQLite Drama Vault (clips/vault.db)"]
         WS <--> LA
@@ -123,7 +143,7 @@ flowchart LR
 
     ANKI["Anki Desktop (AnkiConnect 127.0.0.1:8765)"]
 
-    BG <-->|"ws://127.0.0.1:8766"| WS
+    BG <-->|"ws://127.0.0.1:8766 (single-use ticket)"| WS
     FF -->|"Audio + Frame + Sentence"| ANKI
 ```
 
@@ -185,13 +205,15 @@ To offload transcription from a thin laptop to a desktop GPU over a private LAN 
 
 ---
 
-## Documentation
+## Documentation & Research Artifacts
 
-- [**Regression & Eval Scorecard (`docs/benchmarks/SCORECARD.md`)**](docs/benchmarks/SCORECARD.md) — Transparent self-audit, 2×2 NLP factorial ablation on real downloaded dictionaries, and `v3.3.0` held-out ASR benchmark plan.
-- [**Evaluation Methodology (`docs/benchmarks/METHODOLOGY.md`)**](docs/benchmarks/METHODOLOGY.md) — Corpus vs. macro CER, WER applicability, inference vs. pipeline RTF, decode-failure gating, and paired bootstrap CI definitions.
-- [**Product Roadmap: Path A → Path C (`docs/ROADMAP_PATH_A_TO_C.md`)**](docs/ROADMAP_PATH_A_TO_C.md) — Distribution checklist, `v3.3.0` Evidence & Distribution milestones, and language pack scope.
-- [**Store Submission Pack (`docs/STORE_LISTING.md`)**](docs/STORE_LISTING.md) — Mozilla AMO & Chrome Web Store listing copy, permission justifications, privacy policy, and reviewer steps.
-- [**Architecture Reference (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md) — Functional Core / Imperative Shell boundaries, VOD Lookahead planner, CTC clause segmenter, and privacy guarantees.
+- [**Empirical Research Report (`docs/RESEARCH_REPORT.md`)**](docs/RESEARCH_REPORT.md) — Complete `v3.3.0` writeup covering the 11,880-run music-interference ASR benchmark, local Ryzen 5 2600 lookahead sweep, and 150-sentence uncontaminated NLP factorial.
+- [**Research Brief PDF (`docs/benchmarks/PinyinStream_Research_Brief_v3.3.pdf`)**](docs/benchmarks/PinyinStream_Research_Brief_v3.3.pdf) — Compiled Typst research brief with publication plots and statistical tables.
+- [**Master Benchmark Scorecard (`docs/benchmarks/SCORECARD.md`)**](docs/benchmarks/SCORECARD.md) — Central index of all scorecards, charts, JSON artifacts, methodology, and limitations.
+- [**1-Command Benchmark Reproduction (`benchmarks/README.md`)**](benchmarks/README.md) — Reproducible Modal + local analysis commands from pinned CC-BY-4.0 FLEURS and MUSAN datasets.
+- [**Engineering Case Study (`docs/WEBSITE_CASE_STUDY.md`)**](docs/WEBSITE_CASE_STUDY.md) — STAR engineering writeup with verified receipts, failure modes, and honest open gaps.
+- [**Compatibility QA Suite (`docs/COMPATIBILITY_SUITE.md`)**](docs/COMPATIBILITY_SUITE.md) & [**20-Tester Study Protocol (`docs/USER_STUDY_PROTOCOL.md`)**](docs/USER_STUDY_PROTOCOL.md) — Repeatable 10-video browser QA matrix and pre-registered human activation/retention protocol.
+- [**Desktop Companion (`desktop-app/README.md`)**](desktop-app/README.md) · [**Store Submission Pack (`docs/STORE_LISTING.md`)**](docs/STORE_LISTING.md) · [**Architecture (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md)
 - [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md) | [**Contributing (`CONTRIBUTING.md`)**](CONTRIBUTING.md) | [**Security (`SECURITY.md`)**](SECURITY.md)
 
 ---

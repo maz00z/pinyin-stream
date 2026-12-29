@@ -246,7 +246,7 @@ def build_setup_status(
     ko_entries: int,
     extension_connected_clients: int,
     anki_url: str,
-    version: str = "3.2.1",
+    version: str = "3.3.0",
 ) -> dict[str, Any]:
     sv_dir = models_root / SENSEVOICE_DIR_NAME
     sensevoice_ready = (sv_dir / "model.int8.onnx").exists() and (sv_dir / "tokens.txt").exists()

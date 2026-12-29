@@ -131,6 +131,12 @@ app-drama mat-video .videoplayer,
   bottom: 16%;
 }
 
+:fullscreen .kkx-sub-overlay,
+:-webkit-full-screen .kkx-sub-overlay,
+.kkx-sub-overlay[data-fullscreen="true"] {
+  bottom: 24%;
+}
+
 .kkx-sub-box {
   position: relative;
   pointer-events: auto;
@@ -146,6 +152,34 @@ app-drama mat-video .videoplayer,
   color: #f9fafb;
   border: 1px solid rgba(255, 255, 255, 0.08);
   transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.kkx-drag-handle {
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 28px;
+  height: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  cursor: ns-resize;
+  opacity: 0;
+  touch-action: none;
+  transition: opacity 140ms ease, background-color 140ms ease;
+}
+
+.kkx-sub-box:hover .kkx-drag-handle,
+.kkx-drag-handle:focus-visible,
+.kkx-sub-overlay[data-dragging="true"] .kkx-drag-handle {
+  opacity: 1;
+}
+
+.kkx-drag-handle:hover,
+.kkx-sub-overlay[data-dragging="true"] .kkx-drag-handle {
+  background: rgba(255, 255, 255, 0.92);
 }
 
 .kkx-sub-box:hover {
