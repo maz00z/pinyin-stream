@@ -1,4 +1,5 @@
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -16,15 +17,30 @@ pub const GITHUB_RELEASES_URL: &str = "https://github.com/maz00z/pinyin-stream/r
 pub const NATIVE_HOST_NAME: &str = "pinyin_stream_host";
 pub const NATIVE_HOST_DESCRIPTION: &str = "Pinyin Stream Local Mandarin ASR Sidecar Launcher";
 pub const UVX_SIDECAR_SOURCE: &str =
-    "git+https://github.com/maz00z/pinyin-stream#subdirectory=asr-sidecar";
+    "git+https://github.com/maz00z/pinyin-stream@v3.2.0#subdirectory=asr-sidecar";
 pub const ALLOWED_EXTENSIONS: [&str; 2] =
     ["pinyin-stream@local.dev", "kisskh-companion@local.dev"];
+
+const ALLOWED_EXACT_SETTINGS_URIS: [&str; 2] = [
+    "ms-settings:sound",
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+];
+
+const ALLOWED_URL_PREFIXES: [&str; 5] = [
+    "https://github.com/maz00z/pinyin-stream",
+    "https://addons.mozilla.org/",
+    "https://chromewebstore.google.com/",
+    "http://127.0.0.1:8766",
+    "http://localhost:8766",
+];
 
 #[derive(Debug, Error)]
 pub enum OnboardingError {
     #[error("launcher path must not be empty")]
     EmptyLauncherPath,
-    #[error("unsupported or unsafe URL scheme: {0}")]
+    #[error("unsafe Windows batch metacharacter in path or argument: {0}")]
+    UnsafeBatchPath(String),
+    #[error("unsupported or disallowed external target: {0}")]
     UnsupportedUrl(String),
     #[error("could not resolve user home or app-data directory")]
     MissingUserDirectory,
@@ -502,6 +518,44 @@ pub fn sidecar_launch_command(local_sidecar_dir: Option<&Path>) -> SidecarLaunch
     }
 }
 
+pub fn validate_windows_batch_safe_str(value: &str) -> Result<&str, OnboardingError> {
+    if value.trim().is_empty()
+        || value.chars().any(|c| {
+            matches!(c, '"' | '%' | '!' | '&' | '|' | '<' | '>' | '\r' | '\n') || c.is_control()
+        })
+    {
+        return Err(OnboardingError::UnsafeBatchPath(value.to_string()));
+    }
+    Ok(value)
+}
+
+pub fn render_windows_launcher_bat(
+    launcher_path: &Path,
+    uvx_source: &str,
+) -> Result<String, OnboardingError> {
+    let launcher_raw = launcher_path.to_string_lossy();
+    validate_windows_batch_safe_str(&launcher_raw)?;
+    let safe_source = validate_windows_batch_safe_str(uvx_source)?;
+    Ok(format!(
+        "@echo off\r\nchcp 65001 >nul\r\nuvx --from \"{safe_source}\" python -m asr_sidecar.native_host %*\r\n"
+    ))
+}
+
+pub fn resolve_windows_explorer_from(system_root: Option<&OsStr>) -> PathBuf {
+    match system_root.filter(|root| !root.is_empty()) {
+        Some(root) => PathBuf::from(root).join("explorer.exe"),
+        None => PathBuf::from("explorer.exe"),
+    }
+}
+
+pub fn resolve_windows_reg_from(system_root: Option<&OsStr>) -> PathBuf {
+    let root = system_root
+        .filter(|root| !root.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    root.join("System32").join("reg.exe")
+}
+
 pub fn ensure_default_launcher() -> Result<PathBuf, OnboardingError> {
     if let Some(local_dir) = find_local_sidecar_dir() {
         let local_launcher = if cfg!(target_os = "windows") {
@@ -532,9 +586,7 @@ pub fn ensure_default_launcher() -> Result<PathBuf, OnboardingError> {
 
     if cfg!(target_os = "windows") {
         let launcher = dir.join("native-host-launcher.bat");
-        let content = format!(
-            "@echo off\r\nuvx --from \"{UVX_SIDECAR_SOURCE}\" python -m asr_sidecar.native_host %*\r\n"
-        );
+        let content = render_windows_launcher_bat(&launcher, UVX_SIDECAR_SOURCE)?;
         fs::write(&launcher, content)?;
         Ok(launcher)
     } else {
@@ -572,7 +624,8 @@ pub fn register_native_messaging_host(
 
     if platform == OsPlatform::Windows {
         let reg_path = format!(r"HKCU\Software\Mozilla\NativeMessagingHosts\{NATIVE_HOST_NAME}");
-        let mut cmd = Command::new("reg");
+        let reg_exe = resolve_windows_reg_from(env::var_os("SystemRoot").as_deref());
+        let mut cmd = Command::new(&reg_exe);
         cmd.args([
             "add",
             &reg_path,
@@ -591,7 +644,7 @@ pub fn register_native_messaging_host(
         let output = cmd.output()?;
         if !output.status.success() {
             return Err(OnboardingError::CommandFailed {
-                program: "reg".to_string(),
+                program: reg_exe.to_string_lossy().to_string(),
                 detail: String::from_utf8_lossy(&output.stderr).trim().to_string(),
             });
         }
@@ -782,24 +835,63 @@ pub async fn probe_anki_connect(client: &reqwest::Client) -> bool {
     }
 }
 
-pub fn validate_external_target(target: &str) -> Result<&str, OnboardingError> {
-    let trimmed = target.trim();
-    let allowed = trimmed.starts_with("https://")
-        || trimmed.starts_with("http://")
-        || trimmed.starts_with("x-apple.systempreferences:")
-        || trimmed.starts_with("ms-settings:");
-    if !allowed || trimmed.contains('\n') || trimmed.contains('\r') {
-        return Err(OnboardingError::UnsupportedUrl(trimmed.to_string()));
+fn matches_allowed_url_prefix(raw: &str, prefix: &str) -> bool {
+    if raw == prefix {
+        return true;
     }
-    Ok(trimmed)
+    let Some(rest) = raw.strip_prefix(prefix) else {
+        return false;
+    };
+    if prefix.ends_with('/') {
+        return true;
+    }
+    rest.starts_with('/') || rest.starts_with('?') || rest.starts_with('#')
+}
+
+pub fn validate_external_target(raw: &str) -> Result<&str, OnboardingError> {
+    if raw.is_empty()
+        || raw.chars().any(|c| {
+            c.is_whitespace()
+                || c.is_control()
+                || matches!(c, '"' | '\'' | '|' | ';' | '`' | '$' | '<' | '>' | '\\')
+        })
+    {
+        return Err(OnboardingError::UnsupportedUrl(raw.to_string()));
+    }
+
+    if ALLOWED_EXACT_SETTINGS_URIS.contains(&raw) {
+        return Ok(raw);
+    }
+
+    let before_query_or_frag = raw.split(['?', '#']).next().unwrap_or(raw);
+    if before_query_or_frag.contains('&') {
+        return Err(OnboardingError::UnsupportedUrl(raw.to_string()));
+    }
+
+    let path_has_traversal = before_query_or_frag
+        .split('/')
+        .any(|segment| segment == ".." || segment.to_ascii_lowercase().contains("%2e"));
+    if path_has_traversal {
+        return Err(OnboardingError::UnsupportedUrl(raw.to_string()));
+    }
+
+    if ALLOWED_URL_PREFIXES
+        .iter()
+        .any(|prefix| matches_allowed_url_prefix(raw, prefix))
+    {
+        return Ok(raw);
+    }
+
+    Err(OnboardingError::UnsupportedUrl(raw.to_string()))
 }
 
 pub fn open_url_or_uri(target: &str) -> Result<(), OnboardingError> {
     let safe_target = validate_external_target(target)?;
     let mut cmd = match current_os_platform() {
         OsPlatform::Windows => {
-            let mut c = Command::new("rundll32");
-            c.args(["url.dll,FileProtocolHandler", safe_target]);
+            let explorer = resolve_windows_explorer_from(env::var_os("SystemRoot").as_deref());
+            let mut c = Command::new(explorer);
+            c.arg(safe_target);
             c
         }
         OsPlatform::MacOs => {
@@ -1099,18 +1191,39 @@ mod tests {
     }
 
     #[test]
-    fn sidecar_launch_command_falls_back_to_uvx_when_no_local_dir() {
+    fn sidecar_launch_command_falls_back_to_pinned_uvx_tag_when_no_local_dir() {
         let spec = sidecar_launch_command(None);
         assert!(!spec.is_local);
         assert_eq!(spec.program, PathBuf::from("uvx"));
         assert_eq!(spec.args[0], "--from");
-        assert_eq!(spec.args[1], UVX_SIDECAR_SOURCE);
+        assert_eq!(
+            spec.args[1],
+            "git+https://github.com/maz00z/pinyin-stream@v3.2.0#subdirectory=asr-sidecar"
+        );
+        assert!(spec.args[1].contains("@v3.2.0#subdirectory=asr-sidecar"));
         assert_eq!(spec.args[2], "pinyin-stream");
     }
 
     #[test]
-    fn validate_external_target_blocks_unsafe_schemes() {
-        assert!(validate_external_target(GITHUB_RELEASES_URL).is_ok());
+    fn validate_external_target_enforces_strict_allowlist_and_blocks_unsafe_inputs() {
+        assert_eq!(
+            validate_external_target(GITHUB_RELEASES_URL).ok(),
+            Some(GITHUB_RELEASES_URL)
+        );
+        assert!(validate_external_target("https://github.com/maz00z/pinyin-stream").is_ok());
+        assert!(
+            validate_external_target("https://github.com/maz00z/pinyin-stream?a=1&b=2").is_ok()
+        );
+        assert!(
+            validate_external_target("https://addons.mozilla.org/en-US/firefox/addon/pinyin-stream/")
+                .is_ok()
+        );
+        assert!(
+            validate_external_target("https://chromewebstore.google.com/detail/pinyin-stream/abc")
+                .is_ok()
+        );
+        assert!(validate_external_target("http://127.0.0.1:8766/setup").is_ok());
+        assert!(validate_external_target("http://localhost:8766/setup?tab=2&auto=1").is_ok());
         assert!(validate_external_target("ms-settings:sound").is_ok());
         assert!(
             validate_external_target(
@@ -1118,8 +1231,94 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(validate_external_target("file:///etc/passwd").is_err());
-        assert!(validate_external_target("javascript:alert(1)").is_err());
-        assert!(validate_external_target("https://example.com\ncalc.exe").is_err());
+
+        let rejected = [
+            "",
+            "https://evil.example/phish",
+            "https://github.com/maz00z/pinyin-stream-evil",
+            "https://github.com/maz00z/pinyin-stream/../other",
+            "https://addons.mozilla.org.evil.example/",
+            "http://127.0.0.1:87660/setup",
+            "http://localhost:8766.evil.example/setup",
+            "file:///C:/Windows/win.ini",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "ms-settings:privacy-microphone",
+            "https://github.com/maz00z/pinyin-stream/releases extra",
+            " https://github.com/maz00z/pinyin-stream/releases",
+            "https://github.com/maz00z/pinyin-stream/releases\"quote",
+            "https://github.com/maz00z/pinyin-stream/releases'quote",
+            "https://github.com/maz00z/pinyin-stream/releases\r\ncalc.exe",
+            "https://github.com/maz00z/pinyin-stream/releases\x07",
+            "https://github.com/maz00z/pinyin-stream/releases|calc",
+            "https://github.com/maz00z/pinyin-stream/releases;calc",
+            "https://github.com/maz00z/pinyin-stream/releases`id`",
+            "https://github.com/maz00z/pinyin-stream/releases$HOME",
+            "https://github.com/maz00z/pinyin-stream/releases<x>",
+            "https://github.com/maz00z/pinyin-stream/releases&calc",
+        ];
+
+        for bad in rejected {
+            assert!(
+                validate_external_target(bad).is_err(),
+                "expected target to be rejected: {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn windows_batch_validation_rejects_metacharacters_and_emits_utf8_launcher() {
+        let safe_path = Path::new(r"C:\Users\dev\AppData\Local\PinyinStream\native-host-launcher.bat");
+        let rendered = render_windows_launcher_bat(safe_path, UVX_SIDECAR_SOURCE);
+        assert!(rendered.is_ok());
+        if let Ok(script) = rendered {
+            assert!(script.starts_with("@echo off\r\nchcp 65001 >nul\r\n"));
+            assert!(script.contains("@v3.2.0#subdirectory=asr-sidecar"));
+        }
+
+        let unsafe_values = [
+            "",
+            "   ",
+            r#"C:\Users\bad"quote\launcher.bat"#,
+            r"C:\Users\%TEMP%\launcher.bat",
+            r"C:\Users\bang!dir\launcher.bat",
+            r"C:\Users\a&calc\launcher.bat",
+            r"C:\Users\a|calc\launcher.bat",
+            r"C:\Users\a<b\launcher.bat",
+            r"C:\Users\a>b\launcher.bat",
+            "C:\\Users\\line\rbreak\\launcher.bat",
+            "C:\\Users\\line\nbreak\\launcher.bat",
+        ];
+
+        for bad in unsafe_values {
+            assert!(
+                matches!(
+                    validate_windows_batch_safe_str(bad),
+                    Err(OnboardingError::UnsafeBatchPath(_))
+                ),
+                "expected batch validator to reject: {bad:?}"
+            );
+            assert!(render_windows_launcher_bat(Path::new(bad), UVX_SIDECAR_SOURCE).is_err());
+        }
+    }
+
+    #[test]
+    fn windows_system_binary_resolvers_use_system_root_with_safe_fallbacks() {
+        assert_eq!(
+            resolve_windows_explorer_from(Some(OsStr::new(r"D:\Windows"))),
+            PathBuf::from(r"D:\Windows\explorer.exe")
+        );
+        assert_eq!(
+            resolve_windows_explorer_from(None),
+            PathBuf::from("explorer.exe")
+        );
+        assert_eq!(
+            resolve_windows_reg_from(Some(OsStr::new(r"D:\Windows"))),
+            PathBuf::from(r"D:\Windows\System32\reg.exe")
+        );
+        assert_eq!(
+            resolve_windows_reg_from(None),
+            PathBuf::from(r"C:\Windows\System32\reg.exe")
+        );
     }
 }

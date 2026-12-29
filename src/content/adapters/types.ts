@@ -1,3 +1,5 @@
+import type { TargetLanguage } from "../../core/schemas";
+
 export interface EpisodeInfo {
   readonly current: number | null;
   readonly next: number | null;
@@ -26,6 +28,6 @@ export interface SiteAdapter {
   ): LayoutApplyResult;
   clickNextEpisode?(doc: Document, url: URL): boolean;
   resolveLookaheadUrl?(doc: Document, video: HTMLVideoElement, url: URL): string | null;
-  readDomCaption?(doc: Document): string | null;
+  readDomCaption?(doc: Document, targetLanguage?: TargetLanguage): string | null;
   setNativeCaptionsHidden?(doc: Document, hidden: boolean): void;
 }

@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 from .languages import LanguageCode
 
@@ -120,6 +120,8 @@ class DictSegment(BaseModel):
 
 
 class ClipRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
     show_title: str = ""
     episode: str = ""
     start_sec: float = Field(ge=0.0)
@@ -129,9 +131,21 @@ class ClipRequest(BaseModel):
     en_text: str = ""
     video_url: str = ""
     page_origin: str = "https://kisskh.co"
-    frame_data_url: str | None = None
+    frame_data_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("frame_data_url", "thumbnail_data_url"),
+    )
     send_to_anki: bool = False
     anki_deck: str = "Mandarin::Drama Mining"
+
+    @model_validator(mode="after")
+    def _validate_clip_duration(self) -> ClipRequest:
+        duration = self.end_sec - self.start_sec
+        if duration < 0.0:
+            raise ValueError("end_sec must be greater than or equal to start_sec")
+        if duration > 60.0:
+            raise ValueError("clip duration must not exceed 60.0 seconds")
+        return self
 
 
 class ClipRecord(BaseModel):
@@ -162,7 +176,9 @@ class ClipResponse(BaseModel):
     audio_path: str
     image_path: str = ""
     vault_count: int = Field(ge=0)
+    clip_number: int = Field(ge=0)
     anki_note_id: int | None = None
+    anki_sent: bool = False
     anki_status: str
 
 

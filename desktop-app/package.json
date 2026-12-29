@@ -1,6 +1,6 @@
 {
   "name": "pinyin-stream-desktop",
-  "version": "2.3.0",
+  "version": "3.2.0",
   "private": true,
   "description": "PinyinStream native desktop companion tray app and 4-step guided onboarding wizard",
   "scripts": {

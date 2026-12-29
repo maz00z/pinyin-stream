@@ -1,5 +1,6 @@
 import { extractEpisodeNumberFromUrl } from "../../core/episodes";
-import { containsChinese } from "../../core/subtitles";
+import { resolveLanguageAnnotator } from "../../core/languages";
+import type { TargetLanguage } from "../../core/schemas";
 import {
   ensureRelativePosition,
   extractEpisodeFromText,
@@ -90,7 +91,7 @@ export class NetflixSiteAdapter implements SiteAdapter {
     return null;
   }
 
-  public readDomCaption(doc: Document): string | null {
+  public readDomCaption(doc: Document, targetLanguage: TargetLanguage = "zh"): string | null {
     const timedText = doc.querySelector<HTMLElement>(".player-timedtext");
     if (!timedText || !isDomElementVisible(doc, timedText)) {
       return null;
@@ -137,7 +138,9 @@ export class NetflixSiteAdapter implements SiteAdapter {
     }
 
     const joined = lines.join("\n").trim();
-    return joined.length > 0 && containsChinese(joined) ? joined : null;
+    return joined.length > 0 && resolveLanguageAnnotator(targetLanguage).containsTargetScript(joined)
+      ? joined
+      : null;
   }
 
   public setNativeCaptionsHidden(doc: Document, hidden: boolean): void {

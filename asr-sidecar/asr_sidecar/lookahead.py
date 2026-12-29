@@ -28,6 +28,7 @@ from .media import (
     AudioFilterMode,
     build_ffmpeg_header_args,
     ffmpeg_source_label,
+    invalidate_audio_stream_cache,
     resolve_audio_stream,
     resolve_ffmpeg_binary,
 )
@@ -38,6 +39,7 @@ from .protocol import (
     SyncPlaybackCommand,
     TimedCue,
 )
+from .security import sanitize_page_origin, validate_media_url
 from .segmenter import segment_utterance_to_learner_cues
 from .transcriber import EngineChoice, Transcriber, create_transcriber
 
@@ -144,6 +146,7 @@ def extract_audio_slice_ffmpeg(
     page_origin: str,
     on_resolving: Callable[[], None] | None = None,
     audio_filter: AudioFilterMode = "none",
+    allow_local_media: bool = False,
 ) -> NDArray[np.float32]:
     ffmpeg_bin = resolve_ffmpeg_binary()
     if ffmpeg_bin == "ffmpeg" and ffmpeg_source_label() == "missing":
@@ -153,6 +156,7 @@ def extract_audio_slice_ffmpeg(
         video_url,
         page_origin=page_origin,
         on_resolving=on_resolving,
+        allow_private=allow_local_media,
     )
     header_args = build_ffmpeg_header_args(resolved.http_headers)
     filter_args = AUDIO_FILTER_ARGS[audio_filter]
@@ -161,6 +165,8 @@ def extract_audio_slice_ffmpeg(
         "-hide_banner",
         "-loglevel",
         "error",
+        "-protocol_whitelist",
+        "http,https,tcp,tls,crypto",
         "-reconnect",
         "1",
         "-reconnect_streamed",
@@ -191,6 +197,8 @@ def extract_audio_slice_ffmpeg(
         timeout=35,
         check=False,
     )
+    if proc.returncode != 0 and resolved.resolved_from_watch_url:
+        invalidate_audio_stream_cache(video_url)
     if proc.returncode != 0 and not proc.stdout:
         err_text = proc.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(err_text or f"ffmpeg exited with code {proc.returncode}")
@@ -300,6 +308,7 @@ class VodLookaheadEngine:
         engine_name: EngineChoice = "sensevoice",
         whisper_model: str = "large-v3-turbo",
         audio_filter: AudioFilterMode = "none",
+        allow_local_media: bool = False,
     ) -> None:
         self._models_root = models_root
         self._cache_dir = cache_dir
@@ -309,6 +318,7 @@ class VodLookaheadEngine:
         self._engine_name: EngineChoice = engine_name
         self._whisper_model = whisper_model
         self._audio_filter: AudioFilterMode = audio_filter
+        self._allow_local_media = allow_local_media
 
         self._lock = threading.Lock()
         self._wakeup = threading.Event()
@@ -375,8 +385,11 @@ class VodLookaheadEngine:
             )
 
     def sync_playback(self, cmd: SyncPlaybackCommand) -> None:
-        if not (cmd.video_url.startswith("http://") or cmd.video_url.startswith("https://")):
+        try:
+            safe_url = validate_media_url(cmd.video_url, allow_private=self._allow_local_media)
+        except ValueError:
             return
+        safe_origin = sanitize_page_origin(cmd.page_origin)
 
         rules = parse_glossary(cmd.glossary)
         cues_to_send: list[TimedCue] | None = None
@@ -392,8 +405,8 @@ class VodLookaheadEngine:
                     loaded_cues = [apply_glossary_to_cue(cue, rules) for cue in loaded_cues]
                 ep = EpisodeLookaheadState(
                     episode_key=cmd.episode_key,
-                    video_url=cmd.video_url,
-                    page_origin=cmd.page_origin,
+                    video_url=safe_url,
+                    page_origin=safe_origin,
                     duration=cmd.duration,
                     current_time=cmd.current_time,
                     glossary=cmd.glossary,
@@ -408,8 +421,8 @@ class VodLookaheadEngine:
             else:
                 glossary_changed = cmd.glossary != ep.glossary
                 language_changed = cmd.language != ep.language
-                ep.video_url = cmd.video_url
-                ep.page_origin = cmd.page_origin
+                ep.video_url = safe_url
+                ep.page_origin = safe_origin
                 ep.duration = max(ep.duration, cmd.duration)
                 ep.current_time = cmd.current_time
                 ep.glossary = cmd.glossary
@@ -542,6 +555,7 @@ class VodLookaheadEngine:
                         page_origin=page_origin,
                         on_resolving=_emit_resolving,
                         audio_filter=self._audio_filter,
+                        allow_local_media=self._allow_local_media,
                     )
                     rules = parse_glossary(glossary_raw)
                     new_cues = transcribe_pcm_to_cues(

@@ -1,12 +1,27 @@
 import { extractEpisodeNumberFromUrl } from "../../core/episodes";
+import { resolveLanguageAnnotator } from "../../core/languages";
+import type { TargetLanguage } from "../../core/schemas";
 import {
   ensureRelativePosition,
   extractEpisodeFromText,
   hostnameMatches,
+  isDomElementVisible,
   isHttpUrl,
-  readFirstNonEmptyText
+  queryAllDeep,
+  readFirstNonEmptyText,
+  readVisibleElementText,
+  resolveOutermostShadowHost
 } from "./helpers";
 import type { EpisodeInfo, SiteAdapter } from "./types";
+
+const CUSTOM_PLAYER_CAPTION_SELECTORS = [
+  ".vjs-text-track-display",
+  ".jw-captions",
+  ".plyr__captions",
+  ".art-subtitle",
+  ".shaka-text-container",
+  ".dplayer-subtitle"
+] as const;
 
 function scoreVideoElement(video: HTMLVideoElement): number {
   let score = 0;
@@ -51,7 +66,7 @@ export class GenericSiteAdapter implements SiteAdapter {
       }
     }
 
-    const videos = Array.from(doc.querySelectorAll<HTMLVideoElement>("video"));
+    const videos = queryAllDeep<HTMLVideoElement>(doc, "video");
     if (videos.length === 0) {
       return null;
     }
@@ -72,6 +87,9 @@ export class GenericSiteAdapter implements SiteAdapter {
   }
 
   public findOverlayHost(doc: Document, video: HTMLVideoElement): HTMLElement | null {
+    const shadowHost = resolveOutermostShadowHost(video);
+    const lightAnchor: Node = shadowHost ?? video;
+
     const hostSelectors = [
       "#movie_player",
       ".bpx-player-video-area",
@@ -81,9 +99,20 @@ export class GenericSiteAdapter implements SiteAdapter {
 
     for (const selector of hostSelectors) {
       const candidate = doc.querySelector<HTMLElement>(selector);
-      if (candidate && candidate.contains(video)) {
+      if (candidate && candidate.contains(lightAnchor)) {
         return ensureRelativePosition(doc, candidate);
       }
+    }
+
+    if (shadowHost !== null) {
+      const wrapper = shadowHost.parentElement;
+      if (wrapper && wrapper !== doc.documentElement) {
+        return ensureRelativePosition(doc, wrapper);
+      }
+      if (video.parentElement) {
+        return ensureRelativePosition(doc, video.parentElement);
+      }
+      return ensureRelativePosition(doc, shadowHost);
     }
 
     const parent = video.parentElement;
@@ -91,6 +120,35 @@ export class GenericSiteAdapter implements SiteAdapter {
       return null;
     }
     return ensureRelativePosition(doc, parent);
+  }
+
+  public readDomCaption(doc: Document, targetLanguage: TargetLanguage = "zh"): string | null {
+    const annotator = resolveLanguageAnnotator(targetLanguage);
+    for (const selector of CUSTOM_PLAYER_CAPTION_SELECTORS) {
+      const containers = queryAllDeep<HTMLElement>(doc, selector);
+      if (containers.length === 0) {
+        continue;
+      }
+      const chunks: string[] = [];
+      for (const container of containers) {
+        if (!isDomElementVisible(doc, container)) {
+          continue;
+        }
+        const text = readVisibleElementText(doc, container);
+        if (text.length > 0) {
+          chunks.push(text);
+        }
+      }
+      const joined = chunks.join("\n").trim();
+      if (joined.length > 0 && annotator.containsTargetScript(joined)) {
+        return joined;
+      }
+    }
+    return null;
+  }
+
+  public setNativeCaptionsHidden(doc: Document, hidden: boolean): void {
+    doc.documentElement.classList.toggle("kkx-hide-custom-captions", hidden);
   }
 
   public extractTitle(doc: Document, url: URL): string {

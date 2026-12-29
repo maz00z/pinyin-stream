@@ -20,6 +20,20 @@ ALLOWED_FIREFOX_EXTENSIONS: tuple[str, ...] = (
     "kisskh-companion@local.dev",
 )
 WINDOWS_FIREFOX_REG_PATH = rf"Software\Mozilla\NativeMessagingHosts\{NATIVE_HOST_NAME}"
+_FORBIDDEN_WIN_BATCH_CHARS = frozenset('"%!&|<>\r\n\x00')
+_FORBIDDEN_POSIX_SH_CHARS = frozenset('"$`\r\n\x00')
+
+
+def _sanitize_display_path(raw_path: str | None) -> str | None:
+    if not raw_path:
+        return None
+    return Path(raw_path).name
+
+
+def _validate_launcher_path(path_str: str, forbidden: frozenset[str]) -> str:
+    if any(ch in forbidden for ch in path_str):
+        raise ValueError("Path contains unsafe shell metacharacters")
+    return path_str
 
 
 def _first_existing(candidates: list[Path]) -> str | None:
@@ -174,7 +188,7 @@ def detect_installed_browsers() -> list[dict[str, Any]]:
                 "id": browser_id,
                 "name": name,
                 "installed": found_path is not None,
-                "path": found_path,
+                "path": _sanitize_display_path(found_path),
                 "extension_type": ext_type,
                 "native_host_supported": native_supported,
             }
@@ -225,28 +239,27 @@ def register_firefox_native_host(project_root: Path) -> dict[str, Any]:
     if sys.platform == "win32":
         venv_python = sidecar_dir / ".venv" / "Scripts" / "python.exe"
         launcher_path = sidecar_dir / "native-host-launcher.bat"
-        if venv_python.exists():
-            bat_lines = (
-                "@echo off\r\n"
-                f'cd /d "{sidecar_dir}"\r\n'
-                f'"{venv_python}" -m asr_sidecar.native_host %*\r\n'
-            )
-        else:
-            bat_lines = (
-                "@echo off\r\n"
-                f'cd /d "{sidecar_dir}"\r\n'
-                f'"{sys.executable}" -m asr_sidecar.native_host %*\r\n'
-            )
-        launcher_path.write_text(bat_lines, encoding="ascii")
+        py_cmd = str(venv_python) if venv_python.exists() else sys.executable
+        safe_dir = _validate_launcher_path(str(sidecar_dir), _FORBIDDEN_WIN_BATCH_CHARS)
+        safe_py = _validate_launcher_path(py_cmd, _FORBIDDEN_WIN_BATCH_CHARS)
+        bat_lines = (
+            "@echo off\r\n"
+            "chcp 65001 >nul\r\n"
+            f'cd /d "{safe_dir}"\r\n'
+            f'"{safe_py}" -m asr_sidecar.native_host %*\r\n'
+        )
+        launcher_path.write_text(bat_lines, encoding="utf-8")
     else:
         venv_python = sidecar_dir / ".venv" / "bin" / "python"
         launcher_path = sidecar_dir / "native-host-launcher.sh"
         py_cmd = str(venv_python) if venv_python.exists() else sys.executable
+        safe_dir = _validate_launcher_path(str(sidecar_dir), _FORBIDDEN_POSIX_SH_CHARS)
+        safe_py = _validate_launcher_path(py_cmd, _FORBIDDEN_POSIX_SH_CHARS)
         sh_lines = (
             "#!/usr/bin/env bash\n"
             "set -euo pipefail\n"
-            f'cd "{sidecar_dir}"\n'
-            f'exec "{py_cmd}" -m asr_sidecar.native_host "$@"\n'
+            f'cd "{safe_dir}"\n'
+            f'exec "{safe_py}" -m asr_sidecar.native_host "$@"\n'
         )
         launcher_path.write_text(sh_lines, encoding="utf-8")
         mode = launcher_path.stat().st_mode
@@ -317,7 +330,7 @@ def build_setup_status(
     ko_entries: int,
     extension_connected_clients: int,
     anki_url: str,
-    version: str = "3.0.0",
+    version: str = "3.2.0",
 ) -> dict[str, Any]:
     sv_dir = models_root / SENSEVOICE_DIR_NAME
     sensevoice_ready = (sv_dir / "model.int8.onnx").exists() and (sv_dir / "tokens.txt").exists()
@@ -421,7 +434,7 @@ def render_setup_html() -> str:
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PinyinStream v3.0 — Live Guided Setup</title>
+  <title>PinyinStream v3.2 — Live Guided Setup</title>
   <style>
     :root {
       color-scheme: dark;

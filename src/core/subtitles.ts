@@ -19,7 +19,7 @@ export interface AnnotatedToken {
   readonly isZh: boolean;
 }
 
-export type TrackLanguageRole = "zh" | "en" | "other";
+export type TrackLanguageRole = "zh" | "ja" | "ko" | "en" | "other";
 
 const CJK_REGEX = /[\u4e00-\u9fff]/;
 
@@ -30,16 +30,35 @@ export function containsChinese(text: string): boolean {
 export function classifyTrackLanguage(label: string, language: string): TrackLanguageRole {
   const combined = `${label} ${language}`.toLowerCase();
   if (
-    /\b(zh|zho|chi|cmn|cn)\b/.test(combined) ||
+    /\b(zh|zho|chi|cmn|cn|yue)\b/.test(combined) ||
     combined.includes("chinese") ||
     combined.includes("mandarin") ||
+    combined.includes("cantonese") ||
     combined.includes("中文") ||
     combined.includes("简体") ||
     combined.includes("繁体") ||
     combined.includes("繁體") ||
-    combined.includes("汉语")
+    combined.includes("汉语") ||
+    combined.includes("粤语") ||
+    combined.includes("粵語")
   ) {
     return "zh";
+  }
+  if (
+    /\b(ja|jpn|jp)\b/.test(combined) ||
+    combined.includes("japanese") ||
+    combined.includes("日本語") ||
+    combined.includes("にほんご")
+  ) {
+    return "ja";
+  }
+  if (
+    /\b(ko|kor|kr)\b/.test(combined) ||
+    combined.includes("korean") ||
+    combined.includes("한국어") ||
+    combined.includes("한글")
+  ) {
+    return "ko";
   }
   if (/\b(en|eng)\b/.test(combined) || combined.includes("english")) {
     return "en";

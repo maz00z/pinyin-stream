@@ -1,4 +1,67 @@
-export type WebExtApi = typeof browser;
+export interface WebExtRegisteredContentScript {
+  readonly id: string;
+  readonly matches?: readonly string[];
+  readonly excludeMatches?: readonly string[];
+  readonly js?: readonly string[];
+  readonly css?: readonly string[];
+  readonly allFrames?: boolean;
+  readonly persistAcrossSessions?: boolean;
+  readonly runAt?: "document_start" | "document_end" | "document_idle";
+}
+
+export interface WebExtContentScriptFilter {
+  readonly ids?: readonly string[];
+}
+
+export interface WebExtInjectionTarget {
+  readonly tabId: number;
+  readonly allFrames?: boolean;
+  readonly frameIds?: readonly number[];
+}
+
+export interface WebExtInjectionResult {
+  readonly frameId: number;
+  readonly result?: unknown;
+  readonly error?: unknown;
+}
+
+export interface WebExtTabSendMessageOptions {
+  readonly frameId?: number;
+}
+
+export interface WebExtScriptingApi {
+  executeScript(injection: {
+    readonly target: WebExtInjectionTarget;
+    readonly files?: readonly string[];
+    readonly func?: () => unknown;
+    readonly injectImmediately?: boolean;
+  }): Promise<readonly WebExtInjectionResult[]>;
+  insertCSS(injection: {
+    readonly target: WebExtInjectionTarget;
+    readonly files?: readonly string[];
+    readonly css?: string;
+  }): Promise<void>;
+  registerContentScripts(
+    scripts: readonly WebExtRegisteredContentScript[]
+  ): Promise<void>;
+  unregisterContentScripts(filter?: WebExtContentScriptFilter): Promise<void>;
+  getRegisteredContentScripts(
+    filter?: WebExtContentScriptFilter
+  ): Promise<readonly WebExtRegisteredContentScript[]>;
+}
+
+export type WebExtTabsApi = Omit<typeof browser.tabs, "sendMessage"> & {
+  sendMessage(
+    tabId: number,
+    message: unknown,
+    options?: WebExtTabSendMessageOptions
+  ): Promise<unknown>;
+};
+
+export type WebExtApi = Omit<typeof browser, "scripting" | "tabs"> & {
+  readonly scripting: WebExtScriptingApi;
+  readonly tabs: WebExtTabsApi;
+};
 export type WebExtPort = browser.runtime.Port;
 export type WebExtMessageSender = browser.runtime.MessageSender;
 

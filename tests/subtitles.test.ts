@@ -73,8 +73,78 @@ describe("Mandarin subtitle parser and pinyin annotator", () => {
   it("classifies subtitle track languages reliably", () => {
     expect(classifyTrackLanguage("Chinese (Simplified)", "zh-CN")).toBe("zh");
     expect(classifyTrackLanguage("中文", "")).toBe("zh");
+    expect(classifyTrackLanguage("Japanese", "ja")).toBe("ja");
+    expect(classifyTrackLanguage("日本語", "jpn")).toBe("ja");
+    expect(classifyTrackLanguage("Japanese CC", "ja-JP")).toBe("ja");
+    expect(classifyTrackLanguage("Korean", "ko")).toBe("ko");
+    expect(classifyTrackLanguage("한국어", "kor")).toBe("ko");
+    expect(classifyTrackLanguage("Korean [CC]", "ko-KR")).toBe("ko");
     expect(classifyTrackLanguage("English", "en")).toBe("en");
     expect(classifyTrackLanguage("Indonesian", "id")).toBe("other");
+  });
+
+  it("selects native <track> matching the user's targetLanguage (zh, ja, ko)", () => {
+    const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="host"><video></video></div></body></html>`);
+    const { document } = dom.window;
+    const host = document.getElementById("host");
+    const video = document.querySelector("video");
+    if (!host || !video) {
+      throw new Error("Expected fixture host and video elements");
+    }
+
+    const fakeTracks = [
+      {
+        label: "English",
+        language: "en",
+        kind: "subtitles",
+        mode: "hidden",
+        cues: [{ startTime: 0, endTime: 10, text: "Hello" }],
+        activeCues: [{ startTime: 0, endTime: 10, text: "Hello" }]
+      },
+      {
+        label: "日本語",
+        language: "ja",
+        kind: "subtitles",
+        mode: "showing",
+        cues: [{ startTime: 0, endTime: 10, text: "こんにちは" }],
+        activeCues: [{ startTime: 0, endTime: 10, text: "こんにちは" }]
+      },
+      {
+        label: "한국어",
+        language: "ko",
+        kind: "subtitles",
+        mode: "showing",
+        cues: [{ startTime: 0, endTime: 10, text: "안녕하세요" }],
+        activeCues: [{ startTime: 0, endTime: 10, text: "안녕하세요" }]
+      }
+    ];
+    Object.defineProperty(video, "textTracks", { value: fakeTracks, configurable: true });
+    Object.defineProperty(video, "currentTime", { value: 2.0, writable: true });
+
+    const overlay = new MandarinSubtitleOverlay();
+    expect(overlay.inspectTextTracks(video).map((t) => t.role)).toEqual(["en", "ja", "ko"]);
+
+    const baseConfig = {
+      enabled: true,
+      mode: "pinyin_hanzi" as const,
+      toneColors: false,
+      offsetSec: 0,
+      liveAsrEnabled: false,
+      liveAudioFallbackEnabled: false,
+      hoverPauseEnabled: false,
+      hoverDictEnabled: false,
+      karaokeEnabled: false
+    };
+
+    overlay.render(document, video, { ...baseConfig, targetLanguage: "ja" }, host);
+    expect(overlay.getStatus(video, false, false, null, "ja").activeSource).toBe("native_zh_track");
+    expect(host.querySelector("#kkx-sub-overlay")?.textContent).toContain("こんにちは");
+
+    overlay.render(document, video, { ...baseConfig, targetLanguage: "ko" }, host);
+    expect(overlay.getStatus(video, false, false, null, "ko").activeSource).toBe("native_zh_track");
+    expect(host.querySelector("#kkx-sub-overlay")?.textContent).toContain("안녕하세요");
+
+    expect(overlay.getStatus(video, false, false, null, "zh").activeSource).toBe("none");
   });
 
   it("classifies karaoke token states and aligns per-character timings", () => {

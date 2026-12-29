@@ -1,6 +1,9 @@
-import { loadSettings } from "../content/storage";
+import { loadSettings, saveSettings } from "../content/storage";
 import {
   BackgroundRequestSchema,
+  buildSidecarClipPayload,
+  CUSTOM_ORIGIN_SCRIPT_PREFIX,
+  customOriginScriptId,
   parseSidecarClipResponse,
   parseSidecarDictResponse,
   type BackgroundResponse,
@@ -21,7 +24,8 @@ const settingsInitPromise: Promise<void> = loadSettings()
     liveAsrBridge.configure(
       settings.liveAsrEnabled,
       settings.liveAudioFallbackEnabled,
-      settings.sidecarUrl
+      settings.sidecarUrl,
+      settings.sidecarToken
     );
   })
   .catch(() => undefined);
@@ -41,6 +45,7 @@ async function handleLookupDict(
   try {
     const response = await fetch(url, {
       cache: "no-store",
+      headers: liveAsrBridge.getAuthHeaders(),
       signal: AbortSignal.timeout(2_500)
     });
     if (!response.ok) {
@@ -68,25 +73,15 @@ async function handleSaveClip(
       : webext.tabs.captureVisibleTab({ format: "jpeg", quality: 75 });
   const thumbnailDataUrl = await capturePromise.catch(() => null);
 
-  const payload = {
-    show_title: clip.showTitle,
-    episode: clip.episode,
-    start_sec: clip.startSec,
-    end_sec: clip.endSec,
-    zh_text: clip.zhText,
-    pinyin: clip.pinyin,
-    en_text: clip.enText,
-    video_url: clip.videoUrl,
-    page_origin: clip.pageOrigin,
-    thumbnail_data_url: thumbnailDataUrl,
-    send_to_anki: clip.sendToAnki,
-    anki_deck: clip.ankiDeck
-  };
+  const payload = buildSidecarClipPayload(clip, thumbnailDataUrl);
 
   try {
     const response = await fetch(`${baseUrl}/clip`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...liveAsrBridge.getAuthHeaders()
+      },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(15_000)
     });
@@ -102,6 +97,66 @@ async function handleSaveClip(
   } catch {
     return { ok: false, error: `Start sidecar (${baseUrl}) to save clips` };
   }
+}
+
+async function listCustomOrigins(): Promise<string[]> {
+  const registered = await webext.scripting.getRegisteredContentScripts();
+  const origins = new Set<string>();
+  for (const script of registered) {
+    if (!script.id.startsWith(CUSTOM_ORIGIN_SCRIPT_PREFIX)) {
+      continue;
+    }
+    for (const match of script.matches ?? []) {
+      if (match.length > 0) {
+        origins.add(match);
+      }
+    }
+  }
+  return Array.from(origins).sort();
+}
+
+async function syncCustomOriginsToSettings(origins: readonly string[]): Promise<void> {
+  try {
+    const settings = await loadSettings();
+    await saveSettings({ ...settings, customOrigins: [...origins] });
+  } catch {
+    return;
+  }
+}
+
+async function registerCustomOrigin(rawOriginPattern: string): Promise<string[]> {
+  const originPattern = rawOriginPattern.trim();
+  const id = customOriginScriptId(originPattern);
+  await webext.scripting.unregisterContentScripts({ ids: [id] }).catch(() => undefined);
+  await webext.scripting.registerContentScripts([
+    {
+      id,
+      matches: [originPattern],
+      js: ["content.js"],
+      css: ["content.css"],
+      allFrames: true,
+      persistAcrossSessions: true,
+      runAt: "document_idle"
+    }
+  ]);
+  const origins = await listCustomOrigins();
+  await syncCustomOriginsToSettings(origins);
+  return origins;
+}
+
+async function unregisterCustomOrigin(
+  rawOriginPattern: string,
+  removePermission: boolean
+): Promise<string[]> {
+  const originPattern = rawOriginPattern.trim();
+  const id = customOriginScriptId(originPattern);
+  await webext.scripting.unregisterContentScripts({ ids: [id] }).catch(() => undefined);
+  if (removePermission) {
+    await webext.permissions.remove({ origins: [originPattern] }).catch(() => false);
+  }
+  const origins = await listCustomOrigins();
+  await syncCustomOriginsToSettings(origins);
+  return origins;
 }
 
 addAsyncMessageListener<BackgroundResponse>(
@@ -141,7 +196,8 @@ addAsyncMessageListener<BackgroundResponse>(
             const liveAsrState = liveAsrBridge.configure(
               request.enabled,
               request.liveAudioFallback,
-              request.sidecarUrl
+              request.sidecarUrl,
+              request.sidecarToken
             );
             return { ok: true, liveAsrState };
           }
@@ -173,6 +229,21 @@ addAsyncMessageListener<BackgroundResponse>(
           }
           case "save_clip": {
             return handleSaveClip(request.clip, senderWindowId);
+          }
+          case "register_custom_origin": {
+            const customOrigins = await registerCustomOrigin(request.originPattern);
+            return { ok: true, customOrigins };
+          }
+          case "unregister_custom_origin": {
+            const customOrigins = await unregisterCustomOrigin(
+              request.originPattern,
+              request.removePermission
+            );
+            return { ok: true, customOrigins };
+          }
+          case "list_custom_origins": {
+            const customOrigins = await listCustomOrigins();
+            return { ok: true, customOrigins };
           }
         }
       } catch (err) {

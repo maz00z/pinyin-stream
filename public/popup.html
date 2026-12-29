@@ -216,6 +216,20 @@
               <button type="button" class="mini-btn" id="btn-save-sidecar-url">Save</button>
             </div>
           </div>
+
+          <div class="group-pad-top">
+            <label for="input-sidecar-token" class="field-label">Bearer token (optional, LAN / Tailscale)</label>
+            <div class="field-row">
+              <input
+                type="password"
+                id="input-sidecar-token"
+                class="text-input"
+                placeholder="Optional auth token"
+                autocomplete="off"
+              />
+              <button type="button" class="mini-btn" id="btn-save-sidecar-token">Save</button>
+            </div>
+          </div>
         </div>
 
         <div class="group">
@@ -272,6 +286,7 @@
       <div class="footer-links">
         <button type="button" class="link-btn" id="btn-open-setup">Guided setup</button>
         <button type="button" class="link-btn" id="btn-copy-debug">Copy debug</button>
+        <button type="button" class="link-btn" id="btn-disable-site" hidden>Remove site</button>
       </div>
       <span class="feedback" id="feedback"></span>
     </footer>

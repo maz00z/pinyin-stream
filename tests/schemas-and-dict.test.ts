@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DictionaryClient, resolveSegmentAtCharIndex } from "../src/content/dictionary";
 import {
   BackgroundRequestSchema,
+  CUSTOM_ORIGIN_SCRIPT_PREFIX,
+  customOriginScriptId,
   DEFAULT_LIVE_ASR_STATE,
   DEFAULT_SETTINGS,
   parseSidecarClipResponse,
@@ -19,11 +21,13 @@ describe("Tier 1 + Tier 2 schemas and dictionary helpers", () => {
     expect(parsed.hoverDictEnabled).toBe(true);
     expect(parsed.liveAudioFallbackEnabled).toBe(false);
     expect(parsed.sidecarUrl).toBe("http://127.0.0.1:8766");
+    expect(parsed.sidecarToken).toBe("");
     expect(parsed.blurEnglish).toBe(false);
     expect(parsed.karaokeEnabled).toBe(true);
     expect(parsed.ankiEnabled).toBe(false);
     expect(parsed.ankiDeck).toBe("Mandarin::Drama Mining");
     expect(parsed.glossary).toBe("");
+    expect(parsed.customOrigins).toEqual([]);
   });
 
   it("validates TimedCueSchema with optional karaoke tokens", () => {
@@ -176,10 +180,13 @@ describe("Tier 1 + Tier 2 schemas and dictionary helpers", () => {
     expect(okClip).toEqual({
       clipId: "clip_001",
       clipNumber: 12,
+      vaultCount: 12,
       ankiSent: true,
+      ankiStatus: null,
       ankiNoteId: 1735000012,
       ankiError: null,
       audioPath: "clips/clip_001.mp3",
+      imagePath: null,
       message: ""
     });
 
@@ -206,6 +213,7 @@ describe("Tier 1 + Tier 2 schemas and dictionary helpers", () => {
     if (liveAsrReq.type === "configure_live_asr") {
       expect(liveAsrReq.liveAudioFallback).toBe(false);
       expect(liveAsrReq.sidecarUrl).toBe("http://127.0.0.1:8766");
+      expect(liveAsrReq.sidecarToken).toBe("");
     }
 
     const dictReq = BackgroundRequestSchema.parse({
@@ -238,5 +246,71 @@ describe("Tier 1 + Tier 2 schemas and dictionary helpers", () => {
       }
     });
     expect(clipReq.type).toBe("save_clip");
+  });
+
+  it("generates deterministic collision-resistant customOriginScriptId and validates origin requests", () => {
+    const idA1 = customOriginScriptId("https://drama.example.com/*");
+    const idA2 = customOriginScriptId("  HTTPS://Drama.Example.com/*  ");
+    const idHttp = customOriginScriptId("http://drama.example.com/*");
+    const idPort = customOriginScriptId("http://localhost:8096/*");
+
+    expect(idA1).toBe(idA2);
+    expect(idA1).not.toBe(idHttp);
+    expect(idA1).not.toBe(idPort);
+    expect(idA1.startsWith(CUSTOM_ORIGIN_SCRIPT_PREFIX)).toBe(true);
+    expect(idA1).toMatch(/^[a-z0-9-]+$/);
+    expect(idPort.startsWith(CUSTOM_ORIGIN_SCRIPT_PREFIX)).toBe(true);
+
+    const reg = BackgroundRequestSchema.parse({
+      type: "register_custom_origin",
+      originPattern: "https://drama.example.com/*"
+    });
+    expect(reg).toEqual({
+      type: "register_custom_origin",
+      originPattern: "https://drama.example.com/*"
+    });
+
+    const unregDefault = BackgroundRequestSchema.parse({
+      type: "unregister_custom_origin",
+      originPattern: "http://localhost:8096/*"
+    });
+    expect(unregDefault).toEqual({
+      type: "unregister_custom_origin",
+      originPattern: "http://localhost:8096/*",
+      removePermission: true
+    });
+
+    const unregKeepPerm = BackgroundRequestSchema.parse({
+      type: "unregister_custom_origin",
+      originPattern: "https://drama.example.com/*",
+      removePermission: false
+    });
+    expect(unregKeepPerm).toEqual({
+      type: "unregister_custom_origin",
+      originPattern: "https://drama.example.com/*",
+      removePermission: false
+    });
+
+    const listReq = BackgroundRequestSchema.parse({ type: "list_custom_origins" });
+    expect(listReq).toEqual({ type: "list_custom_origins" });
+
+    expect(
+      BackgroundRequestSchema.safeParse({
+        type: "register_custom_origin",
+        originPattern: ""
+      }).success
+    ).toBe(false);
+    expect(
+      BackgroundRequestSchema.safeParse({
+        type: "register_custom_origin",
+        originPattern: "javascript:alert(1)"
+      }).success
+    ).toBe(false);
+    expect(
+      BackgroundRequestSchema.safeParse({
+        type: "unregister_custom_origin",
+        originPattern: "https://drama.example.com/watch"
+      }).success
+    ).toBe(false);
   });
 });

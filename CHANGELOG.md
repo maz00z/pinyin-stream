@@ -2,6 +2,19 @@
 
 All notable changes to **PinyinStream** are documented in this file.
 
+## [3.2.0] - 2026-12-29
+
+### Security & Hardening
+- **Localhost Origin Lockdown & LAN Bearer Auth (`asr_sidecar/security.py`, `server.py`):** Removed wildcard `Access-Control-Allow-Origin: *` and `Access-Control-Allow-Private-Network: true`; strictly allowlisted extension, loopback sidecar, and Tauri origins (returning HTTP 403 to arbitrary webpages across HTTP & WebSocket); auto-generated mandatory 256-bit Bearer token on non-loopback (`0.0.0.0`) LAN/Tailscale binds + optional popup token field (redacted from Debug Snapshot JSON).
+- **CRLF, SSRF, Protocol Whitelist & Image Validation (`media.py`, `lookahead.py`, `clipper.py`, `protocol.py`):** Sanitized `page_origin` and `ffmpeg -headers` against `\r`/`\n`/NUL injection, blocked private/loopback/cloud-metadata SSRF IPs (`--allow-local-media` opt-in), enforced `-protocol_whitelist http,https,tcp,tls,crypto`, capped clip duration to `<= 60s`, validated JPEG/PNG/WebP magic bytes on uploaded frames, and evicted expired `yt-dlp` stream cache entries on `ffmpeg` errors.
+- **Tauri Desktop Companion AppSec (`desktop-app/`):** Synced all versions to `3.2.0`, externalized `styles.css` + `app.js` to drop `'unsafe-inline'` CSP completely, enforced strict domain/URI allowlist in `validate_external_target`, replaced `rundll32` and unqualified `reg` with `%SystemRoot%`-resolved binaries, pinned fallback `uvx` to `@v3.2.0`, and fixed UTF-8 (`chcp 65001`) Windows native host launchers for CJK usernames.
+- **Zero Runtime JS/Python CVEs:** Upgraded `zod` to `^4.6.7` (`npm audit --omit=dev`: **0 vulnerabilities**; `pip-audit`: **0 vulnerabilities**).
+
+### Added & Fixed
+- **Universal Custom Player Support (`allFrames: true`, Sticky Per-Origin Opt-In, Open Shadow DOM):** Embedded `<iframe>` players now work automatically (dormant child frames until `<video>` appears + active video-frame targeting in popup), **Enable on This Site** persists across reloads via `scripting.registerContentScripts` with a contextual **Remove site** button, open Shadow DOM `<video>` elements are traversed via `queryAllDeep`, and custom HTML5 caption containers (Video.js, JW Player, Plyr, Artplayer, Shaka, DPlayer) are supported across Mandarin, Japanese, and Korean.
+- **Wire Contract & Multi-Language Fixes:** Fixed `thumbnail_data_url` → `frame_data_url` + string `episode` + `vault_count`/`clip_number`/`anki_sent` parity (`extra="forbid"` + golden contract tests in `tests/contract.test.ts`), added Japanese/Korean `<track>` detection, moved `/dict` off the `asyncio` event loop via `asyncio.to_thread`, added 20s WS keepalive pings, and trimmed `manifest.json` to least-privilege mainstream defaults (keeping Kisskh adapter available via 1-click sticky opt-in).
+- **Fixed Desktop Release Upload Glob (`.github/workflows/release-desktop.yml`):** Fixed directory upload error on `appimage/` & `deb/` so macOS `.dmg`, Windows `.exe`, and Linux `.AppImage`/`.deb` attach cleanly to GitHub Releases.
+
 ## [3.1.0] - 2026-12-29
 
 ### Added

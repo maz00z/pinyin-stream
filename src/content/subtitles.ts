@@ -16,7 +16,8 @@ import {
   parseSubtitleText,
   SAMPLE_MANDARIN_CUE,
   type AnnotatedToken,
-  type SubtitleCue
+  type SubtitleCue,
+  type TrackLanguageRole
 } from "../core/subtitles";
 import { DictionaryClient, findCodePointIndex, resolveSegmentAtCharIndex } from "./dictionary";
 
@@ -516,7 +517,8 @@ export class MandarinSubtitleOverlay {
 
   public getActiveClipContext(video: HTMLVideoElement | null): ActiveClipContext | null {
     if (video) {
-      const { enTrack } = this.findLanguageTracks(video);
+      const targetLang = this.lastConfig?.targetLanguage ?? "zh";
+      const { enTrack } = this.findLanguageTracks(video, targetLang);
       const activeEn = enTrack ? readActiveCueText(enTrack)?.text ?? "" : "";
       if (this.lastActiveClip) {
         return {
@@ -555,13 +557,15 @@ export class MandarinSubtitleOverlay {
     video: HTMLVideoElement | null,
     liveAsrEnabled: boolean,
     liveAudioFallbackEnabled = false,
-    domZhCaption: string | null = this.lastDomZhCaption
+    domZhCaption: string | null = this.lastDomZhCaption,
+    targetLanguage: TargetLanguage = this.lastConfig?.targetLanguage ?? "zh"
   ): SubtitleOverlayStatus {
     const activeSource = this.resolveActiveSource(
       video,
       liveAsrEnabled,
       liveAudioFallbackEnabled,
-      domZhCaption
+      domZhCaption,
+      targetLanguage
     );
     return {
       customCuesCount: this.customCues.length,
@@ -697,7 +701,7 @@ export class MandarinSubtitleOverlay {
       enText = sample.en;
     } else if (video) {
       const lingerSec = video.paused ? CUE_LINGER_PAUSED_SEC : CUE_LINGER_PLAYING_SEC;
-      const { zhTrack, enTrack } = this.findLanguageTracks(video);
+      const { zhTrack, enTrack } = this.findLanguageTracks(video, targetLang);
       const lookaheadCoversNow =
         config.liveAsrEnabled &&
         this.lookaheadCues.length > 0 &&
@@ -1343,7 +1347,8 @@ export class MandarinSubtitleOverlay {
     video: HTMLVideoElement | null,
     liveAsrEnabled: boolean,
     liveAudioFallbackEnabled: boolean,
-    domZhCaption: string | null = this.lastDomZhCaption
+    domZhCaption: string | null = this.lastDomZhCaption,
+    targetLanguage: TargetLanguage = this.lastConfig?.targetLanguage ?? "zh"
   ): "custom_srt" | "native_zh_track" | "dom_caption" | "lookahead" | "live_asr" | "preview" | "none" {
     const now = Date.now();
     if (now < this.previewUntilMs) {
@@ -1352,7 +1357,7 @@ export class MandarinSubtitleOverlay {
     if (this.customCues.length > 0) {
       return "custom_srt";
     }
-    if (video && this.findLanguageTracks(video).zhTrack !== null) {
+    if (video && this.findLanguageTracks(video, targetLanguage).zhTrack !== null) {
       return "native_zh_track";
     }
     if (domZhCaption !== null && domZhCaption.trim().length > 0) {
@@ -1377,10 +1382,15 @@ export class MandarinSubtitleOverlay {
     return "none";
   }
 
-  private findLanguageTracks(video: HTMLVideoElement): {
+  private findLanguageTracks(
+    video: HTMLVideoElement,
+    targetLanguage: TargetLanguage = "zh"
+  ): {
     readonly zhTrack: TextTrack | null;
     readonly enTrack: TextTrack | null;
   } {
+    const targetRole: TrackLanguageRole =
+      targetLanguage === "ja" ? "ja" : targetLanguage === "ko" ? "ko" : "zh";
     let zhTrack: TextTrack | null = null;
     let enTrack: TextTrack | null = null;
     const { textTracks } = video;
@@ -1390,7 +1400,7 @@ export class MandarinSubtitleOverlay {
         continue;
       }
       const role = classifyTrackLanguage(track.label, track.language);
-      if (role === "zh" && zhTrack === null) {
+      if (role === targetRole && zhTrack === null) {
         zhTrack = track;
       } else if (role === "en" && enTrack === null) {
         enTrack = track;

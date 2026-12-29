@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { DEFAULT_SETTINGS, normalizeSidecarUrls, type UserSettings } from "../core/schemas";
+import {
+  buildSidecarAuthHeaders,
+  DEFAULT_SETTINGS,
+  normalizeSidecarUrls,
+  type UserSettings
+} from "../core/schemas";
 import { loadSettings, saveSettings } from "../content/storage";
 
 const SIDECAR_CLI_CMD =
@@ -242,12 +247,13 @@ function renderOnline(el: SetupElements, data: SetupStatus, baseUrl: string): vo
   el.telemetryLine.textContent = parts.join(" · ");
 }
 
-async function fetchSetupStatus(baseUrl: string): Promise<SetupStatus | null> {
+async function fetchSetupStatus(baseUrl: string, token: string): Promise<SetupStatus | null> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 1_500);
   try {
     const resp = await fetch(`${baseUrl}/api/setup/status`, {
       cache: "no-store",
+      headers: buildSidecarAuthHeaders(token),
       signal: controller.signal
     });
     if (!resp.ok) {
@@ -278,7 +284,7 @@ async function initSetup(): Promise<void> {
   el.inputServerUrl.value = baseUrl;
 
   const poll = async (): Promise<void> => {
-    const status = await fetchSetupStatus(baseUrl);
+    const status = await fetchSetupStatus(baseUrl, settings.sidecarToken);
     if (status) {
       renderOnline(el, status, baseUrl);
     } else {
@@ -319,7 +325,10 @@ async function initSetup(): Promise<void> {
       el.registerMsg.dataset["state"] = "";
       el.registerMsg.textContent = "Registering…";
       try {
-        const resp = await fetch(`${baseUrl}/api/setup/register-browsers`, { method: "POST" });
+        const resp = await fetch(`${baseUrl}/api/setup/register-browsers`, {
+          method: "POST",
+          headers: buildSidecarAuthHeaders(settings.sidecarToken)
+        });
         const raw: unknown = await resp.json();
         const parsed = RegisterHostResponseSchema.safeParse(raw);
         if (parsed.success && parsed.data.ok) {

@@ -98,9 +98,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
-          ls -la dist-release
+          mapfile -t ASSETS < <(find dist-release -type f | sort)
+          printf '%s\n' "${ASSETS[@]}"
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" dist-release/* --clobber
+            gh release upload "$TAG_NAME" "${ASSETS[@]}" --clobber
           else
-            gh release create "$TAG_NAME" dist-release/* --title "PinyinStream $TAG_NAME" --notes-file CHANGELOG.md
+            gh release create "$TAG_NAME" "${ASSETS[@]}" --title "PinyinStream $TAG_NAME" --notes-file CHANGELOG.md
           fi

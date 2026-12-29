@@ -1,4 +1,5 @@
 import {
+  BackgroundResponseSchema,
   ContentResponseSchema,
   DEFAULT_SETTINGS,
   normalizeSidecarUrls,
@@ -62,12 +63,15 @@ interface PopupElements {
   readonly linkZimuku: HTMLAnchorElement;
   readonly inputSidecarUrl: HTMLInputElement;
   readonly btnSaveSidecarUrl: HTMLButtonElement;
+  readonly inputSidecarToken: HTMLInputElement;
+  readonly btnSaveSidecarToken: HTMLButtonElement;
   readonly inputWyzieKey: HTMLInputElement;
   readonly btnSaveWyzie: HTMLButtonElement;
   readonly btnRecover: HTMLButtonElement;
   readonly btnNext: HTMLButtonElement;
   readonly btnOpenSetup: HTMLButtonElement;
   readonly btnCopyDebug: HTMLButtonElement;
+  readonly btnDisableSite: HTMLButtonElement;
   readonly feedback: HTMLElement;
 }
 
@@ -130,12 +134,15 @@ function getElements(): PopupElements {
     linkZimuku: requireElement("link-zimuku", HTMLAnchorElement),
     inputSidecarUrl: requireElement("input-sidecar-url", HTMLInputElement),
     btnSaveSidecarUrl: requireElement("btn-save-sidecar-url", HTMLButtonElement),
+    inputSidecarToken: requireElement("input-sidecar-token", HTMLInputElement),
+    btnSaveSidecarToken: requireElement("btn-save-sidecar-token", HTMLButtonElement),
     inputWyzieKey: requireElement("input-wyzie-key", HTMLInputElement),
     btnSaveWyzie: requireElement("btn-save-wyzie", HTMLButtonElement),
     btnRecover: requireElement("btn-recover", HTMLButtonElement),
     btnNext: requireElement("btn-next", HTMLButtonElement),
     btnOpenSetup: requireElement("btn-open-setup", HTMLButtonElement),
     btnCopyDebug: requireElement("btn-copy-debug", HTMLButtonElement),
+    btnDisableSite: requireElement("btn-disable-site", HTMLButtonElement),
     feedback: requireElement("feedback", HTMLElement)
   };
 }
@@ -170,18 +177,68 @@ async function getActiveTabId(): Promise<number | null> {
   return info?.tabId ?? null;
 }
 
-async function sendToActiveTab(
-  request: ContentRequest
-): Promise<{ readonly ok: boolean; readonly diagnostics: DiagnosticsSnapshot | null; readonly message: string }> {
-  const tabId = await getActiveTabId();
-  if (tabId === null) {
-    return { ok: false, diagnostics: null, message: "" };
-  }
+let cachedVideoFrameId: number | null = null;
+
+function probeFrameHasVideo(): boolean {
+  const visited = new Set<Node>();
+  const hasVideoIn = (root: Document | ShadowRoot | Element, depth: number): boolean => {
+    if (depth > 10 || visited.has(root)) {
+      return false;
+    }
+    visited.add(root);
+    if (root.querySelector("video") !== null) {
+      return true;
+    }
+    const descendants = root.querySelectorAll("*");
+    for (let i = 0; i < descendants.length; i += 1) {
+      const el = descendants[i];
+      if (el?.shadowRoot && hasVideoIn(el.shadowRoot, depth + 1)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  return hasVideoIn(document, 0);
+}
+
+async function findVideoFrameId(tabId: number): Promise<number | null> {
   try {
-    const raw: unknown = await webext.tabs.sendMessage(tabId, request);
+    const results = await webext.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: probeFrameHasVideo
+    });
+    let fallbackFrameId: number | null = null;
+    for (const entry of results) {
+      if (entry.result === true) {
+        if (entry.frameId !== 0) {
+          return entry.frameId;
+        }
+        fallbackFrameId = entry.frameId;
+      }
+    }
+    return fallbackFrameId;
+  } catch {
+    return null;
+  }
+}
+
+async function sendMessageToTabFrame(
+  tabId: number,
+  request: ContentRequest,
+  frameId?: number
+): Promise<{
+  readonly ok: boolean;
+  readonly diagnostics: DiagnosticsSnapshot | null;
+  readonly message: string;
+} | null> {
+  try {
+    const raw =
+      frameId !== undefined
+        ? await webext.tabs.sendMessage(tabId, request, { frameId })
+        : await webext.tabs.sendMessage(tabId, request);
     const parsed = ContentResponseSchema.safeParse(raw);
     if (!parsed.success) {
-      return { ok: false, diagnostics: null, message: "" };
+      return null;
     }
     if (!parsed.data.ok) {
       return { ok: false, diagnostics: null, message: parsed.data.error };
@@ -192,8 +249,69 @@ async function sendToActiveTab(
       message: parsed.data.message ?? ""
     };
   } catch {
+    return null;
+  }
+}
+
+async function sendToActiveTab(
+  request: ContentRequest
+): Promise<{ readonly ok: boolean; readonly diagnostics: DiagnosticsSnapshot | null; readonly message: string }> {
+  const tabId = await getActiveTabId();
+  if (tabId === null) {
     return { ok: false, diagnostics: null, message: "" };
   }
+
+  if (cachedVideoFrameId !== null) {
+    const targeted = await sendMessageToTabFrame(tabId, request, cachedVideoFrameId);
+    if (targeted !== null) {
+      if (request.type === "update_settings" && cachedVideoFrameId !== 0) {
+        void sendMessageToTabFrame(tabId, request, 0);
+      }
+      return targeted;
+    }
+    cachedVideoFrameId = null;
+  }
+
+  const primary = await sendMessageToTabFrame(tabId, request);
+  if (primary !== null && (!primary.diagnostics || primary.diagnostics.hasVideo)) {
+    return primary;
+  }
+
+  const videoFrameId = await findVideoFrameId(tabId);
+  if (videoFrameId !== null) {
+    const childResult = await sendMessageToTabFrame(tabId, request, videoFrameId);
+    if (childResult !== null) {
+      cachedVideoFrameId = videoFrameId;
+      if (request.type === "update_settings" && videoFrameId !== 0) {
+        void sendMessageToTabFrame(tabId, request, 0);
+      }
+      return childResult;
+    }
+  }
+
+  return primary ?? { ok: false, diagnostics: null, message: "" };
+}
+
+async function loadRegisteredCustomOrigins(): Promise<string[]> {
+  try {
+    const raw: unknown = await webext.runtime.sendMessage({
+      type: "list_custom_origins"
+    } satisfies BackgroundRequest);
+    const parsed = BackgroundResponseSchema.safeParse(raw);
+    if (parsed.success && parsed.data.ok && parsed.data.customOrigins) {
+      return parsed.data.customOrigins;
+    }
+  } catch {
+    return [];
+  }
+  return [];
+}
+
+function isCustomOriginEnabled(url: URL | null, customOrigins: readonly string[]): boolean {
+  if (!url) {
+    return false;
+  }
+  return customOrigins.includes(`${url.origin}/*`);
 }
 
 function applySettingsToInputs(el: PopupElements, settings: UserSettings): void {
@@ -217,6 +335,7 @@ function applySettingsToInputs(el: PopupElements, settings: UserSettings): void 
   el.selectTargetLanguage.value = settings.targetLanguage;
   el.selectPinyinMode.value = settings.pinyinMode;
   el.inputSidecarUrl.value = settings.sidecarUrl;
+  el.inputSidecarToken.value = settings.sidecarToken;
   el.inputWyzieKey.value = settings.wyzieApiKey;
 }
 
@@ -234,6 +353,7 @@ function readSettingsFromInputs(el: PopupElements, current: UserSettings): UserS
     liveAsrEnabled: el.toggleLiveAsr.checked,
     liveAudioFallbackEnabled: el.toggleLiveAudioFallback.checked,
     sidecarUrl,
+    sidecarToken: el.inputSidecarToken.value.trim(),
     pinyinEnabled: el.togglePinyin.checked,
     targetLanguage: langParsed.success ? langParsed.data : current.targetLanguage,
     autoSearchCaptions: el.toggleAutoSearch.checked,
@@ -248,7 +368,8 @@ function readSettingsFromInputs(el: PopupElements, current: UserSettings): UserS
     karaokeEnabled: el.toggleKaraoke.checked,
     ankiEnabled: el.toggleAnki.checked,
     ankiDeck: deck.length > 0 ? deck : "Mandarin::Drama Mining",
-    glossary: el.inputGlossary.value.trim()
+    glossary: el.inputGlossary.value.trim(),
+    customOrigins: current.customOrigins
   };
 }
 
@@ -268,8 +389,10 @@ function formatSiteLabel(adapterId: string): string {
 function renderDiagnostics(
   el: PopupElements,
   diag: DiagnosticsSnapshot | null,
-  activeTabUrl: URL | null
+  activeTabUrl: URL | null,
+  isCustomSite: boolean
 ): void {
+  el.btnDisableSite.hidden = !isCustomSite;
   if (!diag) {
     el.statusDot.dataset["state"] = "idle";
     el.statusText.textContent = activeTabUrl
@@ -360,7 +483,7 @@ function renderDiagnostics(
   el.metricRecoveries.textContent = String(diag.watchdog.recoveriesCount);
 
   if (diag.subtitles.activeSource === "dom_caption") {
-    el.subStatus.textContent = "Netflix / YouTube Chinese captions active • 0ms";
+    el.subStatus.textContent = "Site DOM captions active • 0ms";
   } else if (diag.subtitles.activeSource === "lookahead") {
     el.subStatus.textContent = `VOD Lookahead active • 0ms lag (${diag.subtitles.lookaheadCuesCount} cues cached)`;
   } else if (diag.subtitles.activeSource === "live_asr") {
@@ -434,11 +557,15 @@ async function initPopup(): Promise<void> {
   let currentSettings: UserSettings = DEFAULT_SETTINGS;
   const tabInfo = await getActiveTabInfo();
   const activeTabUrl = tabInfo?.url ?? null;
+  let customOrigins = await loadRegisteredCustomOrigins();
 
   try {
     currentSettings = await loadSettings();
   } catch {
     currentSettings = DEFAULT_SETTINGS;
+  }
+  if (customOrigins.length === 0 && currentSettings.customOrigins.length > 0) {
+    customOrigins = [...currentSettings.customOrigins];
   }
   applySettingsToInputs(el, currentSettings);
 
@@ -448,7 +575,10 @@ async function initPopup(): Promise<void> {
     currentSettings = latestDiagnostics.settings;
     applySettingsToInputs(el, currentSettings);
   }
-  renderDiagnostics(el, latestDiagnostics, activeTabUrl);
+  const refreshView = (url: URL | null = activeTabUrl): void => {
+    renderDiagnostics(el, latestDiagnostics, url, isCustomOriginEnabled(url, customOrigins));
+  };
+  refreshView();
 
   const showFeedback = (msg: string): void => {
     el.feedback.textContent = msg;
@@ -469,7 +599,7 @@ async function initPopup(): Promise<void> {
     if (res.diagnostics) {
       latestDiagnostics = res.diagnostics;
     }
-    renderDiagnostics(el, latestDiagnostics, activeTabUrl);
+    refreshView();
   };
 
   el.btnEnableSite.addEventListener("click", () => {
@@ -488,15 +618,28 @@ async function initPopup(): Promise<void> {
           showFeedback("Permission declined");
           return;
         }
+        const regRaw: unknown = await webext.runtime
+          .sendMessage({
+            type: "register_custom_origin",
+            originPattern
+          } satisfies BackgroundRequest)
+          .catch(() => null);
+        const regParsed = BackgroundResponseSchema.safeParse(regRaw);
+        if (regParsed.success && regParsed.data.ok && regParsed.data.customOrigins) {
+          customOrigins = regParsed.data.customOrigins;
+          currentSettings = { ...currentSettings, customOrigins };
+        }
+
         await webext.scripting.insertCSS({
-          target: { tabId: info.tabId },
+          target: { tabId: info.tabId, allFrames: true },
           files: ["content.css"]
         });
         await webext.scripting.executeScript({
-          target: { tabId: info.tabId },
+          target: { tabId: info.tabId, allFrames: true },
           files: ["content.js"]
         });
 
+        cachedVideoFrameId = null;
         let diag: DiagnosticsSnapshot | null = null;
         for (let attempt = 0; attempt < 5; attempt += 1) {
           await new Promise<void>((resolve) => {
@@ -510,19 +653,51 @@ async function initPopup(): Promise<void> {
         }
         if (diag) {
           latestDiagnostics = diag;
-          currentSettings = diag.settings;
+          currentSettings = { ...diag.settings, customOrigins };
           applySettingsToInputs(el, currentSettings);
           showFeedback(`Enabled on ${info.url.hostname}`);
         } else {
           showFeedback("Injected on this tab");
         }
-        renderDiagnostics(el, latestDiagnostics, info.url);
+        refreshView(info.url);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Enable failed";
         showFeedback(msg.slice(0, 48));
       } finally {
         el.btnEnableSite.disabled = false;
         el.btnEnableSite.textContent = "Enable on This Site";
+      }
+    })();
+  });
+
+  el.btnDisableSite.addEventListener("click", () => {
+    void (async () => {
+      const info = await getActiveTabInfo();
+      if (!info || !info.url) {
+        return;
+      }
+      const originPattern = `${info.url.origin}/*`;
+      el.btnDisableSite.disabled = true;
+      try {
+        const raw: unknown = await webext.runtime.sendMessage({
+          type: "unregister_custom_origin",
+          originPattern,
+          removePermission: true
+        } satisfies BackgroundRequest);
+        const parsed = BackgroundResponseSchema.safeParse(raw);
+        if (parsed.success && parsed.data.ok && parsed.data.customOrigins) {
+          customOrigins = parsed.data.customOrigins;
+        } else {
+          customOrigins = customOrigins.filter((item) => item !== originPattern);
+        }
+        currentSettings = { ...currentSettings, customOrigins };
+        cachedVideoFrameId = null;
+        refreshView(info.url);
+        showFeedback("Removed site — reload tab");
+      } catch {
+        showFeedback("Remove failed");
+      } finally {
+        el.btnDisableSite.disabled = false;
       }
     })();
   });
@@ -545,7 +720,8 @@ async function initPopup(): Promise<void> {
             currentSettings.liveAsrEnabled &&
             currentSettings.pinyinEnabled &&
             currentSettings.liveAudioFallbackEnabled,
-          sidecarUrl: currentSettings.sidecarUrl
+          sidecarUrl: currentSettings.sidecarUrl,
+          sidecarToken: currentSettings.sidecarToken
         };
         await webext.runtime.sendMessage(bgReq).catch(() => undefined);
         await new Promise<void>((resolve) => {
@@ -555,7 +731,7 @@ async function initPopup(): Promise<void> {
         if (res.diagnostics) {
           latestDiagnostics = res.diagnostics;
         }
-        renderDiagnostics(el, latestDiagnostics, activeTabUrl);
+        refreshView();
         showFeedback(latestDiagnostics?.liveAsr.connected ? "Connected!" : "Still offline");
       } finally {
         el.btnReconnectSidecar.disabled = false;
@@ -613,10 +789,30 @@ async function initPopup(): Promise<void> {
           currentSettings.liveAsrEnabled &&
           currentSettings.pinyinEnabled &&
           currentSettings.liveAudioFallbackEnabled,
-        sidecarUrl: currentSettings.sidecarUrl
+        sidecarUrl: currentSettings.sidecarUrl,
+        sidecarToken: currentSettings.sidecarToken
       };
       await webext.runtime.sendMessage(bgReq).catch(() => undefined);
       showFeedback("Sidecar URL saved");
+    })();
+  });
+
+  el.btnSaveSidecarToken.addEventListener("click", () => {
+    void (async () => {
+      await onSettingChange();
+      el.inputSidecarToken.value = currentSettings.sidecarToken;
+      const bgReq: BackgroundRequest = {
+        type: "configure_live_asr",
+        enabled: currentSettings.liveAsrEnabled && currentSettings.pinyinEnabled,
+        liveAudioFallback:
+          currentSettings.liveAsrEnabled &&
+          currentSettings.pinyinEnabled &&
+          currentSettings.liveAudioFallbackEnabled,
+        sidecarUrl: currentSettings.sidecarUrl,
+        sidecarToken: currentSettings.sidecarToken
+      };
+      await webext.runtime.sendMessage(bgReq).catch(() => undefined);
+      showFeedback(currentSettings.sidecarToken.length > 0 ? "Token saved" : "Token cleared");
     })();
   });
 
@@ -634,7 +830,7 @@ async function initPopup(): Promise<void> {
       if (res.diagnostics) {
         latestDiagnostics = res.diagnostics;
       }
-      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
+      refreshView();
       showFeedback(res.message || (res.ok ? "Clipped!" : "Clip failed"));
     })();
   });
@@ -646,7 +842,7 @@ async function initPopup(): Promise<void> {
       el.subStatus.textContent = "Searching native Chinese tracks...";
       const res = await sendToActiveTab({ type: "search_captions_now" });
       latestDiagnostics = res.diagnostics;
-      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
+      refreshView();
       showFeedback(
         latestDiagnostics?.subtitles.pipelineStatus === "found" ? "Captions loaded" : "Search done"
       );
@@ -665,7 +861,7 @@ async function initPopup(): Promise<void> {
         candidateId
       });
       latestDiagnostics = res.diagnostics;
-      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
+      refreshView();
       showFeedback("Switched track");
     })();
   });
@@ -690,7 +886,7 @@ async function initPopup(): Promise<void> {
       } else {
         showFeedback("Load failed");
       }
-      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
+      refreshView();
       el.inputSrtFile.value = "";
     })();
   });
@@ -703,7 +899,7 @@ async function initPopup(): Promise<void> {
         currentSettings = latestDiagnostics.settings;
         applySettingsToInputs(el, currentSettings);
       }
-      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
+      refreshView();
       showFeedback("Previewing 8s");
     })();
   });
@@ -712,7 +908,7 @@ async function initPopup(): Promise<void> {
     void (async () => {
       const res = await sendToActiveTab({ type: "clear_subtitle_file" });
       latestDiagnostics = res.diagnostics;
-      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
+      refreshView();
       showFeedback("Cleared");
     })();
   });
@@ -721,7 +917,7 @@ async function initPopup(): Promise<void> {
     void (async () => {
       const res = await sendToActiveTab({ type: "recover_now" });
       latestDiagnostics = res.diagnostics;
-      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
+      refreshView();
       showFeedback("Recovery nudged");
     })();
   });
@@ -730,7 +926,7 @@ async function initPopup(): Promise<void> {
     void (async () => {
       const res = await sendToActiveTab({ type: "next_episode" });
       latestDiagnostics = res.diagnostics;
-      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
+      refreshView();
       showFeedback("Switching episode");
     })();
   });
@@ -741,11 +937,18 @@ async function initPopup(): Promise<void> {
     void (async () => {
       const res = await sendToActiveTab({ type: "get_diagnostics" });
       latestDiagnostics = res.diagnostics ?? latestDiagnostics;
-      const payload = JSON.stringify(
-        latestDiagnostics ?? { status: "no_supported_tab_connected" },
-        null,
-        2
-      );
+      const sanitized =
+        latestDiagnostics !== null
+          ? {
+              ...latestDiagnostics,
+              settings: {
+                ...latestDiagnostics.settings,
+                sidecarToken: latestDiagnostics.settings.sidecarToken.length > 0 ? "[redacted]" : "",
+                wyzieApiKey: latestDiagnostics.settings.wyzieApiKey.length > 0 ? "[redacted]" : ""
+              }
+            }
+          : { status: "no_supported_tab_connected" };
+      const payload = JSON.stringify(sanitized, null, 2);
       await navigator.clipboard.writeText(payload);
       showFeedback("Copied JSON");
     })();

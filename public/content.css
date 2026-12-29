@@ -59,6 +59,16 @@ html.kkx-hide-yt-captions .ytp-caption-window-container {
   pointer-events: none !important;
 }
 
+html.kkx-hide-custom-captions .vjs-text-track-display,
+html.kkx-hide-custom-captions .jw-captions,
+html.kkx-hide-custom-captions .plyr__captions,
+html.kkx-hide-custom-captions .art-subtitle,
+html.kkx-hide-custom-captions .shaka-text-container,
+html.kkx-hide-custom-captions .dplayer-subtitle {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
 .kkx-header-btn {
   display: inline-flex;
   align-items: center;

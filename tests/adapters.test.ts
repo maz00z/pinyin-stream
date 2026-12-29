@@ -5,6 +5,7 @@ import {
   KisskhSiteAdapter,
   NetflixSiteAdapter,
   YouTubeSiteAdapter,
+  queryAllDeep,
   resolveSiteAdapter
 } from "../src/content/adapters";
 
@@ -278,5 +279,138 @@ describe("SiteAdapter resolution and implementations", () => {
     expect(host?.id).toBe("player-wrap");
     expect(host?.style.position).toBe("relative");
     expect(adapter.extractTitle(document, url)).toBe("Local Jellyfin Stream");
+  });
+
+  it("queryAllDeep traverses 1-level and 2-level nested open Shadow Roots", () => {
+    const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="outer-host"></div></body></html>`);
+    const { document } = dom.window;
+
+    const outerHost = document.getElementById("outer-host")!;
+    const shadow1 = outerHost.attachShadow({ mode: "open" });
+    const v1 = document.createElement("video");
+    v1.id = "v-level-1";
+    const innerHost = document.createElement("div");
+    shadow1.appendChild(v1);
+    shadow1.appendChild(innerHost);
+
+    const shadow2 = innerHost.attachShadow({ mode: "open" });
+    const v2 = document.createElement("video");
+    v2.id = "v-level-2";
+    shadow2.appendChild(v2);
+
+    const found = queryAllDeep<HTMLVideoElement>(document, "video");
+    expect(found.map((v) => v.id)).toEqual(["v-level-1", "v-level-2"]);
+  });
+
+  it("GenericSiteAdapter finds Shadow DOM video and resolves overlay host safely when parentElement is null", () => {
+    const dom = new JSDOM(
+      `<!DOCTYPE html><html><body><div id="stage"><custom-player></custom-player></div></body></html>`
+    );
+    const { document } = dom.window;
+    const playerEl = document.querySelector("custom-player")!;
+    const shadow = playerEl.attachShadow({ mode: "open" });
+    const video = document.createElement("video");
+    video.src = "https://cdn.example.com/drama.mp4";
+    shadow.appendChild(video);
+
+    expect(video.parentElement).toBeNull();
+
+    const adapter = new GenericSiteAdapter();
+    const found = adapter.findVideo(document);
+    expect(found).toBe(video);
+
+    const host = adapter.findOverlayHost(document, video);
+    expect(host).not.toBeNull();
+    expect(host?.id).toBe("stage");
+    expect(host?.classList.contains("kkx-overlay-host")).toBe(true);
+    expect(host?.style.position).toBe("relative");
+  });
+
+  it("GenericSiteAdapter reads ZH, JA, and KO captions from standard custom players and ignores English", () => {
+    const adapter = new GenericSiteAdapter();
+
+    const vjsDom = new JSDOM(`
+      <!DOCTYPE html><html><body>
+        <div class="vjs-text-track-display"><div>今天我们去喝咖啡吧</div></div>
+      </body></html>
+    `);
+    expect(adapter.readDomCaption(vjsDom.window.document, "zh")).toBe("今天我们去喝咖啡吧");
+    expect(adapter.readDomCaption(vjsDom.window.document, "ko")).toBeNull();
+
+    const jwDom = new JSDOM(`
+      <!DOCTYPE html><html><body>
+        <div class="jw-captions"><span>今日はいい天気ですね</span></div>
+      </body></html>
+    `);
+    expect(adapter.readDomCaption(jwDom.window.document, "ja")).toBe("今日はいい天気ですね");
+
+    const plyrDom = new JSDOM(`
+      <!DOCTYPE html><html><body>
+        <div class="plyr__captions"><span class="plyr__caption">오늘 날씨가 정말 좋아요</span></div>
+      </body></html>
+    `);
+    expect(adapter.readDomCaption(plyrDom.window.document, "ko")).toBe("오늘 날씨가 정말 좋아요");
+    expect(adapter.readDomCaption(plyrDom.window.document, "zh")).toBeNull();
+
+    const artDom = new JSDOM(`
+      <!DOCTYPE html><html><body>
+        <div class="art-subtitle"><p>第一行字幕</p><p>第二行字幕</p></div>
+      </body></html>
+    `);
+    expect(adapter.readDomCaption(artDom.window.document, "zh")).toBe("第一行字幕\n第二行字幕");
+
+    const englishDom = new JSDOM(`
+      <!DOCTYPE html><html><body>
+        <div class="vjs-text-track-display"><div>English subtitles only</div></div>
+        <div class="shaka-text-container"><span>Still only English</span></div>
+        <div class="dplayer-subtitle"><p>No CJK here</p></div>
+      </body></html>
+    `);
+    expect(adapter.readDomCaption(englishDom.window.document, "zh")).toBeNull();
+    expect(adapter.readDomCaption(englishDom.window.document, "ja")).toBeNull();
+    expect(adapter.readDomCaption(englishDom.window.document, "ko")).toBeNull();
+
+    const shadowCaptionDom = new JSDOM(`<!DOCTYPE html><html><body><div id="p"></div></body></html>`);
+    const shadow = shadowCaptionDom.window.document.getElementById("p")!.attachShadow({ mode: "open" });
+    const shaka = shadowCaptionDom.window.document.createElement("div");
+    shaka.className = "shaka-text-container";
+    shaka.textContent = "影子DOM里的中文字幕";
+    shadow.appendChild(shaka);
+    expect(adapter.readDomCaption(shadowCaptionDom.window.document, "zh")).toBe("影子DOM里的中文字幕");
+
+    adapter.setNativeCaptionsHidden(vjsDom.window.document, true);
+    expect(vjsDom.window.document.documentElement.classList.contains("kkx-hide-custom-captions")).toBe(
+      true
+    );
+    adapter.setNativeCaptionsHidden(vjsDom.window.document, false);
+    expect(vjsDom.window.document.documentElement.classList.contains("kkx-hide-custom-captions")).toBe(
+      false
+    );
+  });
+
+  it("YouTube and Netflix readDomCaption honor targetLanguage for Japanese and Korean", () => {
+    const ytDom = new JSDOM(`
+      <!DOCTYPE html><html><body>
+        <div id="movie_player">
+          <div class="ytp-caption-window-container">
+            <span class="caption-visual-line"><span class="ytp-caption-segment">ありがとうございます</span></span>
+          </div>
+        </div>
+      </body></html>
+    `);
+    const yt = new YouTubeSiteAdapter();
+    expect(yt.readDomCaption(ytDom.window.document, "ja")).toBe("ありがとうございます");
+    expect(yt.readDomCaption(ytDom.window.document, "zh")).toBeNull();
+
+    const nfDom = new JSDOM(`
+      <!DOCTYPE html><html><body>
+        <div class="player-timedtext">
+          <div class="player-timedtext-text-container"><span>안녕하세요</span></div>
+        </div>
+      </body></html>
+    `);
+    const nf = new NetflixSiteAdapter();
+    expect(nf.readDomCaption(nfDom.window.document, "ko")).toBe("안녕하세요");
+    expect(nf.readDomCaption(nfDom.window.document, "zh")).toBeNull();
   });
 });

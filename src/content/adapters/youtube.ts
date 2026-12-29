@@ -1,5 +1,6 @@
 import { extractEpisodeNumberFromUrl } from "../../core/episodes";
-import { containsChinese } from "../../core/subtitles";
+import { resolveLanguageAnnotator } from "../../core/languages";
+import type { TargetLanguage } from "../../core/schemas";
 import {
   ensureRelativePosition,
   extractEpisodeFromText,
@@ -94,7 +95,7 @@ export class YouTubeSiteAdapter implements SiteAdapter {
     return null;
   }
 
-  public readDomCaption(doc: Document): string | null {
+  public readDomCaption(doc: Document, targetLanguage: TargetLanguage = "zh"): string | null {
     const player = doc.querySelector<HTMLElement>("#movie_player");
     if (!player) {
       return null;
@@ -129,7 +130,9 @@ export class YouTubeSiteAdapter implements SiteAdapter {
         .filter((text) => text.length > 0);
       joined = segments.join(" ").trim();
     }
-    return joined.length > 0 && containsChinese(joined) ? joined : null;
+    return joined.length > 0 && resolveLanguageAnnotator(targetLanguage).containsTargetScript(joined)
+      ? joined
+      : null;
   }
 
   public setNativeCaptionsHidden(doc: Document, hidden: boolean): void {

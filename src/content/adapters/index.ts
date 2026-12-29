@@ -5,6 +5,7 @@ import type { SiteAdapter } from "./types";
 import { YouTubeSiteAdapter } from "./youtube";
 
 export { GenericSiteAdapter } from "./generic";
+export { queryAllDeep } from "./helpers";
 export { KisskhSiteAdapter, isKisskhHostname } from "./kisskh";
 export { NetflixSiteAdapter } from "./netflix";
 export type { EpisodeInfo, LayoutApplyResult, SiteAdapter } from "./types";

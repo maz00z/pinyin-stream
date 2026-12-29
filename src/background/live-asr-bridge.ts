@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  buildAuthenticatedWsUrl,
+  buildSidecarAuthHeaders,
   DEFAULT_LOOKAHEAD_STATE,
   DEFAULT_SIDECAR_URL,
   DEFAULT_SIDECAR_WS_URL,
@@ -99,120 +101,29 @@ export const DEFAULT_WS_URL = DEFAULT_SIDECAR_WS_URL;
 export const DEFAULT_HTTP_BASE_URL = DEFAULT_SIDECAR_URL;
 const RECONNECT_DELAY_MS = 3_000;
 const HTTP_POLL_INTERVAL_MS = 350;
+const WS_KEEPALIVE_INTERVAL_MS = 20_000;
 
 const SUPPORTED_TAB_URLS = [
-  "*://kisskh.co/*",
-  "*://*.kisskh.co/*",
-  "*://kisskh.do/*",
-  "*://*.kisskh.do/*",
-  "*://kisskh.ovh/*",
-  "*://*.kisskh.ovh/*",
-  "*://kisskh.la/*",
-  "*://*.kisskh.la/*",
-  "*://kisskh.me/*",
-  "*://*.kisskh.me/*",
   "*://youtube.com/*",
   "*://*.youtube.com/*",
   "*://netflix.com/*",
   "*://*.netflix.com/*",
-  "*://crunchyroll.com/*",
-  "*://*.crunchyroll.com/*",
-  "*://hidive.com/*",
-  "*://*.hidive.com/*",
-  "*://animeonegai.com/*",
-  "*://*.animeonegai.com/*",
   "*://bilibili.com/*",
   "*://*.bilibili.com/*",
   "*://bilibili.tv/*",
   "*://*.bilibili.tv/*",
-  "*://nicovideo.jp/*",
-  "*://*.nicovideo.jp/*",
-  "*://abema.tv/*",
-  "*://*.abema.tv/*",
-  "*://tver.jp/*",
-  "*://*.tver.jp/*",
   "*://viki.com/*",
   "*://*.viki.com/*",
-  "*://kocowa.com/*",
-  "*://*.kocowa.com/*",
   "*://iq.com/*",
   "*://*.iq.com/*",
   "*://iqiyi.com/*",
   "*://*.iqiyi.com/*",
-  "*://wetv.vip/*",
-  "*://*.wetv.vip/*",
-  "*://v.qq.com/*",
-  "*://youku.com/*",
-  "*://*.youku.com/*",
-  "*://youku.tv/*",
-  "*://*.youku.tv/*",
-  "*://mgtv.com/*",
-  "*://*.mgtv.com/*",
-  "*://ondemandkorea.com/*",
-  "*://*.ondemandkorea.com/*",
-  "*://asiancrush.com/*",
-  "*://*.asiancrush.com/*",
-  "*://hiyahtv.com/*",
-  "*://*.hiyahtv.com/*",
-  "*://tving.com/*",
-  "*://*.tving.com/*",
-  "*://wavve.com/*",
-  "*://*.wavve.com/*",
-  "*://viu.com/*",
-  "*://*.viu.com/*",
-  "*://linetv.tw/*",
-  "*://*.linetv.tw/*",
-  "*://gagaoolala.com/*",
-  "*://*.gagaoolala.com/*",
-  "*://disneyplus.com/*",
-  "*://*.disneyplus.com/*",
-  "*://primevideo.com/*",
-  "*://*.primevideo.com/*",
-  "*://max.com/*",
-  "*://*.max.com/*",
-  "*://hulu.com/*",
-  "*://*.hulu.com/*",
-  "*://tv.apple.com/*",
-  "*://paramountplus.com/*",
-  "*://*.paramountplus.com/*",
-  "*://peacocktv.com/*",
-  "*://*.peacocktv.com/*",
-  "*://tubitv.com/*",
-  "*://*.tubitv.com/*",
-  "*://pluto.tv/*",
-  "*://*.pluto.tv/*",
-  "*://kanopy.com/*",
-  "*://*.kanopy.com/*",
+  "*://crunchyroll.com/*",
+  "*://*.crunchyroll.com/*",
   "*://twitch.tv/*",
   "*://*.twitch.tv/*",
   "*://vimeo.com/*",
   "*://*.vimeo.com/*",
-  "*://dailymotion.com/*",
-  "*://*.dailymotion.com/*",
-  "*://douyin.com/*",
-  "*://*.douyin.com/*",
-  "*://ixigua.com/*",
-  "*://*.ixigua.com/*",
-  "*://kuaishou.com/*",
-  "*://*.kuaishou.com/*",
-  "*://tiktok.com/*",
-  "*://*.tiktok.com/*",
-  "*://weibo.com/*",
-  "*://*.weibo.com/*",
-  "*://acfun.cn/*",
-  "*://*.acfun.cn/*",
-  "*://xiaohongshu.com/*",
-  "*://*.xiaohongshu.com/*",
-  "*://ted.com/*",
-  "*://*.ted.com/*",
-  "*://rumble.com/*",
-  "*://*.rumble.com/*",
-  "*://odysee.com/*",
-  "*://*.odysee.com/*",
-  "*://nebula.tv/*",
-  "*://*.nebula.tv/*",
-  "*://dropout.tv/*",
-  "*://*.dropout.tv/*",
   "*://app.plex.tv/*",
   "http://localhost/*",
   "http://127.0.0.1/*"
@@ -244,10 +155,12 @@ export class LiveAsrBridge {
   private transport: "none" | "ws" | "http" = "none";
   private wsUrl = DEFAULT_WS_URL;
   private httpBaseUrl = DEFAULT_HTTP_BASE_URL;
+  private sidecarToken = "";
   private socket: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private httpPollTimer: ReturnType<typeof setInterval> | null = null;
   private wsFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private wsKeepaliveTimer: ReturnType<typeof setInterval> | null = null;
   private lastHttpSeq = -1;
   private pendingSync: PlaybackSyncPayload | null = null;
   private pendingTabAudioControl: {
@@ -264,6 +177,14 @@ export class LiveAsrBridge {
 
   public getHttpBaseUrl(): string {
     return this.httpBaseUrl;
+  }
+
+  public getAuthHeaders(): Record<string, string> {
+    return buildSidecarAuthHeaders(this.sidecarToken);
+  }
+
+  private getAuthenticatedWsUrl(): string {
+    return buildAuthenticatedWsUrl(this.wsUrl, this.sidecarToken);
   }
 
   private getHttpStateUrl(): string {
@@ -410,14 +331,18 @@ export class LiveAsrBridge {
   public configure(
     enabled: boolean,
     liveAudioFallback = false,
-    sidecarUrl = DEFAULT_HTTP_BASE_URL
+    sidecarUrl = DEFAULT_HTTP_BASE_URL,
+    sidecarToken = ""
   ): LiveAsrState {
     const normalized = normalizeSidecarUrls(sidecarUrl);
+    const trimmedToken = sidecarToken.trim();
     const urlChanged =
       normalized.wsUrl !== this.wsUrl || normalized.httpBaseUrl !== this.httpBaseUrl;
+    const tokenChanged = trimmedToken !== this.sidecarToken;
     const liveAudioChanged = liveAudioFallback !== this.liveAudioFallback;
     this.wsUrl = normalized.wsUrl;
     this.httpBaseUrl = normalized.httpBaseUrl;
+    this.sidecarToken = trimmedToken;
     this.enabled = enabled;
     this.liveAudioFallback = liveAudioFallback;
 
@@ -426,13 +351,39 @@ export class LiveAsrBridge {
       return this.getState();
     }
 
-    if (urlChanged || (!this.connected && this.socket === null && this.httpPollTimer === null)) {
+    if (
+      urlChanged ||
+      tokenChanged ||
+      (!this.connected && this.socket === null && this.httpPollTimer === null)
+    ) {
       this.disconnect();
       this.connect();
     } else if (liveAudioChanged) {
       this.flushLiveAudioSetting();
     }
     return this.getState();
+  }
+
+  private startWsKeepalive(): void {
+    this.stopWsKeepalive();
+    this.wsKeepaliveTimer = setInterval(() => {
+      if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+        this.stopWsKeepalive();
+        return;
+      }
+      try {
+        this.socket.send(JSON.stringify({ type: "ping" }));
+      } catch {
+        return;
+      }
+    }, WS_KEEPALIVE_INTERVAL_MS);
+  }
+
+  private stopWsKeepalive(): void {
+    if (this.wsKeepaliveTimer !== null) {
+      clearInterval(this.wsKeepaliveTimer);
+      this.wsKeepaliveTimer = null;
+    }
   }
 
   private clearTimers(): void {
@@ -448,6 +399,7 @@ export class LiveAsrBridge {
       clearInterval(this.httpPollTimer);
       this.httpPollTimer = null;
     }
+    this.stopWsKeepalive();
   }
 
   private disconnect(): void {
@@ -456,7 +408,7 @@ export class LiveAsrBridge {
       try {
         this.socket.close();
       } catch {
-        // Ignore already-closed sockets.
+        this.socket = null;
       }
       this.socket = null;
     }
@@ -505,6 +457,7 @@ export class LiveAsrBridge {
     try {
       const response = await fetch(stateUrl, {
         cache: "no-store",
+        headers: this.getAuthHeaders(),
         signal: AbortSignal.timeout(2_000)
       });
       if (!response.ok) {
@@ -572,7 +525,7 @@ export class LiveAsrBridge {
     }, 2_000);
 
     try {
-      const ws = new WebSocket(this.wsUrl);
+      const ws = new WebSocket(this.getAuthenticatedWsUrl());
       this.socket = ws;
 
       ws.addEventListener("open", () => {
@@ -587,6 +540,7 @@ export class LiveAsrBridge {
         this.connected = true;
         this.transport = "ws";
         this.lastError = null;
+        this.startWsKeepalive();
         this.flushLiveAudioSetting();
         this.flushPendingSync();
         this.flushPendingTabAudioControl();
@@ -656,6 +610,7 @@ export class LiveAsrBridge {
       });
 
       ws.addEventListener("close", (ev) => {
+        this.stopWsKeepalive();
         this.socket = null;
         if (this.transport === "ws") {
           this.connected = false;

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import html
 import json
 import re
@@ -25,6 +26,7 @@ from .media import (
     resolve_ffmpeg_binary,
 )
 from .protocol import ClipRecord, ClipRequest, ClipResponse
+from .security import sanitize_page_origin, validate_image_bytes, validate_media_url
 
 USER_AGENT = DEFAULT_USER_AGENT
 _DATA_URL_RE = re.compile(
@@ -123,18 +125,22 @@ LIMIT ?
 
 
 def _decode_frame_data_url(data_url: str | None) -> tuple[str, bytes] | None:
-    if not data_url:
+    if data_url is None or not data_url.strip():
         return None
     match = _DATA_URL_RE.match(data_url.strip())
     if match is None:
-        return None
-    fmt = match.group(1).lower()
-    ext = "jpg" if fmt in ("jpeg", "jpg") else fmt
+        raise ValueError("Invalid frame image data URL")
+    b64_payload = re.sub(r"\s+", "", match.group(2))
     try:
-        raw = base64.b64decode(match.group(2), validate=False)
-    except Exception:
-        return None
-    return (ext, raw) if raw else None
+        raw = base64.b64decode(b64_payload, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("Invalid base64 image payload") from exc
+    if not raw:
+        raise ValueError("Empty frame image payload")
+    detected_ext = validate_image_bytes(raw)
+    if detected_ext is None:
+        raise ValueError("Frame payload is not a valid JPEG, PNG, or WebP image")
+    return (detected_ext, raw)
 
 
 class SceneClipper:
@@ -142,12 +148,14 @@ class SceneClipper:
         self,
         clips_dir: Path,
         anki_url: str = "http://127.0.0.1:8765",
+        allow_local_media: bool = False,
     ) -> None:
         self._clips_dir = clips_dir
         self._clips_dir.mkdir(parents=True, exist_ok=True)
         self._vault_path = self._clips_dir / "vault.db"
         self._legacy_jsonl_path = self._clips_dir / "vault.jsonl"
         self._anki_url = anki_url
+        self._allow_local_media = allow_local_media
         self._lock = threading.Lock()
         with self._lock:
             self._init_db_unlocked()
@@ -225,14 +233,19 @@ class SceneClipper:
         page_origin: str,
         output_path: Path,
     ) -> bool:
-        if not (video_url.startswith("http://") or video_url.startswith("https://")):
+        if not video_url.strip():
             return False
+        safe_url = validate_media_url(video_url, allow_private=self._allow_local_media)
         ffmpeg_bin = resolve_ffmpeg_binary()
         if ffmpeg_bin == "ffmpeg" and ffmpeg_source_label() == "missing":
             return False
 
         try:
-            resolved = resolve_audio_stream(video_url, page_origin=page_origin)
+            resolved = resolve_audio_stream(
+                safe_url,
+                page_origin=page_origin,
+                allow_private=self._allow_local_media,
+            )
         except Exception:
             return False
 
@@ -246,6 +259,8 @@ class SceneClipper:
             "-hide_banner",
             "-loglevel",
             "error",
+            "-protocol_whitelist",
+            "http,https,tcp,tls,crypto",
             "-reconnect",
             "1",
             "-reconnect_streamed",
@@ -369,19 +384,26 @@ class SceneClipper:
             return None, f"anki_error: {exc}"
 
     def save_clip(self, req: ClipRequest) -> ClipResponse:
+        decoded_frame = _decode_frame_data_url(req.frame_data_url)
+        safe_video_url = (
+            validate_media_url(req.video_url, allow_private=self._allow_local_media)
+            if req.video_url.strip()
+            else ""
+        )
+        safe_page_origin = sanitize_page_origin(req.page_origin)
+
         clip_id = f"{int(time.time())}_{uuid.uuid4().hex[:8]}"
         audio_file = self._clips_dir / f"{clip_id}.mp3"
         audio_saved = self._slice_audio_mp3(
-            video_url=req.video_url,
+            video_url=safe_video_url,
             start_sec=req.start_sec,
             end_sec=req.end_sec,
-            page_origin=req.page_origin,
+            page_origin=safe_page_origin,
             output_path=audio_file,
         )
         final_audio = audio_file if audio_saved else None
 
         final_image: Path | None = None
-        decoded_frame = _decode_frame_data_url(req.frame_data_url)
         if decoded_frame is not None:
             ext, frame_bytes = decoded_frame
             image_file = self._clips_dir / f"{clip_id}.{ext}"
@@ -408,8 +430,8 @@ class SceneClipper:
             zh_text=req.zh_text,
             pinyin=req.pinyin,
             en_text=req.en_text,
-            video_url=req.video_url,
-            page_origin=req.page_origin,
+            video_url=safe_video_url,
+            page_origin=safe_page_origin,
             audio_path=str(final_audio) if final_audio else "",
             image_path=str(final_image) if final_image else "",
             anki_note_id=anki_note_id,
@@ -428,7 +450,9 @@ class SceneClipper:
             audio_path=record.audio_path,
             image_path=record.image_path,
             vault_count=vault_count,
+            clip_number=vault_count,
             anki_note_id=anki_note_id,
+            anki_sent=anki_note_id is not None,
             anki_status=anki_status,
         )
 

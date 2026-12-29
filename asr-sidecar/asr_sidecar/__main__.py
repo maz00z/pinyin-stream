@@ -89,6 +89,23 @@ def main() -> None:
         help="Start live WASAPI speaker-loopback ASR on boot (default: off; opt-in via UI)",
     )
     parser.add_argument(
+        "--auth-token",
+        default=None,
+        help="Bearer token required on HTTP/WS endpoints (auto-generated on non-loopback binds)",
+    )
+    parser.add_argument(
+        "--allow-origin",
+        action="append",
+        default=[],
+        help="Additional trusted Origin header allowed by CORS and WebSocket checks (repeatable)",
+    )
+    parser.add_argument(
+        "--allow-local-media",
+        action="store_true",
+        default=False,
+        help="Allow fetching media streams from loopback or private network addresses",
+    )
+    parser.add_argument(
         "--models-dir",
         type=Path,
         default=default_sidecar_root / "models",
@@ -223,6 +240,10 @@ def main() -> None:
         live_mode=live_mode,
         enable_live_audio=bool(args.enable_live_audio),
         audio_filter=audio_filter,
+        anki_url=str(args.anki_url),
+        auth_token=str(args.auth_token) if args.auth_token else None,
+        allow_origins=tuple(str(item) for item in args.allow_origin),
+        allow_local_media=bool(args.allow_local_media),
     )
     try:
         asyncio.run(server.run())

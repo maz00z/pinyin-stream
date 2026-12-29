@@ -93,6 +93,53 @@ export function normalizeSidecarUrls(rawUrl: string): NormalizedSidecarUrls {
   }
 }
 
+export function buildAuthenticatedWsUrl(wsUrl: string, token: string): string {
+  const trimmed = token.trim();
+  if (trimmed.length === 0) {
+    return wsUrl;
+  }
+  const separator = wsUrl.includes("?") ? "&" : "?";
+  return `${wsUrl}${separator}token=${encodeURIComponent(trimmed)}`;
+}
+
+export function buildSidecarAuthHeaders(token: string): Record<string, string> {
+  const trimmed = token.trim();
+  return trimmed.length > 0 ? { Authorization: `Bearer ${trimmed}` } : {};
+}
+
+export const CUSTOM_ORIGIN_SCRIPT_PREFIX = "kkx-custom-origin-";
+
+function fnv1aHex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+export function customOriginScriptId(originPattern: string): string {
+  const normalized = originPattern.trim().toLowerCase();
+  const slug = normalized
+    .replace(/^https?:\/\//, "")
+    .replace(/\/\*$/, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32);
+  const suffix = fnv1aHex(normalized);
+  return slug.length > 0
+    ? `${CUSTOM_ORIGIN_SCRIPT_PREFIX}${slug}-${suffix}`
+    : `${CUSTOM_ORIGIN_SCRIPT_PREFIX}${suffix}`;
+}
+
+const OriginPatternSchema = z
+  .string()
+  .min(1)
+  .refine(
+    (val) => /^https?:\/\/[^/\s]+\/\*$/.test(val.trim()),
+    "Origin pattern must match http(s)://<host>/*"
+  );
+
 export const UserSettingsSchema = z.object({
   theaterMode: z.boolean().default(true),
   hideSidebar: z.boolean().default(false),
@@ -109,6 +156,7 @@ export const UserSettingsSchema = z.object({
   liveAsrEnabled: z.boolean().default(true),
   liveAudioFallbackEnabled: z.boolean().default(false),
   sidecarUrl: z.string().default(DEFAULT_SIDECAR_URL),
+  sidecarToken: z.string().default(""),
   wyzieApiKey: z.string().default(""),
   hoverPauseEnabled: z.boolean().default(true),
   hoverDictEnabled: z.boolean().default(true),
@@ -116,7 +164,8 @@ export const UserSettingsSchema = z.object({
   karaokeEnabled: z.boolean().default(true),
   ankiEnabled: z.boolean().default(false),
   ankiDeck: z.string().default("Mandarin::Drama Mining"),
-  glossary: z.string().default("")
+  glossary: z.string().default(""),
+  customOrigins: z.array(z.string()).default([])
 });
 
 export type UserSettings = z.infer<typeof UserSettingsSchema>;
@@ -324,29 +373,74 @@ export const ClipSaveRequestPayloadSchema = z.object({
 
 export type ClipSaveRequestPayload = z.infer<typeof ClipSaveRequestPayloadSchema>;
 
+export const WireClipRequestSchema = z
+  .object({
+    show_title: z.string(),
+    episode: z.string(),
+    start_sec: z.number().finite().nonnegative(),
+    end_sec: z.number().finite().nonnegative(),
+    zh_text: z.string().min(1),
+    pinyin: z.string(),
+    en_text: z.string(),
+    video_url: z.string(),
+    page_origin: z.string(),
+    frame_data_url: z.string().nullable(),
+    send_to_anki: z.boolean(),
+    anki_deck: z.string()
+  })
+  .strict();
+
+export type WireClipRequest = z.infer<typeof WireClipRequestSchema>;
+
+export function buildSidecarClipPayload(
+  clip: ClipSaveRequestPayload,
+  frameDataUrl: string | null
+): WireClipRequest {
+  return WireClipRequestSchema.parse({
+    show_title: clip.showTitle,
+    episode: clip.episode !== null ? `EP${clip.episode}` : "",
+    start_sec: clip.startSec,
+    end_sec: clip.endSec,
+    zh_text: clip.zhText,
+    pinyin: clip.pinyin,
+    en_text: clip.enText,
+    video_url: clip.videoUrl,
+    page_origin: clip.pageOrigin,
+    frame_data_url: frameDataUrl,
+    send_to_anki: clip.sendToAnki,
+    anki_deck: clip.ankiDeck
+  });
+}
+
 export const ClipSaveResultSchema = z.object({
   clipId: z.string(),
   clipNumber: z.number().int().nonnegative().nullable().default(null),
+  vaultCount: z.number().int().nonnegative().nullable().default(null),
   ankiSent: z.boolean().default(false),
+  ankiStatus: z.string().nullable().default(null),
   ankiNoteId: z.number().int().nullable().default(null),
   ankiError: z.string().nullable().default(null),
   audioPath: z.string().nullable().default(null),
+  imagePath: z.string().nullable().default(null),
   message: z.string().default("")
 });
 
 export type ClipSaveResult = z.infer<typeof ClipSaveResultSchema>;
 
-const WireClipResponseSchema = z.object({
+export const WireClipResponseSchema = z.object({
   ok: z.boolean().optional(),
   clip_id: z.string().optional(),
   id: z.string().optional(),
+  vault_count: z.number().int().nonnegative().nullable().optional(),
   clip_number: z.number().int().nonnegative().nullable().optional(),
   total_clips: z.number().int().nonnegative().nullable().optional(),
   count: z.number().int().nonnegative().nullable().optional(),
+  anki_status: z.string().nullable().optional(),
   anki_sent: z.boolean().optional(),
   anki_note_id: z.number().int().nullable().optional(),
   anki_error: z.string().nullable().optional(),
   audio_path: z.string().nullable().optional(),
+  image_path: z.string().nullable().optional(),
   message: z.string().optional(),
   detail: z.string().optional(),
   error: z.string().optional()
@@ -361,13 +455,38 @@ export function parseSidecarClipResponse(raw: unknown): ClipSaveResult | null {
   if (d.ok === false) {
     return null;
   }
+  const vaultCount = d.vault_count ?? d.clip_number ?? d.total_clips ?? d.count ?? null;
+  const clipNumber = d.clip_number ?? d.vault_count ?? d.total_clips ?? d.count ?? null;
+  const ankiStatus = d.anki_status ?? null;
+  const ankiSent =
+    d.anki_sent ??
+    ((d.anki_note_id !== null && d.anki_note_id !== undefined) ||
+      ankiStatus === "added" ||
+      ankiStatus === "sent");
+  const ankiError =
+    d.anki_error ??
+    (ankiStatus !== null &&
+    (ankiStatus === "anki_offline" || ankiStatus.startsWith("anki_error"))
+      ? ankiStatus
+      : null);
+  const audioPath =
+    d.audio_path !== undefined && d.audio_path !== null && d.audio_path.length > 0
+      ? d.audio_path
+      : null;
+  const imagePath =
+    d.image_path !== undefined && d.image_path !== null && d.image_path.length > 0
+      ? d.image_path
+      : null;
   return {
     clipId: d.clip_id ?? d.id ?? `clip-${Date.now()}`,
-    clipNumber: d.clip_number ?? d.total_clips ?? d.count ?? null,
-    ankiSent: d.anki_sent ?? (d.anki_note_id !== null && d.anki_note_id !== undefined),
+    clipNumber,
+    vaultCount,
+    ankiSent,
+    ankiStatus,
     ankiNoteId: d.anki_note_id ?? null,
-    ankiError: d.anki_error ?? null,
-    audioPath: d.audio_path ?? null,
+    ankiError,
+    audioPath,
+    imagePath,
     message: d.message ?? d.detail ?? ""
   };
 }
@@ -452,7 +571,7 @@ export const TextTrackDiagnosticsSchema = z.object({
   kind: z.string(),
   mode: z.string(),
   cuesCount: z.number().int().nonnegative(),
-  role: z.enum(["zh", "en", "other"])
+  role: z.enum(["zh", "ja", "ko", "en", "other"])
 });
 
 export type TextTrackDiagnostics = z.infer<typeof TextTrackDiagnosticsSchema>;
@@ -546,7 +665,8 @@ export const BackgroundRequestSchema = z.discriminatedUnion("type", [
     type: z.literal("configure_live_asr"),
     enabled: z.boolean(),
     liveAudioFallback: z.boolean().default(false),
-    sidecarUrl: z.string().default(DEFAULT_SIDECAR_URL)
+    sidecarUrl: z.string().default(DEFAULT_SIDECAR_URL),
+    sidecarToken: z.string().default("")
   }),
   z.object({
     type: z.literal("get_live_asr_status")
@@ -578,6 +698,18 @@ export const BackgroundRequestSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("save_clip"),
     clip: ClipSaveRequestPayloadSchema
+  }),
+  z.object({
+    type: z.literal("register_custom_origin"),
+    originPattern: OriginPatternSchema
+  }),
+  z.object({
+    type: z.literal("unregister_custom_origin"),
+    originPattern: OriginPatternSchema,
+    removePermission: z.boolean().default(true)
+  }),
+  z.object({
+    type: z.literal("list_custom_origins")
   })
 ]);
 
@@ -601,7 +733,8 @@ export const BackgroundResponseSchema = z.discriminatedUnion("ok", [
     captionContent: z.string().optional(),
     liveAsrState: LiveAsrStateSchema.optional(),
     dictResult: DictLookupResultSchema.optional(),
-    clipResult: ClipSaveResultSchema.optional()
+    clipResult: ClipSaveResultSchema.optional(),
+    customOrigins: z.array(z.string()).optional()
   }),
   z.object({
     ok: z.literal(false),

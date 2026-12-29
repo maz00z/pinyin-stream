@@ -10,6 +10,8 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .security import sanitize_header_value, sanitize_page_origin, validate_media_url
+
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:149.0) Gecko/20100101 Firefox/149.0"
 )
@@ -67,6 +69,11 @@ _STREAM_CACHE_LOCK = threading.Lock()
 def clear_audio_stream_cache() -> None:
     with _STREAM_CACHE_LOCK:
         _STREAM_CACHE.clear()
+
+
+def invalidate_audio_stream_cache(url: str) -> None:
+    with _STREAM_CACHE_LOCK:
+        _STREAM_CACHE.pop(url, None)
 
 
 def _load_bundled_ffmpeg() -> str | None:
@@ -152,9 +159,12 @@ def build_ffmpeg_header_args(http_headers: dict[str, str]) -> list[str]:
     user_agent: str | None = None
     header_lines: list[str] = []
     for raw_key, raw_val in http_headers.items():
-        key = raw_key.strip()
-        val = raw_val.strip()
-        if not key or not val:
+        try:
+            key = sanitize_header_value(raw_key)
+            val = sanitize_header_value(raw_val)
+        except ValueError:
+            continue
+        if not key or not val or ":" in key or any(ch.isspace() for ch in key):
             continue
         if key.lower() == "user-agent":
             user_agent = val
@@ -174,9 +184,12 @@ def _normalize_headers(raw_headers: Any) -> dict[str, str]:
     if isinstance(raw_headers, dict):
         typed_headers = cast(dict[Any, Any], raw_headers)
         for raw_k, raw_v in typed_headers.items():
-            key = str(raw_k).strip()
-            val = str(raw_v).strip()
-            if key and val:
+            try:
+                key = sanitize_header_value(str(raw_k))
+                val = sanitize_header_value(str(raw_v))
+            except ValueError:
+                continue
+            if key and val and ":" not in key and not any(ch.isspace() for ch in key):
                 headers[key] = val
     if not any(k.lower() == "user-agent" for k in headers):
         headers["User-Agent"] = DEFAULT_USER_AGENT
@@ -258,11 +271,13 @@ def resolve_audio_stream(
     url: str,
     page_origin: str = "",
     on_resolving: Callable[[], None] | None = None,
+    allow_private: bool = False,
 ) -> ResolvedAudioStream:
-    if not is_resolvable_watch_url(url):
-        origin = page_origin.rstrip("/") or "https://kisskh.co"
+    safe_url = validate_media_url(url, allow_private=allow_private)
+    if not is_resolvable_watch_url(safe_url):
+        origin = sanitize_page_origin(page_origin) or "https://kisskh.co"
         return ResolvedAudioStream(
-            audio_url=url,
+            audio_url=safe_url,
             http_headers={
                 "User-Agent": DEFAULT_USER_AGENT,
                 "Referer": f"{origin}/",
@@ -274,14 +289,18 @@ def resolve_audio_stream(
 
     now = time.monotonic()
     with _STREAM_CACHE_LOCK:
-        cached_entry = _STREAM_CACHE.get(url)
+        cached_entry = _STREAM_CACHE.get(safe_url)
         if cached_entry is not None and now < cached_entry[0]:
+            validate_media_url(cached_entry[1].audio_url, allow_private=allow_private)
             return cached_entry[1]
 
     if on_resolving is not None:
         on_resolving()
 
-    resolved = _extract_with_ytdlp(url)
+    resolved = _extract_with_ytdlp(safe_url)
+    validated_audio_url = validate_media_url(resolved.audio_url, allow_private=allow_private)
+    if validated_audio_url != resolved.audio_url:
+        resolved = resolved.model_copy(update={"audio_url": validated_audio_url})
     expires_at = time.monotonic() + STREAM_CACHE_TTL_SEC
     with _STREAM_CACHE_LOCK:
         if len(_STREAM_CACHE) >= _MAX_CACHE_ENTRIES:
@@ -292,5 +311,5 @@ def resolve_audio_stream(
             if len(_STREAM_CACHE) >= _MAX_CACHE_ENTRIES:
                 oldest_key = next(iter(_STREAM_CACHE))
                 _STREAM_CACHE.pop(oldest_key, None)
-        _STREAM_CACHE[url] = (expires_at, resolved)
+        _STREAM_CACHE[safe_url] = (expires_at, resolved)
     return resolved

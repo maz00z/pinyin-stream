@@ -29,36 +29,17 @@ from .protocol import (
     SyncPlaybackCommand,
     TabAudioControlCommand,
 )
+from .security import (
+    cors_headers_for_origin,
+    generate_auth_token,
+    is_allowed_origin,
+    is_loopback_host,
+    is_setup_privileged_origin,
+    verify_bearer_token,
+)
 from .setup_api import build_setup_status, register_firefox_native_host, render_setup_html
 from .tab_audio import TabAudioDecoder, TabAudioPipeline
 from .transcriber import EngineChoice
-
-CORS_HEADERS: dict[str, str] = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    "Access-Control-Allow-Private-Network": "true",
-    "Cache-Control": "no-store",
-}
-
-
-@web.middleware
-async def _cors_middleware(
-    request: web.Request,
-    handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
-) -> web.StreamResponse:
-    if request.method == "OPTIONS":
-        return web.Response(status=204, headers=CORS_HEADERS)
-    try:
-        response = await handler(request)
-    except web.HTTPException as exc:
-        for key, value in CORS_HEADERS.items():
-            exc.headers.setdefault(key, value)
-        raise
-    if isinstance(response, web.Response) and not response.prepared:
-        for key, value in CORS_HEADERS.items():
-            response.headers.setdefault(key, value)
-    return response
 
 
 class AsrWebSocketServer:
@@ -76,6 +57,9 @@ class AsrWebSocketServer:
         anki_url: str = "http://127.0.0.1:8765",
         auto_download_dict: bool = True,
         tab_audio_decoder: TabAudioDecoder | None = None,
+        auth_token: str | None = None,
+        allow_origins: tuple[str, ...] = (),
+        allow_local_media: bool = False,
     ) -> None:
         self._host = host
         self._port = port
@@ -85,6 +69,20 @@ class AsrWebSocketServer:
         self._live_mode: LiveModeChoice = live_mode
         self._enable_live_audio: bool = enable_live_audio
         self._audio_filter: AudioFilterMode = audio_filter
+        self._extra_origins: frozenset[str] = frozenset(
+            item.strip() for item in allow_origins if item.strip()
+        )
+        self._allow_local_media: bool = allow_local_media
+        cleaned_token = auth_token.strip() if auth_token is not None else ""
+        if cleaned_token:
+            self._auth_token: str | None = cleaned_token
+            self._auth_token_generated = False
+        elif not is_loopback_host(host):
+            self._auth_token = generate_auth_token()
+            self._auth_token_generated = True
+        else:
+            self._auth_token = None
+            self._auth_token_generated = False
         self._live_audio_running: bool = False
         self._live_audio_lock = asyncio.Lock()
         self._clients: set[web.WebSocketResponse] = set()
@@ -126,6 +124,7 @@ class AsrWebSocketServer:
             engine_name=engine_name,
             whisper_model=whisper_model,
             audio_filter=audio_filter,
+            allow_local_media=allow_local_media,
         )
         self._dictionary = CedictDictionary(
             cedict_path=models_root / "cedict_ts.u8",
@@ -142,6 +141,7 @@ class AsrWebSocketServer:
         self._clipper = SceneClipper(
             clips_dir=clips_dir or (models_root.parent / "clips"),
             anki_url=anki_url,
+            allow_local_media=allow_local_media,
         )
         self._tab_audio = TabAudioPipeline(
             models_root=models_root,
@@ -157,6 +157,10 @@ class AsrWebSocketServer:
     @property
     def port(self) -> int:
         return self._port
+
+    @property
+    def auth_token(self) -> str | None:
+        return self._auth_token
 
     @property
     def dictionary(self) -> CedictDictionary:
@@ -253,6 +257,11 @@ class AsrWebSocketServer:
         for client in stale:
             self._clients.discard(client)
 
+    def _effective_port(self, request: web.Request) -> int:
+        if self._port > 0:
+            return self._port
+        return int(request.url.port or 0)
+
     async def _handle_root(self, request: web.Request) -> web.StreamResponse:
         if request.headers.get("Upgrade", "").lower() == "websocket":
             return await self._handle_ws(request)
@@ -261,12 +270,8 @@ class AsrWebSocketServer:
                 "ok": True,
                 "service": "pinyin-stream-sidecar",
                 "host": self._host,
-                "port": self._port,
-                "engine": self._engine_name,
-                "audio_filter": self._audio_filter,
-                "live_mode": self._live_mode,
-                "live_audio_enabled": self._enable_live_audio,
-                "dict_ready": self._dictionary.is_ready,
+                "port": self._effective_port(request),
+                "auth_required": self._auth_token is not None,
             }
         )
 
@@ -309,14 +314,14 @@ class AsrWebSocketServer:
         lang = request.query.get("lang", "zh").strip().lower() or "zh"
         if lang == "ja":
             self._ja_dictionary.start_background_load()
-            segments = self._ja_dictionary.segment_and_lookup(text)
+            segments = await asyncio.to_thread(self._ja_dictionary.segment_and_lookup, text)
             ready = self._ja_dictionary.is_ready
         elif lang == "ko":
             self._ko_dictionary.start_background_load()
-            segments = self._ko_dictionary.segment_and_lookup(text)
+            segments = await asyncio.to_thread(self._ko_dictionary.segment_and_lookup, text)
             ready = self._ko_dictionary.is_ready
         else:
-            segments = self._dictionary.segment_and_lookup(text)
+            segments = await asyncio.to_thread(self._dictionary.segment_and_lookup, text)
             ready = self._dictionary.is_ready
         return web.json_response(
             {
@@ -334,12 +339,12 @@ class AsrWebSocketServer:
             charset="utf-8",
         )
 
-    async def _handle_setup_status(self, _request: web.Request) -> web.Response:
+    async def _handle_setup_status(self, request: web.Request) -> web.Response:
         payload = await asyncio.to_thread(
             build_setup_status,
             models_root=self._models_root,
             host=self._host,
-            port=self._port,
+            port=self._effective_port(request),
             engine_name=self._engine_name,
             cedict_ready=self._dictionary.is_ready,
             cedict_entries=self._dictionary.entry_count,
@@ -356,7 +361,7 @@ class AsrWebSocketServer:
         project_root = Path(__file__).resolve().parent.parent.parent
         try:
             result = await asyncio.to_thread(register_firefox_native_host, project_root)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=500)
         return web.json_response(result)
 
@@ -379,7 +384,7 @@ class AsrWebSocketServer:
 
         try:
             result = await asyncio.to_thread(self._clipper.save_clip, clip_req)
-        except sqlite3.IntegrityError as exc:
+        except (sqlite3.IntegrityError, ValueError) as exc:
             return web.json_response(
                 {"ok": False, "error": str(exc)},
                 status=400,
@@ -451,7 +456,21 @@ class AsrWebSocketServer:
                     )
                 )
                 return
-            result = await asyncio.to_thread(self._clipper.save_clip, clip_cmd.payload)
+            try:
+                result = await asyncio.to_thread(self._clipper.save_clip, clip_cmd.payload)
+            except (sqlite3.IntegrityError, ValueError) as exc:
+                await ws.send_str(
+                    json.dumps(
+                        {
+                            "type": "clip_result",
+                            "request_id": clip_cmd.request_id,
+                            "ok": False,
+                            "error": str(exc),
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+                return
             await ws.send_str(
                 json.dumps(
                     {
@@ -496,7 +515,72 @@ class AsrWebSocketServer:
             await asyncio.to_thread(self._tab_audio.stop)
 
     def build_app(self) -> web.Application:
-        app = web.Application(middlewares=[_cors_middleware], client_max_size=12 * 1024 * 1024)
+        @web.middleware
+        async def _security_middleware(
+            request: web.Request,
+            handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
+        ) -> web.StreamResponse:
+            effective_port = self._effective_port(request)
+            origin = request.headers.get("Origin")
+            if origin is not None and origin != "" and not is_allowed_origin(
+                origin,
+                port=effective_port,
+                extra_origins=self._extra_origins,
+            ):
+                return web.json_response(
+                    {"ok": False, "error": "Origin not allowed"},
+                    status=403,
+                    headers={"Cache-Control": "no-store"},
+                )
+
+            cors_headers = cors_headers_for_origin(
+                origin,
+                port=effective_port,
+                extra_origins=self._extra_origins,
+            )
+
+            if request.method == "OPTIONS":
+                return web.Response(status=204, headers=cors_headers)
+
+            is_ws_upgrade = request.headers.get("Upgrade", "").lower() == "websocket"
+            is_public_health = (
+                request.method == "GET" and request.path == "/" and not is_ws_upgrade
+            )
+            if not is_public_health and self._auth_token is not None:
+                auth_header = request.headers.get("Authorization")
+                query_token = request.query.get("token")
+                if not verify_bearer_token(self._auth_token, auth_header, query_token):
+                    return web.json_response(
+                        {"ok": False, "error": "Unauthorized"},
+                        status=401,
+                        headers={**cors_headers, "WWW-Authenticate": "Bearer"},
+                    )
+
+            if request.path == "/api/setup/register-browsers" and not is_setup_privileged_origin(
+                origin,
+                port=effective_port,
+            ):
+                return web.json_response(
+                    {"ok": False, "error": "Origin not allowed for browser registration"},
+                    status=403,
+                    headers={"Cache-Control": "no-store"},
+                )
+
+            try:
+                response = await handler(request)
+            except web.HTTPException as exc:
+                for key, value in cors_headers.items():
+                    exc.headers.setdefault(key, value)
+                raise
+            if isinstance(response, web.Response) and not response.prepared:
+                for key, value in cors_headers.items():
+                    response.headers.setdefault(key, value)
+            return response
+
+        app = web.Application(
+            middlewares=[_security_middleware],
+            client_max_size=12 * 1024 * 1024,
+        )
         app.on_cleanup.append(self._on_app_cleanup)
         app.router.add_get("/", self._handle_root)
         app.router.add_get("/ws", self._handle_ws)
@@ -529,13 +613,21 @@ class AsrWebSocketServer:
         site = web.TCPSite(runner, self._host, self._port)
         await site.start()
 
-        lan_note = " (LAN/Tailscale enabled)" if self._host in ("0.0.0.0", "::") else ""
+        lan_note = " (LAN/Tailscale enabled)" if not is_loopback_host(self._host) else ""
         print(
             f"[asr-sidecar] Server ready at ws://{self._host}:{self._port}{lan_note} "
             f"(engine={self._engine_name}, live_mode={self._live_mode}, "
             f"live_audio={'on' if self._enable_live_audio else 'off'})",
             flush=True,
         )
+        if self._auth_token is not None:
+            if self._auth_token_generated:
+                print(
+                    f"[asr-sidecar] Generated LAN bearer token: {self._auth_token}",
+                    flush=True,
+                )
+            else:
+                print("[asr-sidecar] Bearer token authentication enabled.", flush=True)
         try:
             await asyncio.Future()
         finally:

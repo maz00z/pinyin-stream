@@ -17,6 +17,7 @@ import pytest
 from aiohttp import web
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from pydantic import ValidationError
 
 import asr_sidecar.doctor as doctor_module
 import asr_sidecar.engine as engine_module
@@ -467,10 +468,15 @@ def test_aiohttp_unified_server_routes_cors_anki_and_ws(tmp_path: Path) -> None:
         base_url = f"http://127.0.0.1:{port}"
 
         try:
+            ext_headers = {"Origin": "moz-extension://test-companion-id"}
             async with aiohttp.ClientSession() as session:
-                async with session.get(f"{base_url}/state") as resp:
+                async with session.get(f"{base_url}/state", headers=ext_headers) as resp:
                     assert resp.status == 200
-                    assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+                    assert (
+                        resp.headers.get("Access-Control-Allow-Origin")
+                        == "moz-extension://test-companion-id"
+                    )
+                    assert resp.headers.get("Access-Control-Allow-Private-Network") is None
                     state_data = await resp.json()
                     assert state_data["engine"] == "sensevoice"
                     assert state_data["live_mode"] == "sensevoice"
@@ -480,20 +486,28 @@ def test_aiohttp_unified_server_routes_cors_anki_and_ws(tmp_path: Path) -> None:
                 async with session.get(
                     f"{base_url}/dict",
                     params={"text": "你好，很健谈"},
+                    headers=ext_headers,
                 ) as resp:
                     assert resp.status == 200
-                    assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+                    assert (
+                        resp.headers.get("Access-Control-Allow-Origin")
+                        == "moz-extension://test-companion-id"
+                    )
                     dict_data = await resp.json()
                     assert dict_data["ok"] is True
                     assert any(seg["text"] == "健谈" for seg in dict_data["segments"])
 
-                async with session.options(f"{base_url}/clip") as resp:
+                async with session.options(f"{base_url}/clip", headers=ext_headers) as resp:
                     assert resp.status == 204
-                    assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+                    assert (
+                        resp.headers.get("Access-Control-Allow-Origin")
+                        == "moz-extension://test-companion-id"
+                    )
                     assert "POST" in resp.headers.get("Access-Control-Allow-Methods", "")
 
                 async with session.post(
                     f"{base_url}/clip",
+                    headers=ext_headers,
                     json={
                         "show_title": "Drama Test",
                         "episode": "EP02",
@@ -508,11 +522,16 @@ def test_aiohttp_unified_server_routes_cors_anki_and_ws(tmp_path: Path) -> None:
                     },
                 ) as resp:
                     assert resp.status == 200
-                    assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+                    assert (
+                        resp.headers.get("Access-Control-Allow-Origin")
+                        == "moz-extension://test-companion-id"
+                    )
                     clip_data = await resp.json()
                     assert clip_data["ok"] is True
                     assert clip_data["vault_count"] == 1
+                    assert clip_data["clip_number"] == 1
                     assert clip_data["anki_note_id"] == 987654
+                    assert clip_data["anki_sent"] is True
                     assert clip_data["anki_status"] == "added"
 
                 assert [call["action"] for call in anki_calls] == [
@@ -775,13 +794,25 @@ def test_clipper_sqlite_vault_constraints_and_legacy_jsonl_migration(tmp_path: P
     assert total_inc == 3
     assert [r.clip_id for r in records_inc] == ["legacy_003", "legacy_002", "legacy_001"]
 
-    with pytest.raises(sqlite3.IntegrityError):
-        reopened_incremental.save_clip(
-            ClipRequest(
-                start_sec=15.0,
-                end_sec=10.0,
-                zh_text="时间顺序错误",
+    with pytest.raises(ValidationError):
+        ClipRequest(
+            start_sec=15.0,
+            end_sec=10.0,
+            zh_text="时间顺序错误",
+        )
+
+    with sqlite3.connect(db_path) as conn, pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            """
+            INSERT INTO clips (
+                clip_id, created_at_ms, show_title, episode, start_sec, end_sec,
+                zh_text, pinyin, en_text, video_url, page_origin, audio_path,
+                image_path, anki_note_id, anki_status
+            ) VALUES (
+                'bad_order', 1, '', '', 15.0, 10.0, '时间顺序错误',
+                '', '', '', '', '', '', NULL, 'skipped'
             )
+            """
         )
 
     with pytest.raises(sqlite3.IntegrityError):
@@ -856,11 +887,12 @@ def test_server_branding_and_lan_host_binding(tmp_path: Path) -> None:
                 f"http://127.0.0.1:{port}/"
             ) as resp:
                 assert resp.status == 200
-                assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+                assert resp.headers.get("Access-Control-Allow-Origin") is None
                 payload = await resp.json()
                 assert payload["ok"] is True
                 assert payload["service"] == "pinyin-stream-sidecar"
                 assert payload["host"] == "0.0.0.0"
+                assert payload["auth_required"] is True
         finally:
             await runner.cleanup()
 
@@ -1359,9 +1391,15 @@ def test_server_languages_endpoint_and_ws_tab_audio_roundtrip(tmp_path: Path) ->
 
         try:
             async with aiohttp.ClientSession() as session:
-                async with session.get(f"{base_url}/languages") as resp:
+                async with session.get(
+                    f"{base_url}/languages",
+                    headers={"Origin": "chrome-extension://test-ext-id"},
+                ) as resp:
                     assert resp.status == 200
-                    assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+                    assert (
+                        resp.headers.get("Access-Control-Allow-Origin")
+                        == "chrome-extension://test-ext-id"
+                    )
                     lang_data = await resp.json()
                     assert lang_data["ok"] is True
                     codes = [item["code"] for item in lang_data["languages"]]
@@ -1596,9 +1634,13 @@ def test_server_multilang_dict_and_setup_api(
                 async with session.get(
                     f"{base_url}/dict",
                     params={"text": "今日食べなかった", "lang": "ja"},
+                    headers={"Origin": "moz-extension://test-id"},
                 ) as resp:
                     assert resp.status == 200
-                    assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+                    assert (
+                        resp.headers.get("Access-Control-Allow-Origin")
+                        == "moz-extension://test-id"
+                    )
                     ja_data = await resp.json()
                     assert ja_data["ok"] is True
                     assert ja_data["language"] == "ja"
@@ -1635,7 +1677,7 @@ def test_server_multilang_dict_and_setup_api(
                     assert resp.status == 200
                     status_data = await resp.json()
                     assert status_data["ok"] is True
-                    assert status_data["version"] == "3.0.0"
+                    assert status_data["version"] == "3.2.0"
                     assert status_data["engine"]["ready"] is True
                     assert status_data["dictionaries"]["zh"]["name"] == "CC-CEDICT"
                     assert status_data["dictionaries"]["ja"]["name"] == "JMdict"

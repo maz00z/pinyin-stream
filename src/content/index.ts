@@ -126,6 +126,18 @@ function parseCurrentUrl(): URL {
   return new URL(window.location.href);
 }
 
+function detectChildFrame(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+interface WindowWithControllerFlag {
+  __kkxPinyinStreamActive?: boolean;
+}
+
 function isOwnUiNode(node: Node): boolean {
   const el = node instanceof Element ? node : node.parentElement;
   if (!el) {
@@ -139,6 +151,9 @@ function isOwnUiNode(node: Node): boolean {
 }
 
 class PinyinStreamController {
+  private readonly isChildFrame = detectChildFrame();
+  private activated = false;
+  private dormantObserver: MutationObserver | null = null;
   private adapter: SiteAdapter = resolveSiteAdapter(parseCurrentUrl());
   private settings: UserSettings = DEFAULT_SETTINGS;
   private watchdogState: WatchdogState = createWatchdogState();
@@ -177,6 +192,55 @@ class PinyinStreamController {
   private captionRenderRafId: number | null = null;
 
   public async start(): Promise<void> {
+    if (this.isChildFrame) {
+      if (this.adapter.findVideo(document) !== null) {
+        await this.activate();
+        return;
+      }
+      this.watchForChildFrameVideo();
+      return;
+    }
+    await this.activate();
+  }
+
+  private watchForChildFrameVideo(): void {
+    const check = (): void => {
+      if (this.activated) {
+        return;
+      }
+      if (this.adapter.findVideo(document) !== null) {
+        if (this.dormantObserver !== null) {
+          this.dormantObserver.disconnect();
+          this.dormantObserver = null;
+        }
+        void this.activate();
+      }
+    };
+
+    const observer = new MutationObserver(() => {
+      check();
+    });
+    const root = document.documentElement ?? document.body;
+    if (root) {
+      observer.observe(root, { childList: true, subtree: true });
+      this.dormantObserver = observer;
+    }
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", check, { once: true });
+    }
+    window.addEventListener("load", check, { once: true });
+  }
+
+  private async activate(): Promise<void> {
+    if (this.activated) {
+      return;
+    }
+    this.activated = true;
+    if (this.dormantObserver !== null) {
+      this.dormantObserver.disconnect();
+      this.dormantObserver = null;
+    }
+
     this.settings = await loadSettings();
     const reloadTimestamps = await loadReloadTimestamps();
     this.watchdogState = createWatchdogState(reloadTimestamps);
@@ -257,7 +321,8 @@ class PinyinStreamController {
           this.settings.liveAsrEnabled &&
           this.settings.pinyinEnabled &&
           this.settings.liveAudioFallbackEnabled,
-        sidecarUrl: this.settings.sidecarUrl
+        sidecarUrl: this.settings.sidecarUrl,
+        sidecarToken: this.settings.sidecarToken
       };
       const raw: unknown = await webext.runtime.sendMessage(req);
       const parsed = BackgroundResponseSchema.safeParse(raw);
@@ -401,6 +466,15 @@ class PinyinStreamController {
       (rawMessage: unknown): Promise<ContentResponse> | undefined => {
         const parsed = ContentRequestSchema.safeParse(rawMessage);
         if (!parsed.success) {
+          return undefined;
+        }
+        if (
+          this.isChildFrame &&
+          !this.boundVideo &&
+          this.adapter.findVideo(document) === null &&
+          parsed.data.type !== "update_settings" &&
+          parsed.data.type !== "live_asr_status"
+        ) {
           return undefined;
         }
         return this.handleRequest(parsed.data);
@@ -687,7 +761,9 @@ class PinyinStreamController {
     const status = this.subtitles.getStatus(
       video,
       this.settings.liveAsrEnabled,
-      this.settings.liveAudioFallbackEnabled
+      this.settings.liveAudioFallbackEnabled,
+      undefined,
+      this.settings.targetLanguage
     );
     if (
       status.activeSource === "native_zh_track" ||
@@ -944,7 +1020,7 @@ class PinyinStreamController {
       this.boundVideo !== null
         ? this.adapter.findOverlayHost(document, this.boundVideo)
         : null;
-    const domZh = this.adapter.readDomCaption?.(document) ?? null;
+    const domZh = this.adapter.readDomCaption?.(document, this.settings.targetLanguage) ?? null;
     this.adapter.setNativeCaptionsHidden?.(
       document,
       this.settings.pinyinEnabled && domZh !== null
@@ -980,7 +1056,9 @@ class PinyinStreamController {
     const status = this.subtitles.getStatus(
       video,
       this.settings.liveAsrEnabled,
-      this.settings.liveAudioFallbackEnabled
+      this.settings.liveAudioFallbackEnabled,
+      undefined,
+      this.settings.targetLanguage
     );
 
     let tone: "ok" | "warming" | "live" | "offline" | "idle" = "idle";
@@ -994,7 +1072,7 @@ class PinyinStreamController {
       label = "Site Chinese track active";
     } else if (status.activeSource === "dom_caption") {
       tone = "ok";
-      label = "Netflix / YouTube Chinese captions • 0ms";
+      label = "Site DOM captions • 0ms";
     } else if (!this.settings.liveAsrEnabled) {
       tone = "idle";
       label = "VOD Lookahead paused";
@@ -1246,12 +1324,13 @@ class PinyinStreamController {
       return;
     }
 
-    const domZh = this.adapter.readDomCaption?.(document) ?? null;
+    const domZh = this.adapter.readDomCaption?.(document, this.settings.targetLanguage) ?? null;
     const status = this.subtitles.getStatus(
       video,
       this.settings.liveAsrEnabled,
       this.settings.liveAudioFallbackEnabled,
-      domZh
+      domZh,
+      this.settings.targetLanguage
     );
     const hasNativeOrCustom =
       status.customCuesCount > 0 ||
@@ -1715,7 +1794,9 @@ class PinyinStreamController {
     const subStatus = this.subtitles.getStatus(
       video,
       this.settings.liveAsrEnabled,
-      this.settings.liveAudioFallbackEnabled
+      this.settings.liveAudioFallbackEnabled,
+      undefined,
+      this.settings.targetLanguage
     );
 
     return {
@@ -1757,5 +1838,9 @@ class PinyinStreamController {
   }
 }
 
-const controller = new PinyinStreamController();
-void controller.start();
+const winFlag = window as unknown as WindowWithControllerFlag;
+if (!winFlag.__kkxPinyinStreamActive) {
+  winFlag.__kkxPinyinStreamActive = true;
+  const controller = new PinyinStreamController();
+  void controller.start();
+}

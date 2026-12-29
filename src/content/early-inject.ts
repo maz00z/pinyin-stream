@@ -6,4 +6,7 @@ script.async = false;
 script.addEventListener("load", () => {
   script.remove();
 });
-(document.head ?? document.documentElement).appendChild(script);
+const mount = document.head ?? document.documentElement;
+if (mount) {
+  mount.appendChild(script);
+}
