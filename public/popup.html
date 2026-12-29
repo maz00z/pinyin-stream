@@ -31,10 +31,10 @@
     </section>
 
     <section class="callout callout-warn" id="sidecar-setup-card" hidden>
-      <div class="callout-title">Local engine offline</div>
+      <div class="callout-title">Optional local companion offline</div>
       <p class="callout-hint">
-        Install the free local companion once for 0ms AI captions &amp; offline dictionary.
-        YouTube/Netflix Chinese subs and .srt files already work without it.
+        YouTube/Netflix Chinese captions and .srt files already work with zero install.
+        Connect the optional companion for uncaptioned videos &amp; offline dictionaries.
       </p>
       <div class="callout-actions">
         <button type="button" class="mini-btn mini-btn-primary" id="btn-setup-from-card">
@@ -198,10 +198,18 @@
 
           <label class="row">
             <span class="row-stack">
-              <span class="row-label">Live speaker audio</span>
-              <span class="row-hint">Fallback for live or DRM streams</span>
+              <span class="row-label">Tab audio capture</span>
+              <span class="row-hint">Browser tab PCM capture (isolated per tab)</span>
             </span>
-            <input type="checkbox" class="switch" id="toggle-live-audio-fallback" />
+            <input type="checkbox" class="switch" id="toggle-tab-audio" />
+          </label>
+
+          <label class="row">
+            <span class="row-stack">
+              <span class="row-label">Live speaker audio</span>
+              <span class="row-hint">System WASAPI loopback for DRM streams</span>
+            </span>
+            <input type="checkbox" class="switch" id="toggle-live-speaker-audio" />
           </label>
 
           <div class="group-pad-top">
@@ -218,13 +226,14 @@
           </div>
 
           <div class="group-pad-top">
-            <label for="input-sidecar-token" class="field-label">Bearer token (optional, LAN / Tailscale)</label>
-            <div class="field-row">
+            <label for="input-sidecar-token" class="field-label">Pairing Token</label>
+            <div class="row-hint">Copy from PinyinStream Desktop or <code>auth.token</code></div>
+            <div class="field-row group-pad-top">
               <input
                 type="password"
                 id="input-sidecar-token"
                 class="text-input"
-                placeholder="Optional auth token"
+                placeholder="Paste pairing token"
                 autocomplete="off"
               />
               <button type="button" class="mini-btn" id="btn-save-sidecar-token">Save</button>

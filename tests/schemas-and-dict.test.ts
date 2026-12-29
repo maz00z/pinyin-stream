@@ -15,11 +15,14 @@ import {
 describe("Tier 1 + Tier 2 schemas and dictionary helpers", () => {
   it("migrates default sidecar port to 8766 and sets Tier 1 settings defaults", () => {
     expect(DEFAULT_LIVE_ASR_STATE.wsUrl).toBe("ws://127.0.0.1:8766");
+    expect(DEFAULT_LIVE_ASR_STATE.transportMode).toBe("none");
     const parsed = UserSettingsSchema.parse({});
     expect(parsed).toEqual(DEFAULT_SETTINGS);
+    expect(parsed.autoSearchCaptions).toBe(false);
     expect(parsed.hoverPauseEnabled).toBe(true);
     expect(parsed.hoverDictEnabled).toBe(true);
-    expect(parsed.liveAudioFallbackEnabled).toBe(false);
+    expect(parsed.liveSpeakerAudioEnabled).toBe(false);
+    expect(parsed.tabAudioEnabled).toBe(false);
     expect(parsed.sidecarUrl).toBe("http://127.0.0.1:8766");
     expect(parsed.sidecarToken).toBe("");
     expect(parsed.blurEnglish).toBe(false);
@@ -211,7 +214,8 @@ describe("Tier 1 + Tier 2 schemas and dictionary helpers", () => {
     });
     expect(liveAsrReq.type).toBe("configure_live_asr");
     if (liveAsrReq.type === "configure_live_asr") {
-      expect(liveAsrReq.liveAudioFallback).toBe(false);
+      expect(liveAsrReq.liveSpeakerAudio).toBe(false);
+      expect(liveAsrReq.tabAudioEnabled).toBe(false);
       expect(liveAsrReq.sidecarUrl).toBe("http://127.0.0.1:8766");
       expect(liveAsrReq.sidecarToken).toBe("");
     }

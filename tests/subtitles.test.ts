@@ -370,4 +370,42 @@ describe("Mandarin subtitle parser and pinyin annotator", () => {
     overlay.render(document, video, { ...baseConfig, domZhCaption: "你好世界" }, host);
     expect(overlay.getStatus(video, true, false).activeSource).toBe("custom_srt");
   });
+
+  it("ignores untrusted synthetic DOM click events on the clip bookmark button", () => {
+    const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="host"><video></video></div></body></html>`);
+    const { document } = dom.window;
+    const host = document.getElementById("host");
+    const video = document.querySelector("video");
+    if (!host || !video) {
+      throw new Error("Expected fixture host and video elements");
+    }
+    Object.defineProperty(video, "currentTime", { value: 5.0, writable: true });
+
+    const onClipRequested = vi.fn();
+    const overlay = new MandarinSubtitleOverlay();
+    overlay.setCallbacks({ onClipRequested });
+    overlay.loadSubtitleFile("clip.srt", "1\n00:00:01,000 --> 00:00:10,000\n你好世界\n");
+    overlay.render(
+      document,
+      video,
+      {
+        enabled: true,
+        mode: "pinyin_hanzi",
+        toneColors: true,
+        offsetSec: 0,
+        liveAsrEnabled: false,
+        liveSpeakerAudioEnabled: false,
+        tabAudioEnabled: false,
+        hoverPauseEnabled: false,
+        hoverDictEnabled: false,
+        karaokeEnabled: false
+      },
+      host
+    );
+
+    const clipBtn = host.querySelector<HTMLButtonElement>(".kkx-clip-btn");
+    expect(clipBtn).not.toBeNull();
+    clipBtn?.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    expect(onClipRequested).not.toHaveBeenCalled();
+  });
 });

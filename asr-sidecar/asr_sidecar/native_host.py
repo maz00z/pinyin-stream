@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import socket
 import struct
@@ -11,9 +12,12 @@ import time
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
+from .security import resolve_data_dir
+
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8766
 MAX_MESSAGE_BYTES = 1_048_576
+_SIDECAR_CMDLINE_MARKERS = ("asr_sidecar", "pinyin-stream", "pinyin_stream")
 
 
 def _sidecar_root() -> Path:
@@ -21,8 +25,11 @@ def _sidecar_root() -> Path:
 
 
 def _pid_file(root: Path | None = None) -> Path:
-    base = root or _sidecar_root()
-    return base / ".sidecar.pid"
+    if root is not None:
+        return root / ".sidecar.pid"
+    data_dir = resolve_data_dir()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return data_dir / "sidecar.pid"
 
 
 def is_port_listening(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> bool:
@@ -66,14 +73,84 @@ def _resolve_python_executable(root: Path) -> list[str]:
     return [sys.executable]
 
 
-def _read_saved_pid(root: Path) -> int | None:
+def _read_saved_pid(root: Path | None = None) -> int | None:
     pid_path = _pid_file(root)
     if not pid_path.exists():
         return None
     try:
-        return int(pid_path.read_text(encoding="utf-8").strip())
+        pid = int(pid_path.read_text(encoding="utf-8").strip())
+        return pid if pid > 0 else None
     except (OSError, ValueError):
         return None
+
+
+def _cmdline_matches_sidecar(cmdline: str) -> bool:
+    lowered = cmdline.strip().lower()
+    if not lowered:
+        return False
+    return any(marker in lowered for marker in _SIDECAR_CMDLINE_MARKERS)
+
+
+def _get_process_cmdline(pid: int) -> str | None:
+    if pid <= 0:
+        return None
+    if os.name == "nt":
+        shell = shutil.which("powershell.exe") or shutil.which("pwsh")
+        if not shell:
+            return None
+        try:
+            proc = subprocess.run(
+                [
+                    shell,
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    f"(Get-CimInstance Win32_Process -Filter 'ProcessId = {int(pid)}').CommandLine",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=4,
+                check=False,
+            )
+            if proc.returncode != 0:
+                return None
+            out = proc.stdout.strip()
+            return out or None
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    proc_cmdline = Path(f"/proc/{int(pid)}/cmdline")
+    if proc_cmdline.exists():
+        try:
+            raw = proc_cmdline.read_bytes().replace(b"\x00", b" ")
+            decoded = raw.decode("utf-8", errors="replace").strip()
+            return decoded or None
+        except OSError:
+            return None
+
+    try:
+        proc = subprocess.run(
+            ["ps", "-p", str(int(pid)), "-o", "command="],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return None
+        out = proc.stdout.strip()
+        return out or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _is_owned_sidecar_process(pid: int) -> bool:
+    if pid <= 0 or pid == os.getpid():
+        return False
+    cmdline = _get_process_cmdline(pid)
+    if cmdline is None:
+        return False
+    return _cmdline_matches_sidecar(cmdline)
 
 
 def _spawn_sidecar(
@@ -81,6 +158,7 @@ def _spawn_sidecar(
     port: int,
     engine: str,
     live_mode: str,
+    pid_root: Path | None = None,
 ) -> int:
     python_cmd = _resolve_python_executable(root)
     cmd = [
@@ -96,7 +174,9 @@ def _spawn_sidecar(
         "--live-mode",
         live_mode,
     ]
-    log_path = root / "sidecar-native.log"
+    log_dir = pid_root if pid_root is not None else resolve_data_dir()
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / "sidecar-native.log"
     creationflags = (
         int(getattr(subprocess, "DETACHED_PROCESS", 0))
         | int(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
@@ -125,14 +205,18 @@ def _spawn_sidecar(
                 close_fds=True,
             )
 
-    _pid_file(root).write_text(str(proc.pid), encoding="utf-8")
+    _pid_file(pid_root).write_text(str(proc.pid), encoding="utf-8")
     return proc.pid
 
 
-def _stop_sidecar(root: Path) -> bool:
+def _stop_sidecar(root: Path | None = None) -> bool:
     pid_path = _pid_file(root)
     pid = _read_saved_pid(root)
     if pid is None:
+        return False
+
+    if not _is_owned_sidecar_process(pid):
+        pid_path.unlink(missing_ok=True)
         return False
 
     stopped = False
@@ -159,7 +243,7 @@ def handle_native_command(
     message: dict[str, Any],
     root: Path | None = None,
 ) -> dict[str, Any]:
-    base = root or _sidecar_root()
+    spawn_root = root or _sidecar_root()
     cmd = str(message.get("command") or message.get("action") or "").strip().lower()
     raw_port = message.get("port", DEFAULT_PORT)
     port = int(raw_port) if isinstance(raw_port, (int, float, str)) else DEFAULT_PORT
@@ -176,7 +260,7 @@ def handle_native_command(
             "ok": True,
             "running": running,
             "port": port,
-            "pid": _read_saved_pid(base),
+            "pid": _read_saved_pid(root),
             "ws_url": f"ws://{DEFAULT_HOST}:{port}",
         }
 
@@ -187,10 +271,16 @@ def handle_native_command(
                 "running": True,
                 "already_running": True,
                 "port": port,
-                "pid": _read_saved_pid(base),
+                "pid": _read_saved_pid(root),
                 "ws_url": f"ws://{DEFAULT_HOST}:{port}",
             }
-        pid = _spawn_sidecar(base, port=port, engine=engine, live_mode=live_mode)
+        pid = _spawn_sidecar(
+            spawn_root,
+            port=port,
+            engine=engine,
+            live_mode=live_mode,
+            pid_root=root,
+        )
         deadline = time.monotonic() + 4.0
         ready = False
         while time.monotonic() < deadline:
@@ -209,7 +299,7 @@ def handle_native_command(
         }
 
     if cmd == "stop":
-        stopped = _stop_sidecar(base)
+        stopped = _stop_sidecar(root)
         return {
             "ok": True,
             "stopped": stopped,

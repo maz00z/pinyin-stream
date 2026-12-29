@@ -93,19 +93,36 @@ export function normalizeSidecarUrls(rawUrl: string): NormalizedSidecarUrls {
   }
 }
 
-export function buildAuthenticatedWsUrl(wsUrl: string, token: string): string {
-  const trimmed = token.trim();
-  if (trimmed.length === 0) {
-    return wsUrl;
+export function buildTicketedWsUrl(wsBaseUrl: string, ticket: string | null): string {
+  const cleanBase = wsBaseUrl.replace(/\/+$/, "");
+  const wsEndpoint = cleanBase.endsWith("/ws") ? cleanBase : `${cleanBase}/ws`;
+  const trimmedTicket = ticket?.trim() ?? "";
+  if (trimmedTicket.length === 0) {
+    return wsEndpoint;
   }
-  const separator = wsUrl.includes("?") ? "&" : "?";
-  return `${wsUrl}${separator}token=${encodeURIComponent(trimmed)}`;
+  const separator = wsEndpoint.includes("?") ? "&" : "?";
+  return `${wsEndpoint}${separator}ticket=${encodeURIComponent(trimmedTicket)}`;
 }
 
 export function buildSidecarAuthHeaders(token: string): Record<string, string> {
   const trimmed = token.trim();
   return trimmed.length > 0 ? { Authorization: `Bearer ${trimmed}` } : {};
 }
+
+export const WsTicketResponseSchema = z.object({
+  ok: z.boolean().optional(),
+  ticket: z.string().min(1)
+});
+
+export const SidecarHealthResponseSchema = z.object({
+  ok: z.boolean(),
+  auth_required: z.boolean().optional(),
+  version: z.string().optional(),
+  service: z.string().optional(),
+  engine: z.string().optional()
+});
+
+export type SidecarHealthResponse = z.infer<typeof SidecarHealthResponseSchema>;
 
 export const CUSTOM_ORIGIN_SCRIPT_PREFIX = "kkx-custom-origin-";
 
@@ -151,10 +168,11 @@ export const UserSettingsSchema = z.object({
   pinyinMode: PinyinDisplayModeSchema.default("pinyin_hanzi"),
   toneColors: z.boolean().default(true),
   subtitleOffsetSec: z.number().finite().min(-30).max(30).default(0),
-  autoSearchCaptions: z.boolean().default(true),
+  autoSearchCaptions: z.boolean().default(false),
   allowTranslatedCaptions: z.boolean().default(false),
   liveAsrEnabled: z.boolean().default(true),
-  liveAudioFallbackEnabled: z.boolean().default(false),
+  liveSpeakerAudioEnabled: z.boolean().default(false),
+  tabAudioEnabled: z.boolean().default(false),
   sidecarUrl: z.string().default(DEFAULT_SIDECAR_URL),
   sidecarToken: z.string().default(""),
   wyzieApiKey: z.string().default(""),
@@ -207,9 +225,14 @@ export const DEFAULT_LOOKAHEAD_STATE: LookaheadState = {
   detail: ""
 };
 
+export const LiveAsrTransportModeSchema = z.enum(["none", "ws", "http_readonly"]);
+
+export type LiveAsrTransportMode = z.infer<typeof LiveAsrTransportModeSchema>;
+
 export const LiveAsrStateSchema = z.object({
   enabled: z.boolean(),
   connected: z.boolean(),
+  transportMode: LiveAsrTransportModeSchema.default("none"),
   wsUrl: z.string(),
   modelName: z.string().nullable(),
   deviceName: z.string().nullable(),
@@ -223,6 +246,7 @@ export type LiveAsrState = z.infer<typeof LiveAsrStateSchema>;
 export const DEFAULT_LIVE_ASR_STATE: LiveAsrState = {
   enabled: false,
   connected: false,
+  transportMode: "none",
   wsUrl: "ws://127.0.0.1:8766",
   modelName: null,
   deviceName: null,
@@ -664,7 +688,8 @@ export const BackgroundRequestSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("configure_live_asr"),
     enabled: z.boolean(),
-    liveAudioFallback: z.boolean().default(false),
+    liveSpeakerAudio: z.boolean().default(false),
+    tabAudioEnabled: z.boolean().default(false),
     sidecarUrl: z.string().default(DEFAULT_SIDECAR_URL),
     sidecarToken: z.string().default("")
   }),
@@ -764,7 +789,9 @@ export const ContentRequestSchema = z.discriminatedUnion("type", [
     text: z.string().min(1),
     isFinal: z.boolean(),
     latencyMs: z.number().int().nonnegative(),
-    timestampMs: z.number().int().nonnegative()
+    timestampMs: z.number().int().nonnegative(),
+    source: z.enum(["tab_audio", "live_audio"]).optional(),
+    sessionId: z.string().optional()
   }),
   z.object({
     type: z.literal("live_asr_status"),

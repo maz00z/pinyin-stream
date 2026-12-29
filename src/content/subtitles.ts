@@ -35,7 +35,9 @@ export interface SubtitleOverlayConfig {
   readonly toneColors: boolean;
   readonly offsetSec: number;
   readonly liveAsrEnabled: boolean;
-  readonly liveAudioFallbackEnabled: boolean;
+  readonly liveAudioFallbackEnabled?: boolean;
+  readonly liveSpeakerAudioEnabled?: boolean;
+  readonly tabAudioEnabled?: boolean;
   readonly hoverPauseEnabled: boolean;
   readonly hoverDictEnabled: boolean;
   readonly karaokeEnabled: boolean;
@@ -758,7 +760,11 @@ export class MandarinSubtitleOverlay {
         }
       } else if (
         config.liveAsrEnabled &&
-        config.liveAudioFallbackEnabled &&
+        Boolean(
+          config.liveSpeakerAudioEnabled ||
+            config.tabAudioEnabled ||
+            config.liveAudioFallbackEnabled
+        ) &&
         this.liveCaption !== null &&
         nowMs < this.liveCaption.expiresAtMs
       ) {
@@ -1503,6 +1509,9 @@ export class MandarinSubtitleOverlay {
     clipBtn.setAttribute("aria-label", "Save Clip to Drama Vault");
     clipBtn.appendChild(createBookmarkIcon(doc));
     clipBtn.addEventListener("click", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       this.callbacks.onClipRequested?.();

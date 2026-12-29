@@ -10,7 +10,12 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .security import sanitize_header_value, sanitize_page_origin, validate_media_url
+from .security import (
+    resolve_and_validate_media_url,
+    sanitize_header_value,
+    sanitize_page_origin,
+    validate_media_url,
+)
 
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:149.0) Gecko/20100101 Firefox/149.0"
@@ -18,9 +23,11 @@ DEFAULT_USER_AGENT = (
 STREAM_CACHE_TTL_SEC = 20.0 * 60.0
 _MAX_CACHE_ENTRIES = 64
 
-AudioFilterMode = Literal["none", "speech"]
+AudioFilterMode = Literal["none", "bandpass", "dynaudnorm", "speech"]
 AUDIO_FILTER_ARGS: dict[AudioFilterMode, list[str]] = {
     "none": [],
+    "bandpass": ["-af", "highpass=f=80,lowpass=f=7600"],
+    "dynaudnorm": ["-af", "dynaudnorm=f=150:g=15"],
     "speech": ["-af", "highpass=f=80,lowpass=f=7600,dynaudnorm=f=150:g=15"],
 }
 
@@ -255,6 +262,10 @@ def _extract_with_ytdlp(url: str) -> ResolvedAudioStream:
         "no_warnings": True,
         "noplaylist": True,
         "extract_flat": False,
+        "allow_unplayable_formats": False,
+        "enable_file_urls": False,
+        "socket_timeout": 15,
+        "playlist_items": "1",
     }
     try:
         with ydl_cls(opts) as ydl:
@@ -272,17 +283,25 @@ def resolve_audio_stream(
     page_origin: str = "",
     on_resolving: Callable[[], None] | None = None,
     allow_private: bool = False,
+    validate_redirects: bool = True,
 ) -> ResolvedAudioStream:
     safe_url = validate_media_url(url, allow_private=allow_private)
     if not is_resolvable_watch_url(safe_url):
         origin = sanitize_page_origin(page_origin) or "https://kisskh.co"
+        headers = {
+            "User-Agent": DEFAULT_USER_AGENT,
+            "Referer": f"{origin}/",
+            "Origin": origin,
+        }
+        final_url = resolve_and_validate_media_url(
+            safe_url,
+            allow_local_media=allow_private,
+            headers=headers,
+            check_redirects=validate_redirects,
+        )
         return ResolvedAudioStream(
-            audio_url=safe_url,
-            http_headers={
-                "User-Agent": DEFAULT_USER_AGENT,
-                "Referer": f"{origin}/",
-                "Origin": origin,
-            },
+            audio_url=final_url,
+            http_headers=headers,
             resolved_from_watch_url=False,
             title="",
         )
@@ -291,14 +310,33 @@ def resolve_audio_stream(
     with _STREAM_CACHE_LOCK:
         cached_entry = _STREAM_CACHE.get(safe_url)
         if cached_entry is not None and now < cached_entry[0]:
-            validate_media_url(cached_entry[1].audio_url, allow_private=allow_private)
-            return cached_entry[1]
+            cached_stream = cached_entry[1]
+            validated_cached_url = resolve_and_validate_media_url(
+                cached_stream.audio_url,
+                allow_local_media=allow_private,
+                headers=cached_stream.http_headers,
+                check_redirects=validate_redirects,
+            )
+            if validated_cached_url != cached_stream.audio_url:
+                return cached_stream.model_copy(update={"audio_url": validated_cached_url})
+            return cached_stream
 
     if on_resolving is not None:
         on_resolving()
 
-    resolved = _extract_with_ytdlp(safe_url)
-    validated_audio_url = validate_media_url(resolved.audio_url, allow_private=allow_private)
+    safe_watch_url = resolve_and_validate_media_url(
+        safe_url,
+        allow_local_media=allow_private,
+        headers={"User-Agent": DEFAULT_USER_AGENT},
+        check_redirects=validate_redirects,
+    )
+    resolved = _extract_with_ytdlp(safe_watch_url)
+    validated_audio_url = resolve_and_validate_media_url(
+        resolved.audio_url,
+        allow_local_media=allow_private,
+        headers=resolved.http_headers,
+        check_redirects=validate_redirects,
+    )
     if validated_audio_url != resolved.audio_url:
         resolved = resolved.model_copy(update={"audio_url": validated_audio_url})
     expires_at = time.monotonic() + STREAM_CACHE_TTL_SEC

@@ -56,12 +56,26 @@ describe("episode parsing and resolution", () => {
     expect(resolved.nextCandidate?.episodeNumber).toBe(4);
   });
 
-  it("normalizes episode keys cleanly", () => {
+  it("normalizes origin-scoped episode keys cleanly and prevents cross-origin collisions", () => {
     expect(
       buildEpisodeKey("https://kisskh.co/Drama/Show-Name/Episode-2?id=8598&ep=147462&foo=bar")
-    ).toBe("/drama/show-name/episode-2|id=8598|ep=147462");
+    ).toBe("https://kisskh.co/drama/show-name/episode-2|id=8598|ep=147462");
     expect(buildEpisodeKey("https://www.youtube.com/watch?v=abc123&t=45")).toBe(
-      "/watch|id=|ep=|v=abc123"
+      "https://www.youtube.com/watch|id=|ep=|v=abc123"
+    );
+
+    const hostA = buildEpisodeKey("https://site-a.example/watch?v=same123&ep=1");
+    const hostB = buildEpisodeKey("https://site-b.example/watch?v=same123&ep=1");
+    expect(hostA).not.toBe(hostB);
+
+    const httpKey = buildEpisodeKey("http://localhost:8080/watch?v=same123");
+    const httpsKey = buildEpisodeKey("https://localhost:8080/watch?v=same123");
+    const otherPortKey = buildEpisodeKey("http://localhost:8081/watch?v=same123");
+    expect(httpKey).not.toBe(httpsKey);
+    expect(httpKey).not.toBe(otherPortKey);
+
+    expect(buildEpisodeKey("HTTPS://Example.COM:443/Watch/?v=abc")).toBe(
+      "https://example.com/watch|id=|ep=|v=abc"
     );
   });
 });

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PinyinStream — Local Mandarin Immersion",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "description": "Local Mandarin ASR, tone-colored Pinyin, CC-CEDICT hover dictionary, karaoke spotlight, Drama Vault & Anki clipping, and Theater Mode for HTML5 video.",
   "icons": {
     "48": "icons/icon.svg",

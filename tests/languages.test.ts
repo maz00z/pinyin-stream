@@ -120,7 +120,31 @@ describe("Pluggable LanguageAnnotator architecture", () => {
     expect(romanizeKorean("설날")).toBe("seollal");
   });
 
-  it("produces clean ASCII romanization for arbitrary Hangul syllable strings", () => {
+  it("applies Revised Romanization nasalization, palatalization, aspiration, and NFC normalization", () => {
+    expect(romanizeKorean("국물")).toBe("gungmul");
+    expect(romanizeKorean("학년")).toBe("hangnyeon");
+    expect(romanizeKorean("국민")).toBe("gungmin");
+    expect(romanizeKorean("밥물")).toBe("bammul");
+    expect(romanizeKorean("있는")).toBe("inneun");
+    expect(romanizeKorean("합니다")).toBe("hamnida");
+
+    expect(romanizeKorean("같이")).toBe("gachi");
+    expect(romanizeKorean("굳이")).toBe("guji");
+
+    expect(romanizeKorean("좋다")).toBe("jota");
+    expect(romanizeKorean("축하")).toBe("chuka");
+    expect(romanizeKorean("많다")).toBe("manta");
+    expect(romanizeKorean("싫다")).toBe("silta");
+    expect(romanizeKorean("입학")).toBe("ipak");
+
+    expect(romanizeKorean("한국어".normalize("NFD"))).toBe("hangugeo");
+    expect(romanizeKorean("국물".normalize("NFD"))).toBe("gungmul");
+    expect(romanizeKorean("같이".normalize("NFD"))).toBe("gachi");
+    expect(romanizeKorean("좋다".normalize("NFD"))).toBe("jota");
+    expect(romanizeKoreanSyllable("한".normalize("NFD"))).toBe("han");
+  });
+
+  it("produces clean ASCII romanization invariant under NFC/NFD for arbitrary Hangul syllable strings", () => {
     const hangulCharArb = fc
       .integer({ min: 0xac00, max: 0xd7a3 })
       .map((cp) => String.fromCodePoint(cp));
@@ -133,6 +157,7 @@ describe("Pluggable LanguageAnnotator architecture", () => {
         const romanized = romanizeKorean(hangul);
         expect(romanized.length).toBeGreaterThan(0);
         expect(/^[a-z]+$/.test(romanized)).toBe(true);
+        expect(romanizeKorean(hangul.normalize("NFD"))).toBe(romanized);
       }),
       { numRuns: 200 }
     );

@@ -19,9 +19,11 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+import asr_sidecar.__main__ as cli_module
 import asr_sidecar.doctor as doctor_module
 import asr_sidecar.engine as engine_module
 import asr_sidecar.media as media_module
+import asr_sidecar.security as security_module
 import asr_sidecar.setup_api as setup_api_module
 import asr_sidecar.transcriber as transcriber_module
 from asr_sidecar.audio import pcm16_bytes_to_mono_16k
@@ -107,6 +109,23 @@ from asr_sidecar.transcriber import SenseVoiceTranscriber
 _TINY_PNG_B64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0sQAAAAASUVORK5CYII="
 )
+
+
+def _mock_public_getaddrinfo(
+    _host: str,
+    _port: Any,
+    *_args: Any,
+    **_kwargs: Any,
+) -> list[Any]:
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+
+def _mock_validate_passthrough(
+    url: str,
+    allow_local_media: bool = False,
+    **_kwargs: Any,
+) -> str:
+    return security_module.validate_media_url(url, allow_private=allow_local_media)
 
 
 def test_clean_sensevoice_tags_and_hanzi_detection() -> None:
@@ -454,10 +473,13 @@ def test_aiohttp_unified_server_routes_cors_anki_and_ws(tmp_path: Path) -> None:
         server = AsrWebSocketServer(
             models_root=tmp_path / "models",
             clips_dir=tmp_path / "clips",
+            data_dir=tmp_path / "data",
             anki_url=f"http://127.0.0.1:{anki_port}",
             auto_download_dict=False,
         )
         assert server.port == 8766
+        assert server.auth_token is not None
+        auth_token = server.auth_token
 
         app = server.build_app()
         runner = web.AppRunner(app)
@@ -468,7 +490,11 @@ def test_aiohttp_unified_server_routes_cors_anki_and_ws(tmp_path: Path) -> None:
         base_url = f"http://127.0.0.1:{port}"
 
         try:
-            ext_headers = {"Origin": "moz-extension://test-companion-id"}
+            ext_headers = {
+                "Origin": "moz-extension://test-companion-id",
+                "Authorization": f"Bearer {auth_token}",
+            }
+            bearer_only = {"Authorization": f"Bearer {auth_token}"}
             async with aiohttp.ClientSession() as session:
                 async with session.get(f"{base_url}/state", headers=ext_headers) as resp:
                     assert resp.status == 200
@@ -540,19 +566,32 @@ def test_aiohttp_unified_server_routes_cors_anki_and_ws(tmp_path: Path) -> None:
                     "addNote",
                 ]
 
-                async with session.post(f"{base_url}/clip", json={"zh_text": ""}) as resp:
+                async with session.post(
+                    f"{base_url}/clip",
+                    headers=bearer_only,
+                    json={"zh_text": ""},
+                ) as resp:
                     assert resp.status == 400
                     err_data = await resp.json()
                     assert err_data["ok"] is False
 
-                async with session.get(f"{base_url}/clips") as resp:
+                async with session.get(f"{base_url}/clips", headers=bearer_only) as resp:
                     assert resp.status == 200
                     clips_data = await resp.json()
                     assert clips_data["ok"] is True
                     assert clips_data["total"] == 1
                     assert len(clips_data["clips"]) == 1
 
-                async with session.ws_connect(f"ws://127.0.0.1:{port}/") as ws:
+                async with session.post(
+                    f"{base_url}/api/auth/ws-ticket",
+                    headers=bearer_only,
+                ) as t_resp:
+                    assert t_resp.status == 200
+                    ticket_1 = (await t_resp.json())["ticket"]
+
+                async with session.ws_connect(
+                    f"ws://127.0.0.1:{port}/?ticket={ticket_1}"
+                ) as ws:
                     first_msg = json.loads(await ws.receive_str())
                     second_msg = json.loads(await ws.receive_str())
                     assert first_msg["type"] == "status"
@@ -578,7 +617,10 @@ def test_aiohttp_unified_server_routes_cors_anki_and_ws(tmp_path: Path) -> None:
                     assert clip_ws_resp["ok"] is True
                     assert clip_ws_resp["vault_count"] == 2
 
-                async with session.ws_connect(f"ws://127.0.0.1:{port}/ws") as ws2:
+                async with session.ws_connect(
+                    f"ws://127.0.0.1:{port}/ws",
+                    headers=bearer_only,
+                ) as ws2:
                     msg = json.loads(await ws2.receive_str())
                     assert msg["type"] == "status"
         finally:
@@ -884,15 +926,18 @@ def test_server_branding_and_lan_host_binding(tmp_path: Path) -> None:
         port = _bound_port(site)
         try:
             async with aiohttp.ClientSession() as session, session.get(
-                f"http://127.0.0.1:{port}/"
+                f"http://127.0.0.1:{port}/health"
             ) as resp:
                 assert resp.status == 200
                 assert resp.headers.get("Access-Control-Allow-Origin") is None
                 payload = await resp.json()
                 assert payload["ok"] is True
                 assert payload["service"] == "pinyin-stream-sidecar"
-                assert payload["host"] == "0.0.0.0"
+                assert payload["version"] == "3.2.1"
+                assert payload["schema_version"] == 2
                 assert payload["auth_required"] is True
+                assert payload["models_ready"] is False
+                assert payload["active_ws_clients"] == 0
         finally:
             await runner.cleanup()
 
@@ -979,6 +1024,12 @@ def test_resolve_audio_stream_caching_and_headers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clear_audio_stream_cache()
+    monkeypatch.setattr(security_module.socket, "getaddrinfo", _mock_public_getaddrinfo)
+    monkeypatch.setattr(
+        media_module,
+        "resolve_and_validate_media_url",
+        _mock_validate_passthrough,
+    )
 
     direct = resolve_audio_stream(
         "https://pub-abc.r2.dev/ep01.mp4",
@@ -1378,9 +1429,12 @@ def test_server_languages_endpoint_and_ws_tab_audio_roundtrip(tmp_path: Path) ->
             models_root=tmp_path / "models",
             port=0,
             clips_dir=tmp_path / "clips",
+            data_dir=tmp_path / "data",
             auto_download_dict=False,
             tab_audio_decoder=mock_decoder,
         )
+        assert server.auth_token is not None
+        auth_headers = {"Authorization": f"Bearer {server.auth_token}"}
         app = server.build_app()
         runner = web.AppRunner(app)
         await runner.setup()
@@ -1393,7 +1447,10 @@ def test_server_languages_endpoint_and_ws_tab_audio_roundtrip(tmp_path: Path) ->
             async with aiohttp.ClientSession() as session:
                 async with session.get(
                     f"{base_url}/languages",
-                    headers={"Origin": "chrome-extension://test-ext-id"},
+                    headers={
+                        "Origin": "chrome-extension://test-ext-id",
+                        **auth_headers,
+                    },
                 ) as resp:
                     assert resp.status == 200
                     assert (
@@ -1405,12 +1462,15 @@ def test_server_languages_endpoint_and_ws_tab_audio_roundtrip(tmp_path: Path) ->
                     codes = [item["code"] for item in lang_data["languages"]]
                     assert codes == ["zh", "ja", "ko", "yue", "auto"]
 
-                async with session.get(f"{base_url}/state") as resp:
+                async with session.get(f"{base_url}/state", headers=auth_headers) as resp:
                     assert resp.status == 200
                     state_before = await resp.json()
                     assert state_before["tab_audio_active"] is False
 
-                async with session.ws_connect(f"ws://127.0.0.1:{port}/ws") as ws:
+                async with session.ws_connect(
+                    f"ws://127.0.0.1:{port}/ws",
+                    headers=auth_headers,
+                ) as ws:
                     _ = await ws.receive_str()
                     _ = await ws.receive_str()
 
@@ -1438,8 +1498,9 @@ def test_server_languages_endpoint_and_ws_tab_audio_roundtrip(tmp_path: Path) ->
                     assert received_caption is not None
                     assert received_caption["text"] == "こんにちは世界"
                     assert received_caption["is_final"] is True
+                    assert received_caption["source"] == "tab_audio"
 
-                    async with session.get(f"{base_url}/state") as resp:
+                    async with session.get(f"{base_url}/state", headers=auth_headers) as resp:
                         state_active = await resp.json()
                         assert state_active["tab_audio_active"] is True
 
@@ -1451,7 +1512,7 @@ def test_server_languages_endpoint_and_ws_tab_audio_roundtrip(tmp_path: Path) ->
                         parsed = json.loads(raw)
                         if parsed.get("type") == "status" and parsed.get("state") == "ready":
                             break
-                    async with session.get(f"{base_url}/state") as resp:
+                    async with session.get(f"{base_url}/state", headers=auth_headers) as resp:
                         state_after = await resp.json()
                         assert state_after["tab_audio_active"] is False
         finally:
@@ -1607,7 +1668,6 @@ def test_property_romanize_korean_invariants(text: str) -> None:
 
 def test_server_multilang_dict_and_setup_api(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def scenario() -> None:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -1618,9 +1678,12 @@ def test_server_multilang_dict_and_setup_api(
             models_root=tmp_path / "models",
             port=0,
             clips_dir=tmp_path / "clips",
+            data_dir=tmp_path / "data",
             anki_url=f"http://127.0.0.1:{unused_anki_port}",
             auto_download_dict=False,
         )
+        assert server.auth_token is not None
+        auth_headers = {"Authorization": f"Bearer {server.auth_token}"}
         app = server.build_app()
         runner = web.AppRunner(app)
         await runner.setup()
@@ -1634,7 +1697,7 @@ def test_server_multilang_dict_and_setup_api(
                 async with session.get(
                     f"{base_url}/dict",
                     params={"text": "今日食べなかった", "lang": "ja"},
-                    headers={"Origin": "moz-extension://test-id"},
+                    headers={"Origin": "moz-extension://test-id", **auth_headers},
                 ) as resp:
                     assert resp.status == 200
                     assert (
@@ -1653,6 +1716,7 @@ def test_server_multilang_dict_and_setup_api(
                 async with session.get(
                     f"{base_url}/dict",
                     params={"text": "친구가 먹었어요", "lang": "ko"},
+                    headers=auth_headers,
                 ) as resp:
                     assert resp.status == 200
                     ko_data = await resp.json()
@@ -1665,20 +1729,19 @@ def test_server_multilang_dict_and_setup_api(
                     assert segs[2]["lemma"] == "먹다"
                     assert segs[2]["level_label"] == "TOPIK 1"
 
-                async with session.get(f"{base_url}/setup") as resp:
-                    assert resp.status == 200
-                    assert "text/html" in resp.headers.get("Content-Type", "")
-                    html = await resp.text()
-                    assert "PinyinStream Live Setup" in html
-                    assert "/api/setup/status" in html
-                    assert "/api/setup/register-browsers" in html
-
                 async with session.get(f"{base_url}/api/setup/status") as resp:
+                    assert resp.status == 401
+
+                async with session.get(
+                    f"{base_url}/api/setup/status",
+                    headers=auth_headers,
+                ) as resp:
                     assert resp.status == 200
                     status_data = await resp.json()
                     assert status_data["ok"] is True
-                    assert status_data["version"] == "3.2.0"
-                    assert status_data["engine"]["ready"] is True
+                    assert status_data["version"] == "3.2.1"
+                    assert status_data["engine"]["ready"] is False
+                    assert status_data["engine"]["models_ready"] is False
                     assert status_data["dictionaries"]["zh"]["name"] == "CC-CEDICT"
                     assert status_data["dictionaries"]["ja"]["name"] == "JMdict"
                     assert status_data["dictionaries"]["ko"]["name"] == "KengDic"
@@ -1687,29 +1750,13 @@ def test_server_multilang_dict_and_setup_api(
                     assert "anki" in status_data
                     assert "gpu" in status_data
                     assert "os" in status_data
-                    assert len(status_data["steps"]) == 4
         finally:
             await runner.cleanup()
 
     asyncio.run(scenario())
-
-    fake_home = tmp_path / "home"
-    fake_project = tmp_path / "repo"
-    (fake_project / "asr-sidecar" / "asr_sidecar").mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(setup_api_module.sys, "platform", "linux")
-    monkeypatch.setattr(setup_api_module.Path, "home", staticmethod(lambda: fake_home))
-
-    reg = setup_api_module.register_firefox_native_host(fake_project)
-    assert reg["ok"] is True
-    manifest_file = Path(reg["manifest_path"])
-    launcher_file = Path(reg["launcher_path"])
-    assert manifest_file.exists()
-    assert launcher_file.exists()
-    manifest_json = json.loads(manifest_file.read_text(encoding="utf-8"))
-    assert manifest_json["name"] == "pinyin_stream_host"
-    assert manifest_json["path"] == str(launcher_file)
-    assert "pinyin-stream@local.dev" in manifest_json["allowed_extensions"]
-    assert setup_api_module.is_firefox_native_host_registered() is True
+    assert hasattr(setup_api_module, "build_setup_status")
+    assert not hasattr(setup_api_module, "render_setup_html")
+    assert not hasattr(setup_api_module, "register_firefox_native_host")
 
 
 def test_eval_cer_wer_and_error_classification() -> None:
@@ -1934,6 +1981,13 @@ def test_v310_fugashi_kiwipiepy_mandarin_and_audio_filter(
 
     import asr_sidecar.lookahead as lookahead_module
 
+    monkeypatch.setattr(security_module.socket, "getaddrinfo", _mock_public_getaddrinfo)
+    monkeypatch.setattr(
+        media_module,
+        "resolve_and_validate_media_url",
+        _mock_validate_passthrough,
+    )
+
     captured_cmds: list[list[str]] = []
 
     class _FakeCompleted:
@@ -1977,3 +2031,396 @@ def test_eval_golden_suite_file_integrity() -> None:
     assert counts["zh"] >= 18
     assert counts["ja"] >= 20
     assert counts["ko"] >= 20
+
+
+def test_tab_audio_client_isolation_and_disconnect_cleanup(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        def mock_decoder(
+            _samples: np.ndarray[Any, np.dtype[np.float32]],
+            lang: LanguageCode,
+        ) -> str:
+            return "你好朋友" if lang == "zh" else "こんにちは"
+
+        server = AsrWebSocketServer(
+            models_root=tmp_path / "models",
+            port=0,
+            clips_dir=tmp_path / "clips",
+            data_dir=tmp_path / "data",
+            auto_download_dict=False,
+            tab_audio_decoder=mock_decoder,
+        )
+        assert server.auth_token is not None
+        auth_headers = {"Authorization": f"Bearer {server.auth_token}"}
+
+        app = server.build_app()
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = _bound_port(site)
+        base_url = f"http://127.0.0.1:{port}"
+
+        try:
+            async with (
+                aiohttp.ClientSession() as session,
+                session.ws_connect(f"ws://127.0.0.1:{port}/ws", headers=auth_headers) as ws_a,
+                session.ws_connect(f"ws://127.0.0.1:{port}/ws", headers=auth_headers) as ws_b,
+            ):
+                _ = await ws_a.receive_str()
+                _ = await ws_a.receive_str()
+                _ = await ws_b.receive_str()
+                _ = await ws_b.receive_str()
+
+                await ws_a.send_str(
+                    json.dumps(
+                        {
+                            "type": "hello",
+                            "tab_id": 101,
+                            "frame_id": 0,
+                            "session_id": "sess-a",
+                        }
+                    )
+                )
+                ack = json.loads(await asyncio.wait_for(ws_a.receive_str(), timeout=2.0))
+                assert ack["type"] == "hello_ack"
+                assert ack["tab_id"] == 101
+                assert ack["session_id"] == "sess-a"
+
+                await ws_a.send_str(
+                    json.dumps(
+                        {
+                            "type": "tab_audio_control",
+                            "active": True,
+                            "language": "zh",
+                            "sample_rate": 16000,
+                        }
+                    )
+                )
+                await ws_a.send_bytes(_make_sine_pcm16(1.6, sample_rate=16_000))
+
+                caption_a: dict[str, Any] | None = None
+                for _ in range(10):
+                    parsed = json.loads(await asyncio.wait_for(ws_a.receive_str(), timeout=4.0))
+                    if parsed.get("type") == "caption":
+                        caption_a = parsed
+                        break
+                assert caption_a is not None
+                assert caption_a["text"] == "你好朋友"
+
+                with pytest.raises(asyncio.TimeoutError):
+                    await asyncio.wait_for(ws_b.receive_str(), timeout=0.35)
+
+                await ws_a.close()
+                await asyncio.sleep(0.15)
+                async with session.get(f"{base_url}/state", headers=auth_headers) as resp:
+                    state = await resp.json()
+                    assert state["tab_audio_active"] is False
+        finally:
+            await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_tab_audio_hardened_alignment_byte_budget_and_crash_recovery(tmp_path: Path) -> None:
+    statuses: list[StatusEvent] = []
+
+    def crashing_decoder(
+        _samples: np.ndarray[Any, np.dtype[np.float32]],
+        _lang: LanguageCode,
+    ) -> str:
+        raise RuntimeError("boom")
+
+    pipeline = TabAudioPipeline(
+        models_root=tmp_path / "models",
+        on_caption=lambda _ev: None,
+        on_status=statuses.append,
+        decoder=crashing_decoder,
+        window_sec=0.25,
+        min_audio_sec=0.15,
+        max_frame_bytes=16,
+        max_queue_bytes=32,
+    )
+    pipeline.start(language="zh", sample_rate=16_000)
+    assert pipeline.feed_pcm16(b"") is False
+    assert pipeline.feed_pcm16(b"\x01\x02\x03") is False
+    assert pipeline.feed_pcm16(b"\x00" * 18) is False
+    assert pipeline.feed_pcm16(b"\x00" * 16) is True
+    assert pipeline.feed_pcm16(b"\x00" * 16) is True
+    assert pipeline.feed_pcm16(b"\x00" * 16) is True
+    assert pipeline.queued_bytes <= 32
+    pipeline.stop()
+
+    crash_pipe = TabAudioPipeline(
+        models_root=tmp_path / "models",
+        on_caption=lambda _ev: None,
+        on_status=statuses.append,
+        decoder=crashing_decoder,
+        window_sec=0.25,
+        min_audio_sec=0.15,
+    )
+    crash_pipe.start(language="zh", sample_rate=16_000)
+    assert crash_pipe.feed_pcm16(_make_sine_pcm16(0.35, sample_rate=16_000)) is True
+    deadline = time.monotonic() + 3.0
+    while crash_pipe.is_active and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert crash_pipe.is_active is False
+    assert any(st.state == "error" for st in statuses)
+
+
+def test_lookahead_generation_safety_verified_duration_lru_and_disk_budget(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(security_module.socket, "getaddrinfo", _mock_public_getaddrinfo)
+
+    engine = VodLookaheadEngine(
+        models_root=tmp_path / "models",
+        cache_dir=tmp_path / "cache",
+        on_cues=lambda _ev: None,
+        on_status=lambda _ev: None,
+        max_episodes=2,
+        max_cache_bytes=1200,
+    )
+
+    p1 = engine._cache_path("ep-1", "zh", "hashA")  # pyright: ignore[reportPrivateUsage]
+    p2 = engine._cache_path("ep-1", "zh", "hashB")  # pyright: ignore[reportPrivateUsage]
+    assert p1 != p2
+
+    engine.sync_playback(
+        SyncPlaybackCommand(
+            type="sync_playback",
+            episode_key="ep-1",
+            video_url="https://cdn.example.com/a.mp4",
+            current_time=0.0,
+            duration=120.0,
+        )
+    )
+    gen_1 = engine.generation
+    media_hash_1 = engine._episodes["ep-1"].media_hash  # pyright: ignore[reportPrivateUsage]
+
+    short_commit = engine._commit_chunk_result(  # pyright: ignore[reportPrivateUsage]
+        ep_key="ep-1",
+        language="zh",
+        media_hash=media_hash_1,
+        job_generation=gen_1,
+        start_sec=0.0,
+        end_sec=45.0,
+        fetch_start=0.0,
+        decoded_sec=0.1,
+        new_cues=[],
+    )
+    assert short_commit is None
+
+    partial_commit = engine._commit_chunk_result(  # pyright: ignore[reportPrivateUsage]
+        ep_key="ep-1",
+        language="zh",
+        media_hash=media_hash_1,
+        job_generation=gen_1,
+        start_sec=0.0,
+        end_sec=45.0,
+        fetch_start=0.0,
+        decoded_sec=6.0,
+        new_cues=[TimedCue(start_sec=1.0, end_sec=3.0, text="你好")],
+    )
+    assert partial_commit is not None
+    verified_end, cov, total_cues, _ahead, snap = partial_commit
+    assert verified_end == pytest.approx(6.0)
+    assert cov == pytest.approx(6.0)
+    assert total_cues == 1
+    engine._save_disk_cache(snap)  # pyright: ignore[reportPrivateUsage]
+
+    engine.sync_playback(
+        SyncPlaybackCommand(
+            type="sync_playback",
+            episode_key="ep-1",
+            video_url="https://cdn.example.com/b.mp4",
+            current_time=0.0,
+            duration=120.0,
+        )
+    )
+    assert engine.generation > gen_1
+    stale_commit = engine._commit_chunk_result(  # pyright: ignore[reportPrivateUsage]
+        ep_key="ep-1",
+        language="zh",
+        media_hash=media_hash_1,
+        job_generation=gen_1,
+        start_sec=6.0,
+        end_sec=20.0,
+        fetch_start=6.0,
+        decoded_sec=14.0,
+        new_cues=[TimedCue(start_sec=7.0, end_sec=9.0, text="过期")],
+    )
+    assert stale_commit is None
+
+    engine.sync_playback(
+        SyncPlaybackCommand(
+            type="sync_playback",
+            episode_key="ep-2",
+            video_url="https://cdn.example.com/c.mp4",
+            current_time=0.0,
+            duration=120.0,
+        )
+    )
+    engine.sync_playback(
+        SyncPlaybackCommand(
+            type="sync_playback",
+            episode_key="ep-3",
+            video_url="https://cdn.example.com/d.mp4",
+            current_time=0.0,
+            duration=120.0,
+        )
+    )
+    assert engine.loaded_episode_count == 2
+
+    old_file = tmp_path / "cache" / "old_a.json"
+    old_file.write_text("x" * 900, encoding="utf-8")
+    new_file = tmp_path / "cache" / "new_b.json"
+    new_file.write_text("y" * 900, encoding="utf-8")
+    engine._enforce_disk_cache_budget(protected_path=new_file)  # pyright: ignore[reportPrivateUsage]
+    assert not old_file.exists()
+    assert new_file.exists()
+
+
+def test_clipper_atomic_commit_before_anki_and_rollback_cleanup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clipper = SceneClipper(clips_dir=tmp_path / "clips")
+    order: list[str] = []
+
+    def _fake_anki(
+        req: ClipRequest,
+        clip_id: str,
+        audio_path: Path | None,
+        image_path: Path | None,
+    ) -> tuple[int | None, str]:
+        _ = (req, audio_path, image_path)
+        records, _total = clipper.list_clips(limit=10)
+        assert any(r.clip_id == clip_id and r.anki_status == "pending" for r in records)
+        order.append("anki_after_sqlite_commit")
+        return 4242, "added"
+
+    monkeypatch.setattr(clipper, "_send_to_anki", _fake_anki)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        clipper.save_clip(
+            ClipRequest(
+                start_sec=1.0,
+                end_sec=2.0,
+                zh_text="   ",
+                frame_data_url=f"data:image/png;base64,{_TINY_PNG_B64}",
+                send_to_anki=True,
+            )
+        )
+    assert order == []
+    assert list((tmp_path / "clips").glob("*.png")) == []
+
+    resp = clipper.save_clip(
+        ClipRequest(
+            start_sec=1.0,
+            end_sec=2.5,
+            zh_text="原子提交测试",
+            frame_data_url=f"data:image/png;base64,{_TINY_PNG_B64}",
+            send_to_anki=True,
+        )
+    )
+    assert order == ["anki_after_sqlite_commit"]
+    assert resp.anki_note_id == 4242
+    assert resp.anki_sent is True
+    assert resp.anki_status == "added"
+    saved_records, total = clipper.list_clips(limit=10)
+    assert total == 1
+    assert saved_records[0].anki_note_id == 4242
+    assert saved_records[0].anki_status == "added"
+
+
+def test_cli_eval_forwarding_and_models_dir_resolution(tmp_path: Path) -> None:
+    received: dict[str, Any] = {}
+
+    def _sample_eval(
+        models_root: Path,
+        whisper_model: str = "large-v3-turbo",
+        compute_type: str = "int8_float16",
+        vad: bool = False,
+    ) -> str:
+        received.update(
+            {
+                "models_root": models_root,
+                "whisper_model": whisper_model,
+                "compute_type": compute_type,
+                "vad": vad,
+            }
+        )
+        return "ok"
+
+    out = cli_module._call_with_supported_kwargs(  # pyright: ignore[reportPrivateUsage]
+        _sample_eval,
+        models_root=tmp_path,
+        whisper_model="small",
+        compute_type="float16",
+        vad=True,
+        unknown_future_flag="ignored",
+    )
+    assert out == "ok"
+    assert received == {
+        "models_root": tmp_path,
+        "whisper_model": "small",
+        "compute_type": "float16",
+        "vad": True,
+    }
+
+    sidecar_root = tmp_path / "pkg"
+    data_dir = tmp_path / "appdata"
+    assert (
+        cli_module.resolve_models_dir(None, sidecar_root, data_dir)
+        == (data_dir / "models").resolve()
+    )
+    (sidecar_root / "models").mkdir(parents=True, exist_ok=True)
+    (sidecar_root / "models" / "silero_vad.onnx").write_bytes(b"stub")
+    assert (
+        cli_module.resolve_models_dir(None, sidecar_root, data_dir)
+        == (sidecar_root / "models").resolve()
+    )
+
+
+def test_bounded_ws_broadcast_queue_drops_slow_consumer(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        server = AsrWebSocketServer(
+            models_root=tmp_path / "models",
+            port=0,
+            data_dir=tmp_path / "data",
+            auto_download_dict=False,
+        )
+        server._loop = asyncio.get_running_loop()  # pyright: ignore[reportPrivateUsage]
+
+        closed_reasons: list[tuple[int, bytes]] = []
+
+        class _FakeWs:
+            closed = False
+
+            async def close(self, code: int = 1000, message: bytes = b"") -> bool:
+                self.closed = True
+                closed_reasons.append((code, message))
+                return True
+
+        from asr_sidecar.server import (
+            MAX_CLIENT_QUEUE_SIZE,
+            _WsClientSession,  # pyright: ignore[reportPrivateUsage]
+        )
+
+        fake_ws: Any = _FakeWs()
+        client = _WsClientSession(
+            client_id="slow-1",
+            ws=fake_ws,
+            send_queue=asyncio.Queue(maxsize=MAX_CLIENT_QUEUE_SIZE),
+        )
+        server._clients[client.client_id] = client  # pyright: ignore[reportPrivateUsage]
+
+        for idx in range(MAX_CLIENT_QUEUE_SIZE + 5):
+            server._broadcast_now(f'{{"seq": {idx}}}')  # pyright: ignore[reportPrivateUsage]
+
+        await asyncio.sleep(0.05)
+        assert "slow-1" not in server._clients  # pyright: ignore[reportPrivateUsage]
+        assert closed_reasons == [(1008, b"Slow consumer")]
+
+    asyncio.run(scenario())

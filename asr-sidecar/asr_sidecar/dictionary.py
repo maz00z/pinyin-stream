@@ -272,16 +272,28 @@ def parse_cedict_lines(lines: list[str] | tuple[str, ...]) -> dict[str, CedictEn
     return entries
 
 
+def fallback_cedict_keys() -> frozenset[str]:
+    return frozenset(parse_cedict_lines(_FALLBACK_CEDICT_LINES).keys())
+
+
 def _is_hanzi(ch: str) -> bool:
     return "\u4e00" <= ch <= "\u9fff"
 
 
 class CedictDictionary:
-    def __init__(self, cedict_path: Path, auto_download: bool = True) -> None:
+    def __init__(
+        self,
+        cedict_path: Path,
+        auto_download: bool = True,
+        disable_fallback: bool = False,
+    ) -> None:
         self._cedict_path = cedict_path
         self._auto_download = auto_download
+        self._disable_fallback = disable_fallback
         self._lock = threading.RLock()
-        self._entries: dict[str, CedictEntry] = parse_cedict_lines(_FALLBACK_CEDICT_LINES)
+        self._entries: dict[str, CedictEntry] = (
+            {} if disable_fallback else parse_cedict_lines(_FALLBACK_CEDICT_LINES)
+        )
         self._ready = False
         self._loading = False
         self._thread: threading.Thread | None = None
@@ -290,6 +302,10 @@ class CedictDictionary:
     def is_ready(self) -> bool:
         with self._lock:
             return self._ready
+
+    @property
+    def has_fallback(self) -> bool:
+        return not self._disable_fallback
 
     @property
     def entry_count(self) -> int:
@@ -302,12 +318,11 @@ class CedictDictionary:
 
     def load_from_lines(self, lines: list[str] | tuple[str, ...], mark_ready: bool = True) -> int:
         parsed = parse_cedict_lines(lines)
-        fallback = parse_cedict_lines(_FALLBACK_CEDICT_LINES)
-        with self._lock:
-            merged = dict(self._entries)
-            for key, entry in fallback.items():
+        merged = dict(parsed)
+        if not self._disable_fallback:
+            for key, entry in parse_cedict_lines(_FALLBACK_CEDICT_LINES).items():
                 merged.setdefault(key, entry)
-            merged.update(parsed)
+        with self._lock:
             self._entries = merged
             if mark_ready:
                 self._ready = True

@@ -7,8 +7,8 @@ packages = ["asr_sidecar"]
 
 [project]
 name = "pinyin-stream-sidecar"
-version = "3.2.0"
-description = "Local-first 0ms-lag multi-language VOD lookahead ASR, offline CJK dictionaries (CC-CEDICT, JMdict, KengDic), and Anki scene clipper sidecar"
+version = "3.2.1"
+description = "Local-first speculative VOD lookahead ASR, offline CJK dictionaries (CC-CEDICT, JMdict, KengDic), and Anki scene clipper sidecar"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "aiohttp>=3.11.0",

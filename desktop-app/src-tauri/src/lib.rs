@@ -7,9 +7,9 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 
 use crate::onboarding::{
-    collect_setup_status, ensure_default_launcher, open_url_or_uri, os_audio_settings_uri,
-    register_native_messaging_host, RegistrationReport, SetupStatus, SidecarProcessManager,
-    SidecarStartOutcome, SidecarStopOutcome, GITHUB_RELEASES_URL,
+    collect_setup_status, get_pairing_token_info, open_url_or_uri, os_audio_settings_uri,
+    PairingTokenInfo, SetupStatus, SidecarProcessManager, SidecarStartOutcome, SidecarStopOutcome,
+    GITHUB_RELEASES_URL,
 };
 
 pub struct AppState {
@@ -36,6 +36,11 @@ async fn get_setup_status(state: State<'_, AppState>) -> Result<SetupStatus, Str
 }
 
 #[tauri::command]
+fn get_pairing_token() -> Result<PairingTokenInfo, String> {
+    get_pairing_token_info().map_err(|err| err.to_string())
+}
+
+#[tauri::command]
 async fn start_sidecar(state: State<'_, AppState>) -> Result<SidecarStartOutcome, String> {
     state
         .sidecar
@@ -54,9 +59,12 @@ async fn stop_sidecar(state: State<'_, AppState>) -> Result<SidecarStopOutcome, 
 }
 
 #[tauri::command]
-fn register_browser_hosts() -> Result<RegistrationReport, String> {
-    let launcher = ensure_default_launcher().map_err(|err| err.to_string())?;
-    register_native_messaging_host(&launcher).map_err(|err| err.to_string())
+async fn restart_sidecar(state: State<'_, AppState>) -> Result<SidecarStartOutcome, String> {
+    state
+        .sidecar
+        .restart(&state.http)
+        .await
+        .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
@@ -93,7 +101,7 @@ fn show_main_window(app: &AppHandle) {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open_wizard =
         MenuItem::with_id(app, "open_wizard", "Open Setup Wizard", true, None::<&str>)?;
-    let restart_sidecar = MenuItem::with_id(
+    let restart_sidecar_item = MenuItem::with_id(
         app,
         "restart_sidecar",
         "Start / Restart Sidecar",
@@ -114,7 +122,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         app,
         &[
             &open_wizard,
-            &restart_sidecar,
+            &restart_sidecar_item,
             &open_releases,
             &separator,
             &quit,
@@ -131,7 +139,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 let handle = app.clone();
                 tauri::async_runtime::spawn(async move {
                     let state = handle.state::<AppState>();
-                    let _ = state.sidecar.restart(&state.http).await;
+                    if let Err(err) = state.sidecar.restart(&state.http).await {
+                        eprintln!("PinyinStream sidecar restart error: {err}");
+                    }
                 });
             }
             "open_releases" => {
@@ -139,7 +149,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "quit" => {
                 let state = app.state::<AppState>();
-                let _ = state.sidecar.stop_owned();
+                if let Err(err) = state.sidecar.stop_owned_sync() {
+                    eprintln!("PinyinStream sidecar stop error: {err}");
+                }
                 app.exit(0);
             }
             _ => {}
@@ -176,9 +188,10 @@ pub fn run() {
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             get_setup_status,
+            get_pairing_token,
             start_sidecar,
             stop_sidecar,
-            register_browser_hosts,
+            restart_sidecar,
             open_external_url,
             open_audio_permissions,
             hide_to_tray
@@ -200,7 +213,9 @@ pub fn run() {
             app.run(|handle, event| {
                 if let RunEvent::Exit = event {
                     let state = handle.state::<AppState>();
-                    let _ = state.sidecar.stop_owned();
+                    if let Err(err) = state.sidecar.stop_owned_sync() {
+                        eprintln!("PinyinStream sidecar stop error: {err}");
+                    }
                 }
             });
         }

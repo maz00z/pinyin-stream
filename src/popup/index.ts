@@ -33,7 +33,8 @@ interface PopupElements {
   readonly toggleAutoplay: HTMLInputElement;
   readonly toggleResume: HTMLInputElement;
   readonly toggleLiveAsr: HTMLInputElement;
-  readonly toggleLiveAudioFallback: HTMLInputElement;
+  readonly toggleTabAudio: HTMLInputElement;
+  readonly toggleLiveSpeakerAudio: HTMLInputElement;
   readonly liveAsrHint: HTMLElement;
   readonly togglePinyin: HTMLInputElement;
   readonly toggleAutoSearch: HTMLInputElement;
@@ -104,7 +105,8 @@ function getElements(): PopupElements {
     toggleAutoplay: requireElement("toggle-autoplay", HTMLInputElement),
     toggleResume: requireElement("toggle-resume", HTMLInputElement),
     toggleLiveAsr: requireElement("toggle-live-asr", HTMLInputElement),
-    toggleLiveAudioFallback: requireElement("toggle-live-audio-fallback", HTMLInputElement),
+    toggleTabAudio: requireElement("toggle-tab-audio", HTMLInputElement),
+    toggleLiveSpeakerAudio: requireElement("toggle-live-speaker-audio", HTMLInputElement),
     liveAsrHint: requireElement("live-asr-hint", HTMLElement),
     togglePinyin: requireElement("toggle-pinyin", HTMLInputElement),
     toggleAutoSearch: requireElement("toggle-auto-search", HTMLInputElement),
@@ -321,7 +323,8 @@ function applySettingsToInputs(el: PopupElements, settings: UserSettings): void 
   el.toggleAutoplay.checked = settings.autoplayNext;
   el.toggleResume.checked = settings.autoResume;
   el.toggleLiveAsr.checked = settings.liveAsrEnabled;
-  el.toggleLiveAudioFallback.checked = settings.liveAudioFallbackEnabled;
+  el.toggleTabAudio.checked = settings.tabAudioEnabled;
+  el.toggleLiveSpeakerAudio.checked = settings.liveSpeakerAudioEnabled;
   el.togglePinyin.checked = settings.pinyinEnabled;
   el.toggleAutoSearch.checked = settings.autoSearchCaptions;
   el.toggleToneColors.checked = settings.toneColors;
@@ -351,7 +354,8 @@ function readSettingsFromInputs(el: PopupElements, current: UserSettings): UserS
     autoplayNext: el.toggleAutoplay.checked,
     autoResume: el.toggleResume.checked,
     liveAsrEnabled: el.toggleLiveAsr.checked,
-    liveAudioFallbackEnabled: el.toggleLiveAudioFallback.checked,
+    liveSpeakerAudioEnabled: el.toggleLiveSpeakerAudio.checked,
+    tabAudioEnabled: el.toggleTabAudio.checked,
     sidecarUrl,
     sidecarToken: el.inputSidecarToken.value.trim(),
     pinyinEnabled: el.togglePinyin.checked,
@@ -448,7 +452,9 @@ function renderDiagnostics(
   if (!diag.settings.liveAsrEnabled) {
     el.liveAsrHint.textContent = "Disabled — toggle on to connect to local ASR";
   } else if (diag.liveAsr.connected) {
-    if (diag.liveAsr.lookahead.state === "ready" && diag.liveAsr.lookahead.detail.length > 0) {
+    if (diag.liveAsr.transportMode === "http_readonly") {
+      el.liveAsrHint.textContent = `HTTP receive-only fallback (${diag.liveAsr.modelName ?? "SenseVoice"})`;
+    } else if (diag.liveAsr.lookahead.state === "ready" && diag.liveAsr.lookahead.detail.length > 0) {
       el.liveAsrHint.textContent = `Lookahead: ${diag.liveAsr.lookahead.detail}`;
     } else if (diag.liveAsr.lookahead.state === "fetching") {
       el.liveAsrHint.textContent = diag.liveAsr.lookahead.detail || "Pre-transcribing ahead...";
@@ -458,7 +464,7 @@ function renderDiagnostics(
     }
   } else {
     el.liveAsrHint.textContent =
-      diag.liveAsr.lastError ?? "Offline — open Guided setup to install";
+      diag.liveAsr.lastError ?? "Offline — open Guided setup to connect";
   }
 
   el.metricEpisode.textContent =
@@ -589,9 +595,28 @@ async function initPopup(): Promise<void> {
     }, 2_600);
   };
 
+  const configureLiveAsrInBackground = async (settings: UserSettings): Promise<void> => {
+    const bgReq: BackgroundRequest = {
+      type: "configure_live_asr",
+      enabled: settings.liveAsrEnabled && settings.pinyinEnabled,
+      liveSpeakerAudio:
+        settings.liveAsrEnabled &&
+        settings.pinyinEnabled &&
+        settings.liveSpeakerAudioEnabled,
+      tabAudioEnabled:
+        settings.liveAsrEnabled &&
+        settings.pinyinEnabled &&
+        settings.tabAudioEnabled,
+      sidecarUrl: settings.sidecarUrl,
+      sidecarToken: settings.sidecarToken
+    };
+    await webext.runtime.sendMessage(bgReq).catch(() => undefined);
+  };
+
   const onSettingChange = async (): Promise<void> => {
     currentSettings = readSettingsFromInputs(el, currentSettings);
     await saveSettings(currentSettings);
+    await configureLiveAsrInBackground(currentSettings);
     const res = await sendToActiveTab({
       type: "update_settings",
       settings: currentSettings
@@ -713,17 +738,7 @@ async function initPopup(): Promise<void> {
       el.btnReconnectSidecar.disabled = true;
       el.btnReconnectSidecar.textContent = "Reconnecting...";
       try {
-        const bgReq: BackgroundRequest = {
-          type: "configure_live_asr",
-          enabled: currentSettings.liveAsrEnabled && currentSettings.pinyinEnabled,
-          liveAudioFallback:
-            currentSettings.liveAsrEnabled &&
-            currentSettings.pinyinEnabled &&
-            currentSettings.liveAudioFallbackEnabled,
-          sidecarUrl: currentSettings.sidecarUrl,
-          sidecarToken: currentSettings.sidecarToken
-        };
-        await webext.runtime.sendMessage(bgReq).catch(() => undefined);
+        await configureLiveAsrInBackground(currentSettings);
         await new Promise<void>((resolve) => {
           window.setTimeout(resolve, 500);
         });
@@ -747,7 +762,8 @@ async function initPopup(): Promise<void> {
     el.toggleAutoplay,
     el.toggleResume,
     el.toggleLiveAsr,
-    el.toggleLiveAudioFallback,
+    el.toggleTabAudio,
+    el.toggleLiveSpeakerAudio,
     el.togglePinyin,
     el.toggleAutoSearch,
     el.toggleToneColors,
@@ -782,17 +798,6 @@ async function initPopup(): Promise<void> {
     void (async () => {
       await onSettingChange();
       el.inputSidecarUrl.value = currentSettings.sidecarUrl;
-      const bgReq: BackgroundRequest = {
-        type: "configure_live_asr",
-        enabled: currentSettings.liveAsrEnabled && currentSettings.pinyinEnabled,
-        liveAudioFallback:
-          currentSettings.liveAsrEnabled &&
-          currentSettings.pinyinEnabled &&
-          currentSettings.liveAudioFallbackEnabled,
-        sidecarUrl: currentSettings.sidecarUrl,
-        sidecarToken: currentSettings.sidecarToken
-      };
-      await webext.runtime.sendMessage(bgReq).catch(() => undefined);
       showFeedback("Sidecar URL saved");
     })();
   });
@@ -801,17 +806,6 @@ async function initPopup(): Promise<void> {
     void (async () => {
       await onSettingChange();
       el.inputSidecarToken.value = currentSettings.sidecarToken;
-      const bgReq: BackgroundRequest = {
-        type: "configure_live_asr",
-        enabled: currentSettings.liveAsrEnabled && currentSettings.pinyinEnabled,
-        liveAudioFallback:
-          currentSettings.liveAsrEnabled &&
-          currentSettings.pinyinEnabled &&
-          currentSettings.liveAudioFallbackEnabled,
-        sidecarUrl: currentSettings.sidecarUrl,
-        sidecarToken: currentSettings.sidecarToken
-      };
-      await webext.runtime.sendMessage(bgReq).catch(() => undefined);
       showFeedback(currentSettings.sidecarToken.length > 0 ? "Token saved" : "Token cleared");
     })();
   });

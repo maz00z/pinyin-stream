@@ -34,7 +34,7 @@
       </button>
       <button class="step-tab" data-step="2" type="button">
         <span class="step-num">2</span>
-        <span>Browser</span>
+        <span>Pair Extension</span>
       </button>
       <button class="step-tab" data-step="3" type="button">
         <span class="step-num">3</span>
@@ -57,9 +57,9 @@
           <div class="engine-meta">
             <div class="engine-title">
               <span id="engineHeadline">Detecting local sidecar…</span>
-              <span class="chip muted" id="engineVersionChip">v3.2.0</span>
+              <span class="chip muted" id="engineVersionChip">Offline</span>
             </div>
-            <div class="engine-sub" id="engineDetail">Probing local ASR daemon and offline dictionaries…</div>
+            <div class="engine-sub" id="engineDetail">Probing local ASR daemon via /health…</div>
           </div>
           <div class="action-row">
             <button class="btn btn-primary" id="startSidecarBtn" type="button">Start Local Engine</button>
@@ -88,28 +88,40 @@
               <span class="check-name">Offline Dictionaries</span>
               <span class="check-badge" id="checkDictIcon">•</span>
             </div>
-            <div class="check-desc" id="checkDictDesc">CC-CEDICT hover lookup & tone colors</div>
+            <div class="check-desc" id="checkDictDesc">CC-CEDICT hover lookup &amp; tone colors</div>
           </div>
         </div>
       </section>
 
       <section class="step-pane" data-pane="2">
         <div class="step-head">
-          <h1>Connect Your Browser</h1>
-          <p>Register the native bridge so your extension can launch and sync with PinyinStream automatically.</p>
+          <h1>Pair Your Browser Extension</h1>
+          <p>Captioned videos already work extension-only without the companion. Pair with your local sidecar to unlock offline SenseVoice ASR on uncaptioned streams.</p>
         </div>
 
-        <div class="card">
-          <div class="engine-title">Detected Browsers</div>
+        <div class="card token-card">
+          <div class="token-head">
+            <div class="engine-title">
+              <span>Local Pairing Token</span>
+              <span class="chip muted" id="tokenStatusChip">Waiting for token</span>
+            </div>
+            <div class="action-row">
+              <button class="btn btn-primary" id="copyTokenBtn" type="button" disabled>Copy Pairing Token</button>
+              <button class="btn" id="toggleTokenBtn" type="button" disabled>Reveal</button>
+            </div>
+          </div>
+          <code class="token-code" id="pairingTokenValue">Start Local Engine in Step 1 to generate your local pairing token.</code>
+          <div class="engine-sub" id="pairingTokenSub">Paste this token into the PinyinStream extension popup → Local Sidecar Pairing Token.</div>
+        </div>
+
+        <div class="card browser-card">
+          <div class="browser-card-head">
+            <div class="engine-title">Detected Browsers</div>
+            <button class="btn" id="openExtensionBtn" type="button">Open Extension Download</button>
+          </div>
           <div class="browser-chips" id="browserChips">
             <span class="chip muted">Scanning installed browsers…</span>
           </div>
-        </div>
-
-        <div class="action-row">
-          <button class="btn btn-primary" id="registerHostBtn" type="button">Auto-Register Browser Host</button>
-          <button class="btn" id="openExtensionBtn" type="button">Open Extension Download</button>
-          <span class="chip muted" id="hostStatusChip">Host not registered yet</span>
         </div>
 
         <div class="live-banner" id="extensionLiveBanner">
@@ -117,7 +129,7 @@
             <span class="pulse-ring"></span>
             <div>
               <div class="live-banner-title" id="extensionLiveTitle">Waiting for browser extension…</div>
-              <div class="live-banner-sub" id="extensionLiveSub">Auto-polling every 2s — open any video tab with PinyinStream enabled.</div>
+              <div class="live-banner-sub" id="extensionLiveSub">Live WebSocket status from /health — open any video tab with PinyinStream paired.</div>
             </div>
           </div>
           <span class="chip muted" id="extensionClientsChip">0 connected</span>
@@ -192,7 +204,7 @@
           </div>
           <div class="step-head">
             <h1>You’re All Set!</h1>
-            <p>PinyinStream will stay quietly in your Menu Bar / System Tray while you watch dramas and study.</p>
+            <p>PinyinStream stays quietly in your Menu Bar / System Tray while you watch dramas and study.</p>
           </div>
           <div class="summary-pills" id="finalSummaryPills"></div>
           <div class="action-row action-row-centered">

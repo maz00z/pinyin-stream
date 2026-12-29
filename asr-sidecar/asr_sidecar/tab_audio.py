@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import queue
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,8 @@ VAD_WINDOW_SIZE = 512
 PARTIAL_INTERVAL_SEC = 0.85
 MIN_PARTIAL_AUDIO_SEC = 0.75
 MAX_PARTIAL_AUDIO_SEC = 8.0
+DEFAULT_MAX_FRAME_BYTES = 256 * 1024
+DEFAULT_MAX_QUEUE_BYTES = 2 * 1024 * 1024
 
 TabAudioDecoder = Callable[[NDArray[np.float32], LanguageCode], str]
 
@@ -39,6 +41,8 @@ class TabAudioPipeline:
         min_audio_sec: float = 0.4,
         max_buffer_sec: float = 8.0,
         energy_threshold: float = 0.004,
+        max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES,
+        max_queue_bytes: int = DEFAULT_MAX_QUEUE_BYTES,
     ) -> None:
         self._models_root = models_root
         self._on_caption = on_caption
@@ -49,13 +53,17 @@ class TabAudioPipeline:
         self._min_audio_sec = max(0.15, min_audio_sec)
         self._max_buffer_sec = max(self._window_sec, max_buffer_sec)
         self._energy_threshold = energy_threshold
+        self._max_frame_bytes = max(2, int(max_frame_bytes))
+        self._max_queue_bytes = max(self._max_frame_bytes, int(max_queue_bytes))
 
         self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
         self._active = False
         self._language: LanguageCode = "zh"
         self._sample_rate: int = TARGET_SAMPLE_RATE
-        self._stop_event = threading.Event()
-        self._audio_queue: queue.Queue[bytes] = queue.Queue(maxsize=240)
+        self._stop_event: threading.Event | None = None
+        self._audio_queue: deque[bytes] = deque()
+        self._queued_bytes = 0
         self._worker: threading.Thread | None = None
         self._model_paths: ModelPaths | None = None
         self._transcriber: SenseVoiceTranscriber | None = None
@@ -75,6 +83,11 @@ class TabAudioPipeline:
         with self._lock:
             return self._sample_rate
 
+    @property
+    def queued_bytes(self) -> int:
+        with self._lock:
+            return self._queued_bytes
+
     def set_language(self, language: LanguageCode) -> None:
         with self._lock:
             self._language = language
@@ -85,30 +98,34 @@ class TabAudioPipeline:
         sample_rate: int = TARGET_SAMPLE_RATE,
     ) -> None:
         clamped_rate = max(8_000, min(48_000, int(sample_rate)))
-        with self._lock:
+        with self._cond:
             self._language = language
             self._sample_rate = clamped_rate
             if self._active and self._worker is not None and self._worker.is_alive():
                 return
+            stop_event = threading.Event()
             self._active = True
-            self._stop_event.clear()
+            self._stop_event = stop_event
             self._drain_queue_unlocked()
-            self._worker = threading.Thread(
+            worker = threading.Thread(
                 target=self._run_loop,
+                args=(stop_event,),
                 name="tab-audio-worker",
                 daemon=True,
             )
-            worker = self._worker
+            self._worker = worker
         worker.start()
 
     def stop(self) -> None:
-        with self._lock:
+        with self._cond:
             was_active = self._active
             self._active = False
-            self._stop_event.set()
+            if self._stop_event is not None:
+                self._stop_event.set()
             worker = self._worker
             self._worker = None
             self._drain_queue_unlocked()
+            self._cond.notify_all()
         if worker is not None:
             worker.join(timeout=3.0)
         if was_active and self._on_status is not None:
@@ -122,27 +139,36 @@ class TabAudioPipeline:
             )
 
     def feed_pcm16(self, raw_bytes: bytes) -> bool:
-        if not raw_bytes:
+        frame_len = len(raw_bytes)
+        if frame_len == 0 or frame_len > self._max_frame_bytes or (frame_len % 2) != 0:
             return False
-        with self._lock:
+        with self._cond:
             if not self._active:
                 return False
-        try:
-            self._audio_queue.put_nowait(raw_bytes)
-        except queue.Full:
-            try:
-                self._audio_queue.get_nowait()
-                self._audio_queue.put_nowait(raw_bytes)
-            except queue.Empty:
-                pass
+            while (
+                self._audio_queue
+                and (self._queued_bytes + frame_len) > self._max_queue_bytes
+            ):
+                dropped = self._audio_queue.popleft()
+                self._queued_bytes -= len(dropped)
+            self._audio_queue.append(raw_bytes)
+            self._queued_bytes += frame_len
+            self._cond.notify()
         return True
 
+    def _pop_chunk(self, stop_event: threading.Event, timeout: float) -> bytes | None:
+        with self._cond:
+            if not self._audio_queue and not stop_event.is_set():
+                self._cond.wait(timeout=timeout)
+            if stop_event.is_set() or not self._audio_queue:
+                return None
+            chunk = self._audio_queue.popleft()
+            self._queued_bytes -= len(chunk)
+            return chunk
+
     def _drain_queue_unlocked(self) -> None:
-        while True:
-            try:
-                self._audio_queue.get_nowait()
-            except queue.Empty:
-                break
+        self._audio_queue.clear()
+        self._queued_bytes = 0
 
     def _model_name(self) -> str:
         if self._decoder is not None:
@@ -180,22 +206,28 @@ class TabAudioPipeline:
         language: LanguageCode,
         is_final: bool,
         latency_ms: int,
+        stop_event: threading.Event,
     ) -> str | None:
         cleaned = clean_sensevoice_text(raw_text)
         if not cleaned or not contains_target_script(cleaned, language):
             return None
-        if not self.is_active:
+        if stop_event.is_set() or not self.is_active:
             return None
         event = CaptionEvent(
             text=cleaned,
             is_final=is_final,
             latency_ms=max(0, latency_ms),
             timestamp_ms=int(time.time() * 1000),
+            source="tab_audio",
         )
         self._on_caption(event)
         return cleaned
 
-    def _run_custom_decoder_loop(self, decoder: TabAudioDecoder) -> None:
+    def _run_custom_decoder_loop(
+        self,
+        decoder: TabAudioDecoder,
+        stop_event: threading.Event,
+    ) -> None:
         speech_buf = np.empty(0, dtype=np.float32)
         silence_samples = 0
         last_audio_at = 0.0
@@ -215,20 +247,26 @@ class TabAudioPipeline:
             )
 
         def _flush_segment(segment: NDArray[np.float32]) -> None:
-            if segment.size < min_samples or not self.is_active:
+            if segment.size < min_samples or stop_event.is_set() or not self.is_active:
                 return
             lang = self.language
             t0 = time.perf_counter()
             raw_text = decoder(segment, lang)
             latency_ms = max(0, int(round((time.perf_counter() - t0) * 1000)))
-            self._emit_if_valid(raw_text, lang, is_final=True, latency_ms=latency_ms)
+            self._emit_if_valid(
+                raw_text,
+                lang,
+                is_final=True,
+                latency_ms=latency_ms,
+                stop_event=stop_event,
+            )
 
-        while not self._stop_event.is_set():
-            try:
-                raw_chunk = self._audio_queue.get(timeout=0.05)
-            except queue.Empty:
+        while not stop_event.is_set():
+            raw_chunk = self._pop_chunk(stop_event, timeout=0.05)
+            if raw_chunk is None:
                 if (
-                    speech_buf.size >= min_samples
+                    not stop_event.is_set()
+                    and speech_buf.size >= min_samples
                     and last_audio_at > 0.0
                     and (time.monotonic() - last_audio_at) >= 0.25
                 ):
@@ -266,7 +304,7 @@ class TabAudioPipeline:
                 speech_buf = np.empty(0, dtype=np.float32)
                 silence_samples = 0
 
-    def _run_sensevoice_loop(self) -> None:
+    def _run_sensevoice_loop(self, stop_event: threading.Event) -> None:
         paths, transcriber = self._ensure_sensevoice()
         vad = self._build_vad(paths)
 
@@ -285,10 +323,9 @@ class TabAudioPipeline:
         last_partial_emit_at = 0.0
         last_emitted_text = ""
 
-        while not self._stop_event.is_set():
-            try:
-                raw_chunk = self._audio_queue.get(timeout=0.1)
-            except queue.Empty:
+        while not stop_event.is_set():
+            raw_chunk = self._pop_chunk(stop_event, timeout=0.1)
+            if raw_chunk is None:
                 continue
 
             mono_16k = pcm16_bytes_to_mono_16k(
@@ -342,6 +379,7 @@ class TabAudioPipeline:
                     lang,
                     is_final=True,
                     latency_ms=latency_ms,
+                    stop_event=stop_event,
                 )
                 if emitted:
                     last_emitted_text = emitted
@@ -363,16 +401,17 @@ class TabAudioPipeline:
                         lang,
                         is_final=False,
                         latency_ms=latency_ms,
+                        stop_event=stop_event,
                     )
                     if emitted:
                         last_emitted_text = emitted
 
-    def _run_loop(self) -> None:
+    def _run_loop(self, stop_event: threading.Event) -> None:
         try:
             if self._decoder is not None:
-                self._run_custom_decoder_loop(self._decoder)
+                self._run_custom_decoder_loop(self._decoder, stop_event)
             else:
-                self._run_sensevoice_loop()
+                self._run_sensevoice_loop(stop_event)
         except Exception as exc:
             if self._on_status is not None:
                 self._on_status(
@@ -384,3 +423,9 @@ class TabAudioPipeline:
                     )
                 )
             print(f"[tab-audio] Pipeline error: {exc}", flush=True)
+        finally:
+            with self._cond:
+                if self._stop_event is stop_event:
+                    self._active = False
+                    self._worker = None
+                    self._drain_queue_unlocked()

@@ -1,18 +1,22 @@
 import { z } from "zod";
+import { loadSettings, saveSettings } from "../content/storage";
 import {
   buildSidecarAuthHeaders,
   DEFAULT_SETTINGS,
   normalizeSidecarUrls,
+  SidecarHealthResponseSchema,
+  type BackgroundRequest,
+  type SidecarHealthResponse,
   type UserSettings
 } from "../core/schemas";
-import { loadSettings, saveSettings } from "../content/storage";
+import { webext } from "../core/webext";
 
 const SIDECAR_CLI_CMD =
   'uvx --from "git+https://github.com/maz00z/pinyin-stream#subdirectory=asr-sidecar" pinyin-stream';
 
 const SetupStatusSchema = z.object({
   ok: z.boolean(),
-  version: z.string().default("3.0.0"),
+  version: z.string().default("3.2.1"),
   os: z
     .object({
       system: z.string().default(""),
@@ -38,7 +42,6 @@ const SetupStatusSchema = z.object({
       })
     )
     .optional(),
-  native_host_registered: z.boolean().default(false),
   extension_connected_clients: z.number().default(0),
   anki: z
     .object({
@@ -53,13 +56,14 @@ const SetupStatusSchema = z.object({
     .optional()
 });
 
-const RegisterHostResponseSchema = z.object({
-  ok: z.boolean(),
-  manifest_path: z.string().optional(),
-  error: z.string().optional()
-});
-
 type SetupStatus = z.infer<typeof SetupStatusSchema>;
+
+interface ProbeOutcome {
+  readonly reachable: boolean;
+  readonly health: SidecarHealthResponse | null;
+  readonly status: SetupStatus | null;
+  readonly authFailed: boolean;
+}
 
 interface SetupElements {
   readonly statusPill: HTMLElement;
@@ -69,20 +73,16 @@ interface SetupElements {
   readonly badgeEngine: HTMLElement;
   readonly stateEngine: HTMLElement;
   readonly detailEngine: HTMLElement;
-  readonly btnDownloadApp: HTMLAnchorElement;
   readonly btnCheckNow: HTMLButtonElement;
   readonly cliLaunchCmd: HTMLElement;
   readonly btnCopyCli: HTMLButtonElement;
-  readonly stepNativeHost: HTMLElement;
-  readonly badgeNativeHost: HTMLElement;
-  readonly stateNativeHost: HTMLElement;
-  readonly detailNativeHost: HTMLElement;
-  readonly btnRegisterHost: HTMLButtonElement;
-  readonly registerMsg: HTMLElement;
-  readonly stepExtension: HTMLElement;
-  readonly badgeExtension: HTMLElement;
-  readonly stateExtension: HTMLElement;
-  readonly detailExtension: HTMLElement;
+  readonly stepPairing: HTMLElement;
+  readonly badgePairing: HTMLElement;
+  readonly statePairing: HTMLElement;
+  readonly detailPairing: HTMLElement;
+  readonly inputPairingToken: HTMLInputElement;
+  readonly btnSaveToken: HTMLButtonElement;
+  readonly pairMsg: HTMLElement;
   readonly stepAnki: HTMLElement;
   readonly badgeAnki: HTMLElement;
   readonly stateAnki: HTMLElement;
@@ -109,20 +109,16 @@ function getElements(): SetupElements {
     badgeEngine: requireElement("badge-engine", HTMLElement),
     stateEngine: requireElement("state-engine", HTMLElement),
     detailEngine: requireElement("detail-engine", HTMLElement),
-    btnDownloadApp: requireElement("btn-download-app", HTMLAnchorElement),
     btnCheckNow: requireElement("btn-check-now", HTMLButtonElement),
     cliLaunchCmd: requireElement("cli-launch-cmd", HTMLElement),
     btnCopyCli: requireElement("btn-copy-cli", HTMLButtonElement),
-    stepNativeHost: requireElement("step-native-host", HTMLElement),
-    badgeNativeHost: requireElement("badge-native-host", HTMLElement),
-    stateNativeHost: requireElement("state-native-host", HTMLElement),
-    detailNativeHost: requireElement("detail-native-host", HTMLElement),
-    btnRegisterHost: requireElement("btn-register-host", HTMLButtonElement),
-    registerMsg: requireElement("register-msg", HTMLElement),
-    stepExtension: requireElement("step-extension", HTMLElement),
-    badgeExtension: requireElement("badge-extension", HTMLElement),
-    stateExtension: requireElement("state-extension", HTMLElement),
-    detailExtension: requireElement("detail-extension", HTMLElement),
+    stepPairing: requireElement("step-pairing", HTMLElement),
+    badgePairing: requireElement("badge-pairing", HTMLElement),
+    statePairing: requireElement("state-pairing", HTMLElement),
+    detailPairing: requireElement("detail-pairing", HTMLElement),
+    inputPairingToken: requireElement("input-pairing-token", HTMLInputElement),
+    btnSaveToken: requireElement("btn-save-token", HTMLButtonElement),
+    pairMsg: requireElement("pair-msg", HTMLElement),
     stepAnki: requireElement("step-anki", HTMLElement),
     badgeAnki: requireElement("badge-anki", HTMLElement),
     stateAnki: requireElement("state-anki", HTMLElement),
@@ -150,123 +146,169 @@ function setStepDone(
 function renderOffline(el: SetupElements, baseUrl: string): void {
   el.statusPill.dataset["state"] = "offline";
   el.statusDot.dataset["state"] = "offline";
-  el.statusLabel.textContent = "Companion offline";
+  el.statusLabel.textContent = "Companion optional · offline";
 
-  setStepDone(el.stepEngine, el.badgeEngine, el.stateEngine, 1, false, "Connected", "Offline");
-  el.btnDownloadApp.classList.add("btn-primary");
-  el.btnRegisterHost.classList.remove("btn-primary");
+  setStepDone(el.stepEngine, el.badgeEngine, el.stateEngine, 2, false, "Ready", "Offline");
   el.detailEngine.textContent =
-    "Download the free desktop app for macOS, Windows, or Linux. Once open, this page detects it automatically.";
+    "Optional: install PinyinStream Desktop or launch via uv to unlock 0ms AI captions for uncaptioned videos and offline CJK dictionaries.";
 
   setStepDone(
-    el.stepNativeHost,
-    el.badgeNativeHost,
-    el.stateNativeHost,
-    2,
-    false,
-    "Registered",
-    "Waiting for companion"
-  );
-  el.detailNativeHost.textContent =
-    "Available once the local companion is running. Enables silent auto-start when you open a video.";
-  el.btnRegisterHost.disabled = true;
-
-  setStepDone(
-    el.stepExtension,
-    el.badgeExtension,
-    el.stateExtension,
+    el.stepPairing,
+    el.badgePairing,
+    el.statePairing,
     3,
     false,
-    "Connected",
+    "Verified",
     "Waiting"
   );
-  el.detailExtension.textContent =
-    "Play any video on YouTube, Netflix, Kisskh, Bilibili, Viki, or iQIYI — this step turns green as soon as the extension connects.";
+  el.pairMsg.dataset["state"] = "";
+  el.pairMsg.textContent = "";
 
   setStepDone(el.stepAnki, el.badgeAnki, el.stateAnki, 4, false, "Connected", "Not detected");
 
-  el.telemetryLine.textContent = `Listening for ${baseUrl} · checks every 2s`;
+  el.telemetryLine.textContent = `Listening for ${baseUrl}/health · checks every 2s`;
 }
 
-function renderOnline(el: SetupElements, data: SetupStatus, baseUrl: string): void {
-  el.statusPill.dataset["state"] = "online";
-  el.statusDot.dataset["state"] = "online";
-  const osLabel = data.os?.system ? ` · ${data.os.system}` : "";
-  el.statusLabel.textContent = `v${data.version}${osLabel}`;
+function renderOnline(
+  el: SetupElements,
+  outcome: ProbeOutcome,
+  baseUrl: string,
+  hasToken: boolean
+): void {
+  const version = outcome.status?.version ?? outcome.health?.version ?? "3.2.1";
+  const osLabel = outcome.status?.os?.system ? ` · ${outcome.status.os.system}` : "";
+  const authRequired = outcome.health?.auth_required ?? outcome.authFailed;
+  const pairedOk = !outcome.authFailed && (!authRequired || hasToken);
 
-  const zhCount = data.dictionaries?.["zh"]?.entries ?? 0;
-  const jaCount = data.dictionaries?.["ja"]?.entries ?? 0;
-  const koCount = data.dictionaries?.["ko"]?.entries ?? 0;
+  el.statusPill.dataset["state"] = pairedOk ? "online" : "offline";
+  el.statusDot.dataset["state"] = pairedOk ? "online" : "offline";
+  el.statusLabel.textContent = pairedOk ? `v${version}${osLabel}` : "Pairing token required";
 
-  setStepDone(el.stepEngine, el.badgeEngine, el.stateEngine, 1, true, "Running", "Offline");
-  el.btnDownloadApp.classList.remove("btn-primary");
-  el.detailEngine.textContent = `Local companion connected at ${baseUrl} with ZH (${zhCount.toLocaleString()}), JA (${jaCount.toLocaleString()}), and KO (${koCount.toLocaleString()}) offline dictionaries.`;
+  setStepDone(el.stepEngine, el.badgeEngine, el.stateEngine, 2, true, "Running", "Offline");
 
-  const hostDone = data.native_host_registered;
-  el.btnRegisterHost.classList.toggle("btn-primary", !hostDone);
-  setStepDone(
-    el.stepNativeHost,
-    el.badgeNativeHost,
-    el.stateNativeHost,
-    2,
-    hostDone,
-    "Registered",
-    "Not registered"
-  );
-  el.detailNativeHost.textContent = hostDone
-    ? "Browser native host is registered for automatic startup."
-    : "Click Register browser so the companion starts quietly when needed.";
-  el.btnRegisterHost.disabled = false;
-
-  const clients = data.extension_connected_clients;
-  setStepDone(
-    el.stepExtension,
-    el.badgeExtension,
-    el.stateExtension,
-    3,
-    clients > 0,
-    `${clients} tab${clients === 1 ? "" : "s"} live`,
-    "Waiting"
-  );
-  el.detailExtension.textContent =
-    clients > 0
-      ? `Extension connected on ${clients} active video tab${clients === 1 ? "" : "s"}.`
-      : "Open any video on YouTube, Netflix, Kisskh, Bilibili, Viki, or iQIYI to verify the connection.";
-
-  const ankiReady = data.anki?.reachable ?? false;
-  setStepDone(el.stepAnki, el.badgeAnki, el.stateAnki, 4, ankiReady, "Connected", "Not detected");
-  if (data.anki?.detail) {
-    el.detailAnki.textContent = data.anki.detail;
+  if (outcome.status) {
+    const zhCount = outcome.status.dictionaries?.["zh"]?.entries ?? 0;
+    const jaCount = outcome.status.dictionaries?.["ja"]?.entries ?? 0;
+    const koCount = outcome.status.dictionaries?.["ko"]?.entries ?? 0;
+    el.detailEngine.textContent = `Local companion connected at ${baseUrl} with ZH (${zhCount.toLocaleString()}), JA (${jaCount.toLocaleString()}), and KO (${koCount.toLocaleString()}) offline dictionaries.`;
+  } else {
+    el.detailEngine.textContent = `Local companion reachable at ${baseUrl}/health.`;
   }
 
+  setStepDone(
+    el.stepPairing,
+    el.badgePairing,
+    el.statePairing,
+    3,
+    pairedOk,
+    authRequired ? "Bearer verified" : "Open local mode",
+    "Token required"
+  );
+
+  if (outcome.authFailed) {
+    el.pairMsg.dataset["state"] = "err";
+    el.pairMsg.textContent = "Invalid or missing Pairing Token.";
+  } else if (pairedOk) {
+    el.pairMsg.dataset["state"] = "ok";
+    el.pairMsg.textContent = authRequired
+      ? "/health verified with Bearer token."
+      : "/health ready (auth_required: false).";
+  } else {
+    el.pairMsg.dataset["state"] = "";
+    el.pairMsg.textContent = "Paste Pairing Token to finish connecting.";
+  }
+
+  const ankiReady = outcome.status?.anki?.reachable ?? false;
+  setStepDone(el.stepAnki, el.badgeAnki, el.stateAnki, 4, ankiReady, "Connected", "Not detected");
+  if (outcome.status?.anki?.detail) {
+    el.detailAnki.textContent = outcome.status.anki.detail;
+  }
+
+  const clients = outcome.status?.extension_connected_clients ?? 0;
   const parts = [
-    data.engine?.name ? `Engine: ${data.engine.name}` : "Engine ready",
-    data.gpu?.detail ?? "Local CPU",
+    outcome.status?.engine?.name ? `Engine: ${outcome.status.engine.name}` : "Health OK",
+    outcome.status?.gpu?.detail ?? "Local runtime",
     `${clients} active client${clients === 1 ? "" : "s"}`
   ];
   el.telemetryLine.textContent = parts.join(" · ");
 }
 
-async function fetchSetupStatus(baseUrl: string, token: string): Promise<SetupStatus | null> {
+async function fetchJsonWithTimeout(
+  url: string,
+  headers: Record<string, string>
+): Promise<{ readonly status: number; readonly body: unknown } | null> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 1_500);
   try {
-    const resp = await fetch(`${baseUrl}/api/setup/status`, {
+    const resp = await fetch(url, {
       cache: "no-store",
-      headers: buildSidecarAuthHeaders(token),
+      headers,
       signal: controller.signal
     });
-    if (!resp.ok) {
-      return null;
+    let body: unknown = null;
+    try {
+      body = await resp.json();
+    } catch {
+      body = null;
     }
-    const raw: unknown = await resp.json();
-    const parsed = SetupStatusSchema.safeParse(raw);
-    return parsed.success && parsed.data.ok ? parsed.data : null;
+    return { status: resp.status, body };
   } catch {
     return null;
   } finally {
     window.clearTimeout(timer);
   }
+}
+
+async function probeCompanion(baseUrl: string, token: string): Promise<ProbeOutcome> {
+  const headers = buildSidecarAuthHeaders(token);
+  const healthRes = await fetchJsonWithTimeout(`${baseUrl}/health`, headers);
+  if (!healthRes) {
+    return { reachable: false, health: null, status: null, authFailed: false };
+  }
+
+  const healthParsed = SidecarHealthResponseSchema.safeParse(healthRes.body);
+  const health = healthParsed.success && healthParsed.data.ok ? healthParsed.data : null;
+
+  const statusRes = await fetchJsonWithTimeout(`${baseUrl}/api/setup/status`, headers);
+  if (statusRes && (statusRes.status === 401 || statusRes.status === 403)) {
+    return { reachable: true, health, status: null, authFailed: true };
+  }
+
+  const statusParsed =
+    statusRes && statusRes.status >= 200 && statusRes.status < 300
+      ? SetupStatusSchema.safeParse(statusRes.body)
+      : null;
+  const status = statusParsed?.success && statusParsed.data.ok ? statusParsed.data : null;
+
+  if (health === null && status === null) {
+    const isAuthErr = healthRes.status === 401 || healthRes.status === 403;
+    return {
+      reachable: isAuthErr,
+      health: null,
+      status: null,
+      authFailed: isAuthErr
+    };
+  }
+
+  return { reachable: true, health, status, authFailed: false };
+}
+
+async function pushLiveAsrConfig(settings: UserSettings): Promise<void> {
+  const req: BackgroundRequest = {
+    type: "configure_live_asr",
+    enabled: settings.liveAsrEnabled && settings.pinyinEnabled,
+    liveSpeakerAudio:
+      settings.liveAsrEnabled &&
+      settings.pinyinEnabled &&
+      settings.liveSpeakerAudioEnabled,
+    tabAudioEnabled:
+      settings.liveAsrEnabled &&
+      settings.pinyinEnabled &&
+      settings.tabAudioEnabled,
+    sidecarUrl: settings.sidecarUrl,
+    sidecarToken: settings.sidecarToken
+  };
+  await webext.runtime.sendMessage(req).catch(() => undefined);
 }
 
 async function initSetup(): Promise<void> {
@@ -282,11 +324,12 @@ async function initSetup(): Promise<void> {
 
   let baseUrl = normalizeSidecarUrls(settings.sidecarUrl).httpBaseUrl;
   el.inputServerUrl.value = baseUrl;
+  el.inputPairingToken.value = settings.sidecarToken;
 
   const poll = async (): Promise<void> => {
-    const status = await fetchSetupStatus(baseUrl, settings.sidecarToken);
-    if (status) {
-      renderOnline(el, status, baseUrl);
+    const outcome = await probeCompanion(baseUrl, settings.sidecarToken);
+    if (outcome.reachable) {
+      renderOnline(el, outcome, baseUrl, settings.sidecarToken.trim().length > 0);
     } else {
       renderOffline(el, baseUrl);
     }
@@ -300,7 +343,7 @@ async function initSetup(): Promise<void> {
         await poll();
       } finally {
         el.btnCheckNow.disabled = false;
-        el.btnCheckNow.textContent = "Check again";
+        el.btnCheckNow.textContent = "Check readiness";
       }
     })();
   });
@@ -319,33 +362,24 @@ async function initSetup(): Promise<void> {
     })();
   });
 
-  el.btnRegisterHost.addEventListener("click", () => {
+  el.btnSaveToken.addEventListener("click", () => {
     void (async () => {
-      el.btnRegisterHost.disabled = true;
-      el.registerMsg.dataset["state"] = "";
-      el.registerMsg.textContent = "Registering…";
+      const nextToken = el.inputPairingToken.value.trim();
+      el.inputPairingToken.value = nextToken;
+      settings = { ...settings, sidecarToken: nextToken };
       try {
-        const resp = await fetch(`${baseUrl}/api/setup/register-browsers`, {
-          method: "POST",
-          headers: buildSidecarAuthHeaders(settings.sidecarToken)
-        });
-        const raw: unknown = await resp.json();
-        const parsed = RegisterHostResponseSchema.safeParse(raw);
-        if (parsed.success && parsed.data.ok) {
-          el.registerMsg.dataset["state"] = "ok";
-          el.registerMsg.textContent = "Browser native host registered.";
-        } else {
-          el.registerMsg.dataset["state"] = "err";
-          el.registerMsg.textContent = parsed.success
-            ? (parsed.data.error ?? "Registration failed")
-            : "Unexpected response from companion";
-        }
+        await saveSettings(settings);
+        await pushLiveAsrConfig(settings);
       } catch {
-        el.registerMsg.dataset["state"] = "err";
-        el.registerMsg.textContent = "Could not reach local companion.";
-      } finally {
-        await poll();
+        el.pairMsg.dataset["state"] = "err";
+        el.pairMsg.textContent = "Could not save token";
+        return;
       }
+      el.btnSaveToken.textContent = "Saved";
+      window.setTimeout(() => {
+        el.btnSaveToken.textContent = "Save";
+      }, 1_600);
+      await poll();
     })();
   });
 
@@ -356,6 +390,7 @@ async function initSetup(): Promise<void> {
       settings = { ...settings, sidecarUrl: baseUrl };
       try {
         await saveSettings(settings);
+        await pushLiveAsrConfig(settings);
       } catch {
         el.inputServerUrl.value = baseUrl;
       }

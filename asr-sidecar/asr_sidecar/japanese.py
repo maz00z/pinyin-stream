@@ -8,9 +8,10 @@ import threading
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, BinaryIO, cast
+from typing import Any, BinaryIO, Literal, cast
 
 import pykakasi
 
@@ -69,6 +70,29 @@ class JapaneseEntry:
     reading: str
     definitions: tuple[str, ...]
     jlpt: int | None = None
+    pos: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class _JmdictSense:
+    stagk: frozenset[str]
+    stagr: frozenset[str]
+    pos: tuple[str, ...]
+    glosses: tuple[str, ...]
+    usually_kana: bool
+
+
+_UNIDIC_POS_PATTERNS: dict[str, tuple[str, ...]] = {
+    "動詞": ("verb",),
+    "形容詞": ("adjective (keiyoushi)", "adj-i"),
+    "形状詞": ("adjectival nouns", "keiyodoshi", "adj-na"),
+    "名詞": ("noun",),
+    "副詞": ("adverb",),
+    "接続詞": ("conjunction",),
+    "感動詞": ("interjection",),
+    "代名詞": ("pronoun",),
+    "連体詞": ("pre-noun adjectival",),
+}
 
 
 _FALLBACK_JA_ROWS: tuple[tuple[str, str, tuple[str, ...], int], ...] = (
@@ -257,6 +281,10 @@ _FALLBACK_JA_ROWS: tuple[tuple[str, str, tuple[str, ...], int], ...] = (
 _JLPT_LEVELS: dict[str, int] = {surface: level for surface, _, _, level in _FALLBACK_JA_ROWS}
 
 
+def fallback_japanese_keys() -> frozenset[str]:
+    return frozenset(surface for surface, _, _, _ in _FALLBACK_JA_ROWS)
+
+
 def contains_kanji(s: str) -> bool:
     return _KANJI_RE.search(s) is not None
 
@@ -285,6 +313,7 @@ class _FugashiToken:
     lemma_base: str
     kana: str
     pron: str
+    lform: str = ""
 
 
 def _clean_unidic_field(value: Any) -> str:
@@ -511,23 +540,99 @@ def deinflect_japanese(surface: str) -> list[str]:
     return out
 
 
-def _build_fallback_entries() -> dict[str, JapaneseEntry]:
-    entries: dict[str, JapaneseEntry] = {}
+def _build_fallback_entries() -> dict[str, list[JapaneseEntry]]:
+    entries: dict[str, list[JapaneseEntry]] = {}
     for surface, reading, defs, jlpt in _FALLBACK_JA_ROWS:
-        entries[surface] = JapaneseEntry(
-            surface=surface,
-            reading=reading,
-            definitions=defs,
-            jlpt=jlpt,
-        )
+        entries[surface] = [
+            JapaneseEntry(
+                surface=surface,
+                reading=reading,
+                definitions=defs,
+                jlpt=jlpt,
+            )
+        ]
     return entries
 
 
-def parse_jmdict_xml(
+def _sense_applies_to_kanji(sense: _JmdictSense, keb: str, reb: str) -> bool:
+    if sense.stagk and sense.stagr:
+        return keb in sense.stagk or reb in sense.stagr
+    if sense.stagk:
+        return keb in sense.stagk
+    if sense.stagr:
+        return reb in sense.stagr
+    return True
+
+
+def _collect_sense_data(
+    senses: Sequence[_JmdictSense],
+    max_defs: int,
+) -> tuple[tuple[str, ...], tuple[str, ...], bool]:
+    glosses: list[str] = []
+    pos_tags: list[str] = []
+    all_usually_kana = bool(senses)
+    for sense in senses:
+        if not sense.usually_kana:
+            all_usually_kana = False
+        for tag in sense.pos:
+            if tag not in pos_tags:
+                pos_tags.append(tag)
+        for gloss in sense.glosses:
+            if gloss not in glosses:
+                glosses.append(gloss)
+                if len(glosses) >= max_defs:
+                    break
+    return tuple(glosses[:max_defs]), tuple(pos_tags), all_usually_kana
+
+
+def _append_unique_entry(
+    target: dict[str, list[JapaneseEntry]],
+    surface: str,
+    entry: JapaneseEntry,
+) -> None:
+    bucket = target.setdefault(surface, [])
+    for existing in bucket:
+        if existing.reading == entry.reading and existing.definitions == entry.definitions:
+            return
+    bucket.append(entry)
+
+
+def _pos_matches_unidic(jmdict_pos: tuple[str, ...], unidic_pos1: str) -> bool:
+    if not jmdict_pos or not unidic_pos1:
+        return False
+    patterns = _UNIDIC_POS_PATTERNS.get(unidic_pos1)
+    if not patterns:
+        return False
+    lowered = " ".join(jmdict_pos).lower()
+    return any(pat in lowered for pat in patterns)
+
+
+def _select_entry(
+    candidates: Sequence[JapaneseEntry],
+    preferred_reading: str = "",
+    pos1: str = "",
+) -> JapaneseEntry:
+    if len(candidates) == 1:
+        return candidates[0]
+    norm_pref = kata_to_hira(preferred_reading) if preferred_reading else ""
+    best = candidates[0]
+    best_score = -1
+    for cand in candidates:
+        read_score = 2 if norm_pref and kata_to_hira(cand.reading) == norm_pref else 0
+        pos_score = 1 if pos1 and _pos_matches_unidic(cand.pos, pos1) else 0
+        score = read_score + pos_score
+        if score > best_score:
+            best_score = score
+            best = cand
+    return best
+
+
+def parse_jmdict_xml_entries(
     stream: BinaryIO,
     max_defs: int = 4,
-) -> dict[str, JapaneseEntry]:
-    entries: dict[str, JapaneseEntry] = {}
+) -> dict[str, list[JapaneseEntry]]:
+    entries: dict[str, list[JapaneseEntry]] = {}
+    deferred_uk_kebs: list[tuple[str, JapaneseEntry]] = []
     context = ET.iterparse(stream, events=("end",))
     for _event, elem in context:
         if elem.tag != "entry":
@@ -541,74 +646,154 @@ def parse_jmdict_xml(
             ke_infs = {inf.text or "" for inf in k_ele.findall("ke_inf")}
             if any("rare" in inf.lower() or "out-dated" in inf.lower() for inf in ke_infs):
                 continue
-            kebs.append(keb_el.text.strip())
+            keb_text = keb_el.text.strip()
+            if keb_text and keb_text not in kebs:
+                kebs.append(keb_text)
 
-        rebs: list[str] = []
+        r_eles: list[tuple[str, frozenset[str], bool]] = []
         for r_ele in elem.findall("r_ele"):
             reb_el = r_ele.find("reb")
-            if reb_el is not None and reb_el.text:
-                rebs.append(reb_el.text.strip())
+            if reb_el is None or not reb_el.text:
+                continue
+            reb_text = reb_el.text.strip()
+            if not reb_text:
+                continue
+            no_kanji = r_ele.find("re_nokanji") is not None
+            re_restr = frozenset(
+                el.text.strip()
+                for el in r_ele.findall("re_restr")
+                if el.text and el.text.strip()
+            )
+            r_eles.append((reb_text, re_restr, no_kanji))
 
-        usually_kana = False
-        glosses: list[str] = []
+        senses: list[_JmdictSense] = []
+        inherited_pos: tuple[str, ...] = ()
         for sense in elem.findall("sense"):
-            for misc in sense.findall("misc"):
-                if misc.text and "usually written using kana alone" in misc.text:
-                    usually_kana = True
+            raw_pos = tuple(
+                el.text.strip() for el in sense.findall("pos") if el.text and el.text.strip()
+            )
+            if raw_pos:
+                inherited_pos = raw_pos
+            stagk = frozenset(
+                el.text.strip() for el in sense.findall("stagk") if el.text and el.text.strip()
+            )
+            stagr = frozenset(
+                el.text.strip() for el in sense.findall("stagr") if el.text and el.text.strip()
+            )
+            usually_kana = any(
+                misc.text is not None and "usually written using kana alone" in misc.text
+                for misc in sense.findall("misc")
+            )
+            sense_glosses: list[str] = []
             for gloss in sense.findall("gloss"):
                 lang = gloss.attrib.get("{http://www.w3.org/XML/1998/namespace}lang", "eng")
                 if lang != "eng":
                     continue
                 if gloss.text:
                     cleaned = gloss.text.strip()
-                    if cleaned and cleaned not in glosses:
-                        glosses.append(cleaned)
-                        if len(glosses) >= max_defs:
-                            break
-            if len(glosses) >= max_defs:
-                break
+                    if cleaned and cleaned not in sense_glosses:
+                        sense_glosses.append(cleaned)
+            if sense_glosses:
+                senses.append(
+                    _JmdictSense(
+                        stagk=stagk,
+                        stagr=stagr,
+                        pos=inherited_pos,
+                        glosses=tuple(sense_glosses),
+                        usually_kana=usually_kana,
+                    )
+                )
 
-        if rebs and glosses:
-            primary_reading = rebs[0]
-            defs = tuple(glosses[:max_defs])
-            if not usually_kana:
-                for keb in kebs:
-                    if keb == "今日は" and primary_reading == "こんにちは":
+        if r_eles and senses:
+            for keb in kebs:
+                valid_rebs = [
+                    reb
+                    for reb, re_restr, no_kanji in r_eles
+                    if not no_kanji and (not re_restr or keb in re_restr)
+                ]
+                for reb in valid_rebs:
+                    if keb == "今日は" and reb == "こんにちは":
                         continue
-                    if keb not in entries:
-                        entries[keb] = JapaneseEntry(
-                            surface=keb,
-                            reading=primary_reading,
-                            definitions=defs,
-                            jlpt=_JLPT_LEVELS.get(keb),
-                        )
-            for reb in rebs:
-                if reb not in entries:
-                    entries[reb] = JapaneseEntry(
+                    matching = [s for s in senses if _sense_applies_to_kanji(s, keb, reb)]
+                    if not matching:
+                        continue
+                    defs, pos_tags, all_uk = _collect_sense_data(matching, max_defs)
+                    if not defs:
+                        continue
+                    cand = JapaneseEntry(
+                        surface=keb,
+                        reading=reb,
+                        definitions=defs,
+                        jlpt=_JLPT_LEVELS.get(keb),
+                        pos=pos_tags,
+                    )
+                    if all_uk:
+                        deferred_uk_kebs.append((keb, cand))
+                    else:
+                        _append_unique_entry(entries, keb, cand)
+
+            for reb, _re_restr, _no_kanji in r_eles:
+                matching = [
+                    s for s in senses if not s.stagk and (not s.stagr or reb in s.stagr)
+                ]
+                if not matching:
+                    matching = [s for s in senses if not s.stagr or reb in s.stagr]
+                if not matching:
+                    continue
+                defs, pos_tags, _ = _collect_sense_data(matching, max_defs)
+                if not defs:
+                    continue
+                _append_unique_entry(
+                    entries,
+                    reb,
+                    JapaneseEntry(
                         surface=reb,
-                        reading=primary_reading,
+                        reading=reb,
                         definitions=defs,
                         jlpt=_JLPT_LEVELS.get(reb),
-                    )
+                        pos=pos_tags,
+                    ),
+                )
 
         elem.clear()
+
+    for keb, cand in deferred_uk_kebs:
+        _append_unique_entry(entries, keb, cand)
 
     return entries
 
 
+def parse_jmdict_xml(
+    stream: BinaryIO,
+    max_defs: int = 4,
+) -> dict[str, JapaneseEntry]:
+    multi = parse_jmdict_xml_entries(stream, max_defs=max_defs)
+    return {surface: bucket[0] for surface, bucket in multi.items() if bucket}
+
+
 class JapaneseDictionary:
-    def __init__(self, models_root: Path, auto_download: bool = True) -> None:
+    def __init__(
+        self,
+        models_root: Path,
+        auto_download: bool = True,
+        disable_fallback: bool = False,
+        analyzer_mode: Literal["modern", "legacy"] = "modern",
+    ) -> None:
         self._models_root = models_root
         self._gz_path = models_root / "JMdict_e.gz"
         self._index_path = models_root / "jmdict_index.json"
         self._auto_download = auto_download
+        self._disable_fallback = disable_fallback
+        self._analyzer_mode: Literal["modern", "legacy"] = analyzer_mode
         self._lock = threading.RLock()
         self._kakasi_lock = threading.Lock()
         self._tagger_lock = threading.Lock()
         self._kakasi: Any = pykakasi.kakasi()
         self._tagger: Any | None = None
         self._tagger_init_attempted = False
-        self._entries: dict[str, JapaneseEntry] = _build_fallback_entries()
+        self._entries: dict[str, list[JapaneseEntry]] = (
+            {} if disable_fallback else _build_fallback_entries()
+        )
         self._ready = False
         self._loading = False
         self._thread: threading.Thread | None = None
@@ -620,7 +805,7 @@ class JapaneseDictionary:
 
     @property
     def has_fallback(self) -> bool:
-        return True
+        return not self._disable_fallback
 
     @property
     def entry_count(self) -> int:
@@ -628,6 +813,8 @@ class JapaneseDictionary:
             return len(self._entries)
 
     def _ensure_tagger(self) -> Any | None:
+        if self._analyzer_mode == "legacy":
+            return None
         with self._tagger_lock:
             if not self._tagger_init_attempted:
                 self._tagger_init_attempted = True
@@ -640,6 +827,8 @@ class JapaneseDictionary:
 
     @property
     def backend_name(self) -> str:
+        if self._analyzer_mode == "legacy":
+            return "pykakasi+jmdict-maxmatch"
         return (
             "fugashi-unidic+jmdict"
             if self._ensure_tagger() is not None
@@ -663,10 +852,17 @@ class JapaneseDictionary:
         items = self._kakasi_convert(kana)
         return "".join(item.get("hepburn", "") for item in items)
 
-    def _merge_entries(self, parsed: dict[str, JapaneseEntry], mark_ready: bool = True) -> int:
-        fallback = _build_fallback_entries()
-        merged = dict(parsed)
-        merged.update(fallback)
+    def _merge_entries(
+        self,
+        parsed: dict[str, list[JapaneseEntry]],
+        mark_ready: bool = True,
+    ) -> int:
+        merged: dict[str, list[JapaneseEntry]] = {
+            key: list(val) for key, val in parsed.items() if val
+        }
+        if not self._disable_fallback:
+            for key, bucket in _build_fallback_entries().items():
+                merged.setdefault(key, bucket)
         with self._lock:
             self._entries = merged
             if mark_ready:
@@ -676,7 +872,7 @@ class JapaneseDictionary:
     def load_from_gz(self, path: Path | None = None, write_cache: bool = True) -> int:
         target = path or self._gz_path
         with gzip.open(target, "rb") as stream:
-            parsed = parse_jmdict_xml(cast(BinaryIO, stream))
+            parsed = parse_jmdict_xml_entries(cast(BinaryIO, stream))
         if write_cache:
             self._save_index_cache(parsed)
         return self._merge_entries(parsed, mark_ready=True)
@@ -687,7 +883,39 @@ class JapaneseDictionary:
         if not isinstance(raw, dict):
             return self.entry_count
         raw_dict = cast(dict[str, Any], raw)
-        parsed: dict[str, JapaneseEntry] = {}
+        parsed: dict[str, list[JapaneseEntry]] = {}
+        if raw_dict.get("_version") == 2 and isinstance(raw_dict.get("entries"), dict):
+            entries_map = cast(dict[str, Any], raw_dict["entries"])
+            for surface, val in entries_map.items():
+                if not isinstance(val, list):
+                    continue
+                bucket: list[JapaneseEntry] = []
+                for item in cast(list[Any], val):
+                    if not isinstance(item, list):
+                        continue
+                    item_list = cast(list[Any], item)
+                    if len(item_list) < 2 or not isinstance(item_list[1], list):
+                        continue
+                    reading = str(item_list[0])
+                    defs = tuple(str(d) for d in cast(list[Any], item_list[1])[:4])
+                    pos_tags = (
+                        tuple(str(p) for p in cast(list[Any], item_list[2]))
+                        if len(item_list) >= 3 and isinstance(item_list[2], list)
+                        else ()
+                    )
+                    bucket.append(
+                        JapaneseEntry(
+                            surface=surface,
+                            reading=reading,
+                            definitions=defs,
+                            jlpt=_JLPT_LEVELS.get(surface),
+                            pos=pos_tags,
+                        )
+                    )
+                if bucket:
+                    parsed[surface] = bucket
+            return self._merge_entries(parsed, mark_ready=True)
+
         for surface, val in raw_dict.items():
             if not isinstance(val, list):
                 continue
@@ -699,20 +927,36 @@ class JapaneseDictionary:
             if not isinstance(raw_defs, list):
                 continue
             defs = tuple(str(d) for d in cast(list[Any], raw_defs)[:4])
-            parsed[surface] = JapaneseEntry(
-                surface=surface,
-                reading=reading,
-                definitions=defs,
-                jlpt=_JLPT_LEVELS.get(surface),
-            )
+            parsed[surface] = [
+                JapaneseEntry(
+                    surface=surface,
+                    reading=reading,
+                    definitions=defs,
+                    jlpt=_JLPT_LEVELS.get(surface),
+                )
+            ]
         return self._merge_entries(parsed, mark_ready=True)
 
-    def _save_index_cache(self, parsed: dict[str, JapaneseEntry]) -> None:
+    def _is_v2_index(self, path: Path) -> bool:
+        try:
+            with path.open("r", encoding="utf-8") as fh:
+                head = fh.read(64)
+            return '"_version": 2' in head or '"_version":2' in head
+        except OSError:
+            return False
+
+    def _save_index_cache(self, parsed: dict[str, list[JapaneseEntry]]) -> None:
         self._index_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._index_path.with_suffix(".json.part")
         compact = {
-            surface: [entry.reading, list(entry.definitions[:4])]
-            for surface, entry in parsed.items()
+            "_version": 2,
+            "entries": {
+                surface: [
+                    [entry.reading, list(entry.definitions[:4]), list(entry.pos)]
+                    for entry in bucket
+                ]
+                for surface, bucket in parsed.items()
+            },
         }
         tmp.write_text(json.dumps(compact, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self._index_path)
@@ -761,7 +1005,9 @@ class JapaneseDictionary:
 
     def _background_worker(self) -> None:
         try:
-            if self._index_path.exists():
+            if self._index_path.exists() and (
+                self._is_v2_index(self._index_path) or not self._gz_path.exists()
+            ):
                 count = self.load_from_index_json(self._index_path)
                 print(f"[asr-sidecar] JMdict index ready ({count} entries)", flush=True)
                 return
@@ -784,7 +1030,7 @@ class JapaneseDictionary:
         self,
         text: str,
         idx: int,
-        entries: dict[str, JapaneseEntry],
+        entries: dict[str, list[JapaneseEntry]],
     ) -> tuple[int, JapaneseEntry, str | None] | None:
         n = len(text)
         max_len = 0
@@ -796,13 +1042,13 @@ class JapaneseDictionary:
         for length in range(max_len, 0, -1):
             surface = text[idx : idx + length]
             direct = entries.get(surface)
-            if direct is not None:
-                return length, direct, None
+            if direct:
+                return length, direct[0], None
             if length >= 2:
                 for lemma in deinflect_japanese(surface):
-                    entry = entries.get(lemma)
-                    if entry is not None:
-                        return length, entry, lemma
+                    bucket = entries.get(lemma)
+                    if bucket:
+                        return length, bucket[0], lemma
         return None
 
     def _make_matched_segment(
@@ -951,7 +1197,7 @@ class JapaneseDictionary:
     def _segment_with_fugashi(
         self,
         text: str,
-        entries: dict[str, JapaneseEntry],
+        entries: dict[str, list[JapaneseEntry]],
         tagger: Any,
     ) -> list[DictSegment] | None:
         with self._tagger_lock:
@@ -974,6 +1220,7 @@ class JapaneseDictionary:
             lemma_base = _strip_unidic_lemma_suffix(lemma_raw)
             kana = _clean_unidic_field(getattr(feature, "kana", ""))
             pron = _clean_unidic_field(getattr(feature, "pron", ""))
+            lform = _clean_unidic_field(getattr(feature, "lForm", ""))
             tokens.append(
                 _FugashiToken(
                     surface=surf,
@@ -985,6 +1232,7 @@ class JapaneseDictionary:
                     lemma_base=lemma_base,
                     kana=kana,
                     pron=pron,
+                    lform=lform,
                 )
             )
             cursor = pos + len(surf)
@@ -1008,6 +1256,7 @@ class JapaneseDictionary:
 
             head = group[0]
             hira_reading = "".join(self._token_hira_reading(tok) for tok in group)
+            lemma_reading = kata_to_hira(head.lform) if head.lform else hira_reading
             has_kanji = contains_kanji(surface)
             reading = hira_reading if has_kanji else ""
             romaji = self._hepburn_from_kana(hira_reading)
@@ -1016,16 +1265,24 @@ class JapaneseDictionary:
             lemma: str | None = None
 
             if len(group) == 1:
-                direct = entries.get(surface)
-                if direct is not None:
-                    entry = direct
+                direct_bucket = entries.get(surface)
+                if direct_bucket:
+                    entry = _select_entry(
+                        direct_bucket,
+                        preferred_reading=hira_reading,
+                        pos1=head.pos1,
+                    )
                     lemma = None
                 else:
                     for cand in (head.orth_base, head.lemma_base):
                         if cand and cand != surface:
-                            found = entries.get(cand)
-                            if found is not None:
-                                entry = found
+                            found_bucket = entries.get(cand)
+                            if found_bucket:
+                                entry = _select_entry(
+                                    found_bucket,
+                                    preferred_reading=lemma_reading,
+                                    pos1=head.pos1,
+                                )
                                 lemma = cand
                                 break
                     if entry is None and head.orth_base and head.orth_base != surface:
@@ -1034,9 +1291,14 @@ class JapaneseDictionary:
                 for cand in (head.orth_base, head.lemma_base, surface):
                     if not cand:
                         continue
-                    found = entries.get(cand)
-                    if found is not None:
-                        entry = found
+                    found_bucket = entries.get(cand)
+                    if found_bucket:
+                        pref = hira_reading if cand == surface else lemma_reading
+                        entry = _select_entry(
+                            found_bucket,
+                            preferred_reading=pref,
+                            pos1=head.pos1,
+                        )
                         lemma = cand if cand != surface else None
                         break
                 if entry is None:
@@ -1076,7 +1338,7 @@ class JapaneseDictionary:
     def _segment_with_maxmatch(
         self,
         text: str,
-        entries: dict[str, JapaneseEntry],
+        entries: dict[str, list[JapaneseEntry]],
     ) -> list[DictSegment]:
         segments: list[DictSegment] = []
         n = len(text)

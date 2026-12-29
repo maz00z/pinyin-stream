@@ -3,9 +3,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import inspect
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from .doctor import format_doctor_report, run_doctor
 from .engine import LiveModeChoice
@@ -17,7 +19,8 @@ from .evals import (
     run_nlp_eval,
 )
 from .media import AudioFilterMode
-from .models import ensure_models, ensure_streaming_models
+from .models import SENSEVOICE_DIR_NAME, ensure_models, ensure_streaming_models
+from .security import resolve_data_dir
 from .server import AsrWebSocketServer
 from .transcriber import EngineChoice
 
@@ -32,6 +35,41 @@ def _safe_print(text: str) -> None:
     except UnicodeEncodeError:
         encoded = text.encode("ascii", errors="replace").decode("ascii")
         print(encoded, flush=True)
+
+
+def resolve_models_dir(
+    explicit: Path | None,
+    sidecar_root: Path,
+    data_dir: Path,
+) -> Path:
+    if explicit is not None:
+        return explicit.expanduser().resolve()
+    repo_models = sidecar_root / "models"
+    if repo_models.is_dir():
+        markers = (
+            repo_models / SENSEVOICE_DIR_NAME,
+            repo_models / "silero_vad.onnx",
+            repo_models / "cedict_ts.u8",
+            repo_models / "jmdict_index.json",
+            repo_models / "kengdic.tsv",
+        )
+        if any(marker.exists() for marker in markers):
+            return repo_models.resolve()
+    return (data_dir / "models").resolve()
+
+
+def _call_with_supported_kwargs(fn: Callable[..., Any], **kwargs: Any) -> Any:
+    params = inspect.signature(fn).parameters
+    accepts_var_kw = any(
+        param.kind == inspect.Parameter.VAR_KEYWORD for param in params.values()
+    )
+    if accepts_var_kw:
+        filtered = {key: val for key, val in kwargs.items() if val is not None}
+    else:
+        filtered = {
+            key: val for key, val in kwargs.items() if key in params and val is not None
+        }
+    return fn(**filtered)
 
 
 def main() -> None:
@@ -71,6 +109,11 @@ def main() -> None:
         help="faster-whisper model size when --engine whisper-cuda is selected",
     )
     parser.add_argument(
+        "--compute-type",
+        default=None,
+        help="Optional faster-whisper compute type for ASR evaluation (e.g. float16, int8_float16)",
+    )
+    parser.add_argument(
         "--live-mode",
         choices=["sensevoice", "streaming"],
         default="sensevoice",
@@ -78,9 +121,20 @@ def main() -> None:
     )
     parser.add_argument(
         "--audio-filter",
-        choices=["none", "speech"],
+        choices=["none", "bandpass", "dynaudnorm", "speech"],
         default="none",
-        help="Optional ffmpeg audio pre-filter for lookahead decoding (default: none)",
+        help="Optional ffmpeg audio pre-filter for lookahead/eval decoding (default: none)",
+    )
+    parser.add_argument(
+        "--vad",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Enable or disable VAD filtering during ASR evaluation",
+    )
+    parser.add_argument(
+        "--nlp-mode",
+        default=None,
+        help="Optional NLP mode forwarded to NLP evaluation",
     )
     parser.add_argument(
         "--enable-live-audio",
@@ -91,7 +145,13 @@ def main() -> None:
     parser.add_argument(
         "--auth-token",
         default=None,
-        help="Bearer token required on HTTP/WS endpoints (auto-generated on non-loopback binds)",
+        help="Explicit Bearer token (defaults to persisted token in data_dir/auth.token)",
+    )
+    parser.add_argument(
+        "--no-loopback-auth",
+        action="store_true",
+        default=False,
+        help="Disable Bearer authentication on loopback binds (dev/testing only)",
     )
     parser.add_argument(
         "--allow-origin",
@@ -106,9 +166,16 @@ def main() -> None:
         help="Allow fetching media streams from loopback or private network addresses",
     )
     parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=None,
+        help="Persistent OS data directory for auth.token, clips vault, and cache",
+    )
+    parser.add_argument(
         "--models-dir",
         type=Path,
-        default=default_sidecar_root / "models",
+        default=None,
+        help="Optional override for models and dictionary directory",
     )
     parser.add_argument(
         "--download-only",
@@ -157,14 +224,17 @@ def main() -> None:
     )
     parser.add_argument(
         "--eval-filters",
-        default="none,speech",
-        help="Comma-separated audio filters for --asr-manifest eval (default: none,speech)",
+        default=None,
+        help="Comma-separated audio filters for --asr-manifest eval",
     )
     args = parser.parse_args()
 
+    data_dir = resolve_data_dir(args.data_dir)
+    models_dir = resolve_models_dir(args.models_dir, default_sidecar_root, data_dir)
+
     if args.command == "doctor" or args.doctor:
         report = run_doctor(
-            models_root=args.models_dir,
+            models_root=models_dir,
             port=args.port,
             anki_url=str(args.anki_url),
         )
@@ -174,13 +244,25 @@ def main() -> None:
     if args.command == "eval":
         if args.asr_manifest is not None:
             engines = [item.strip() for item in str(args.eval_engines).split(",") if item.strip()]
-            filters = [item.strip() for item in str(args.eval_filters).split(",") if item.strip()]
-            asr_report = run_asr_eval(
-                models_root=args.models_dir,
+            if args.eval_filters is not None:
+                filters = [
+                    item.strip() for item in str(args.eval_filters).split(",") if item.strip()
+                ]
+            elif args.audio_filter != "none":
+                filters = [str(args.audio_filter)]
+            else:
+                filters = ["none", "speech"]
+            asr_report = _call_with_supported_kwargs(
+                run_asr_eval,
+                models_root=models_dir,
                 manifest_path=args.asr_manifest,
                 engines=engines,
                 audio_filters=filters,
+                audio_filter=cast(AudioFilterMode, args.audio_filter),
                 version_tag=str(args.version_tag),
+                whisper_model=str(args.whisper_model),
+                compute_type=str(args.compute_type) if args.compute_type is not None else None,
+                vad=args.vad,
             )
             markdown = format_asr_eval_markdown(asr_report)
             if args.json_out is not None:
@@ -195,11 +277,13 @@ def main() -> None:
             _safe_print(markdown)
             return
 
-        nlp_report = run_nlp_eval(
-            models_root=args.models_dir,
+        nlp_report = _call_with_supported_kwargs(
+            run_nlp_eval,
+            models_root=models_dir,
             suite_path=args.suite,
             version_tag=str(args.version_tag),
             auto_download=False,
+            nlp_mode=str(args.nlp_mode) if args.nlp_mode is not None else None,
         )
         baseline_report = (
             load_nlp_eval_report(args.compare_baseline)
@@ -224,15 +308,15 @@ def main() -> None:
     audio_filter = cast(AudioFilterMode, args.audio_filter)
 
     if args.download_only:
-        paths = ensure_models(args.models_dir)
+        paths = ensure_models(models_dir)
         print(f"[asr-sidecar] Models ready: {paths.sensevoice_model} & {paths.silero_vad}")
         if live_mode == "streaming":
-            stream_paths = ensure_streaming_models(args.models_dir)
+            stream_paths = ensure_streaming_models(models_dir)
             print(f"[asr-sidecar] Streaming model ready: {stream_paths.encoder}")
         return
 
     server = AsrWebSocketServer(
-        models_root=args.models_dir,
+        models_root=models_dir,
         host=args.host,
         port=args.port,
         engine_name=engine_choice,
@@ -240,8 +324,10 @@ def main() -> None:
         live_mode=live_mode,
         enable_live_audio=bool(args.enable_live_audio),
         audio_filter=audio_filter,
+        data_dir=data_dir,
         anki_url=str(args.anki_url),
         auth_token=str(args.auth_token) if args.auth_token else None,
+        require_auth=not bool(args.no_loopback_auth),
         allow_origins=tuple(str(item) for item in args.allow_origin),
         allow_local_media=bool(args.allow_local_media),
     )

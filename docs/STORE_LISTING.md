@@ -25,20 +25,19 @@ npm run package:source
 ## Listing Copy
 
 ### Short Summary (≤ 132 chars)
-> Local-first 0ms-lag Mandarin video immersion: tone-colored Pinyin, offline CC-CEDICT hover dictionary, karaoke spotlight & Anki clips.
+> Local-first Mandarin video immersion: tone-colored Pinyin on YouTube & Netflix, optional local ASR, offline dictionary & Anki clips.
 
 ### Detailed Description
-PinyinStream turns any HTML5 video — on YouTube, Netflix, Bilibili, Viki, iQIYI, Plex, local video files, or any site you enable — into a zero-lag Mandarin Chinese immersion studio, even when no Chinese subtitles exist.
+PinyinStream enhances native Chinese subtitles on **YouTube and Netflix** right out of the box — with zero Python or model installation required — and optionally connects to the free, open-source local PinyinStream sidecar (`127.0.0.1:8766`) for local speech recognition on compatible uncaptioned HTTP / `yt-dlp` VOD sources, offline dictionary glosses, and 1-key Anki scene clipping.
 
 **Key Features:**
-- **0ms-Lag Local VOD Lookahead ASR:** Connects to the free, open-source local PinyinStream sidecar (`127.0.0.1:8766`) to pre-transcribe Mandarin speech ahead of your playhead using Alibaba SenseVoiceSmall-int8 — 100% locally with $0 API costs.
-- **Native Subtitle Upgrade (Netflix & YouTube):** Automatically reads live Chinese subtitles on Netflix and YouTube when available, upgrading them with tone-colored Pinyin, hover-to-pause, and offline dictionary lookups at 0% CPU.
-- **Learner-Sized Single-Clause Chunks:** Breaks dialogue into clean 6–12 character clauses instead of overwhelming paragraphs.
-- **Tone-Colored Pinyin + Word Karaoke Spotlight:** Standard Pleco/Anki 5-tone palette (Red, Amber, Green, Blue, Grey) with syllable-level karaoke sync.
-- **Offline CC-CEDICT Hover-to-Define:** Hover any Chinese word to automatically pause playback and inspect Pinyin, tone colors, English definitions, and HSK badge (121,902 entries, offline).
-- **1-Key Scene Clipper + AnkiConnect (`S`):** Press `S` to save the native actor audio clip, video frame, Hanzi, Pinyin, and English sentence to a local SQLite vault and optionally export straight to Anki Desktop.
-- **Active Listening Scaffolding:** Blur English subtitles (`E`) until hovered, and replay the current clause anytime (`R`).
-- **Privacy First:** Zero accounts, zero analytics, zero cloud audio uploads, and no `<all_urls>` host permission.
+- **Instant Native Subtitle Enhancement (YouTube & Netflix — Zero Install):** Reads live Chinese subtitles on YouTube and Netflix (respecting DRM without modifying protected media streams) and upgrades them with tone-colored Pinyin ruby, hover-to-pause, English blur/peek (`E`), and clause replay (`R`).
+- **Optional Local VOD Lookahead ASR (Compatible HTTP / `yt-dlp` VOD Sources):** When paired with the local sidecar (`127.0.0.1:8766`), pre-transcribes Mandarin speech ahead of your playhead using local Alibaba `SenseVoiceSmall-int8` (or optional local CUDA `faster-whisper`) — 100% locally with $0 API costs.
+- **Learner-Sized Single-Clause Chunks:** Breaks ASR dialogue into clean 6–12 character clauses instead of dense paragraphs.
+- **Tone-Colored Pinyin + Word Karaoke Spotlight:** Standard 5-tone palette (Red, Amber, Green, Blue, Grey) with syllable-level highlight sync.
+- **Offline Hover-to-Define Dictionary (With Local Sidecar):** Hover any Chinese word to auto-pause playback and inspect Pinyin, tone colors, English definitions, and HSK badge (`CC-CEDICT`, 121k+ entries, offline). Includes experimental Japanese (`JMdict`) and Korean (`KengDic`) language packs.
+- **1-Key Scene Clipper + AnkiConnect (`S`, With Local Sidecar):** Press `S` to save the actor's audio clip, video frame, Hanzi, Pinyin, and English sentence to a local SQLite vault and optionally export straight to Anki Desktop (`127.0.0.1:8765`).
+- **Privacy First:** Zero accounts, zero analytics, zero cloud audio uploads, no `<all_urls>` host permission, and external subtitle catalog search (`Auto-Find Native .srt`) is **OFF by default**.
 
 ---
 
@@ -46,20 +45,21 @@ PinyinStream turns any HTML5 video — on YouTube, Netflix, Bilibili, Viki, iQIY
 
 | Permission | Why It Is Needed |
 | :--- | :--- |
-| `storage` | Persists user preferences (tone colors, display mode, character glossary, sidecar URL, Anki deck name) and local episode resume timestamps. |
+| `storage` | Persists user preferences (tone colors, display mode, character glossary, sidecar URL, optional LAN Bearer token, Anki deck name, and opt-in subtitle search flag) plus local episode resume timestamps. |
 | `activeTab` | Allows the popup to read diagnostics from the active video tab and capture a JPEG video frame ONLY when the user explicitly triggers Scene Clip (`S` or Save Clip button). |
 | `tabs` | Routes local sidecar caption/status updates from the background script to active supported video tabs. |
-| `scripting` | Powers the optional, user-initiated **"Enable on This Site"** button so users can activate PinyinStream on custom HTML5 video sites (e.g., Plex, Jellyfin, local servers) without granting `<all_urls>`. |
-| `optional_host_permissions` (`http://*/*`, `https://*/*`) | Requested strictly on demand via `permissions.request()` only for the single origin the user clicks **"Enable on This Site"** on (and/or a user-configured LAN/Tailscale sidecar host). |
-| `host_permissions` (explicit streaming domains + `127.0.0.1` / `localhost`) | Enables automatic activation on supported video sites (YouTube, Netflix, Bilibili, Viki, iQIYI, Twitch, Vimeo, Kisskh) and loopback communication with the user's local sidecar (`127.0.0.1:8766`). |
+| `scripting` | Powers the optional, user-initiated **"Enable on This Site"** sticky per-origin opt-in (`scripting.registerContentScripts`) so users can activate PinyinStream on custom HTML5 video sites (e.g., Plex, Jellyfin, local servers) without granting `<all_urls>`. |
+| `optional_host_permissions` (`http://*/*`, `https://*/*`) | Requested strictly on demand via `permissions.request()` only for the single origin the user clicks **"Enable on This Site"** on (and/or a user-configured private LAN/Tailscale sidecar host). |
+| `host_permissions` (explicit streaming domains + `127.0.0.1` / `localhost`) | Enables automatic activation on supported mainstream video sites (YouTube, Netflix, Bilibili, Viki, iQIYI, Twitch, Vimeo) and loopback communication with the user's optional local sidecar (`127.0.0.1:8766`). |
 
 ---
 
 ## Privacy Policy Disclosure
 
 - **Data Collection:** PinyinStream collects **zero** personal data, browsing history, analytics, or telemetry.
-- **Audio & Subtitles:** All speech recognition (`SenseVoiceSmall-int8` / `faster-whisper`), dictionary lookups (`CC-CEDICT`), and scene clipping (`ffmpeg` + local SQLite) run strictly on the user's own local machine (or a user-configured private LAN/Tailscale sidecar).
-- **Optional Third-Party Requests:** Only if the user explicitly clicks **Find .srt** (or enables **Auto-Find Native .srt**), the extension queries public subtitle catalogs (OpenSubtitles Stremio, Wyzie, SubtitleCat) with the video's title and episode number. No personal or account data is transmitted.
+- **Extension-Only Mode:** On captioned YouTube and Netflix videos, all Pinyin annotation (`pinyin-pro`) and UI rendering run strictly inside the browser tab with zero external network requests.
+- **Optional Local Sidecar:** When the user starts the optional local sidecar manually (or via the standalone Desktop Companion), all speech recognition (`SenseVoiceSmall-int8` / `faster-whisper`), dictionary lookups (`CC-CEDICT` / `JMdict` / `KengDic`), and scene clipping (`ffmpeg` + local SQLite) run strictly on the user's own local machine (or a user-configured private LAN/Tailscale sidecar protected by a Bearer token).
+- **Opt-In Third-Party Subtitle Search (OFF by Default):** `autoSearchCaptions` (**Auto-Find Native `.srt`**) defaults to **`false`**. External subtitle catalog requests (OpenSubtitles Stremio, Wyzie, SubtitleCat) are **never** sent automatically unless the user explicitly enables that toggle or clicks **Find .srt**. When explicitly triggered, only the video's title and episode number are queried; no personal or account data is transmitted.
 
 ---
 
@@ -72,4 +72,4 @@ PinyinStream turns any HTML5 video — on YouTube, Netflix, Bilibili, Viki, iQIY
    npm run build:firefox
    ```
 3. The resulting `dist/` directory matches `pinyin-stream-firefox.xpi` byte-for-byte in code structure (bundled cleanly with `esbuild` via `build.mjs`, zero minification obfuscation, zero remote code execution).
-4. To test UI without installing the Python sidecar: load the extension on any YouTube video, open the popup, and click **Preview** to render the interactive tone-colored Pinyin overlay and hover-pause behavior.
+4. To test UI without installing the Python sidecar: load the extension on any Mandarin YouTube video with Chinese captions (or open the popup and click **Preview**) to verify tone-colored Pinyin rendering and hover-to-pause behavior.

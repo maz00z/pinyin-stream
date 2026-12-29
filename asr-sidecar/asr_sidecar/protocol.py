@@ -19,6 +19,7 @@ class CaptionEvent(BaseModel):
     is_final: bool
     latency_ms: int = Field(ge=0)
     timestamp_ms: int = Field(ge=0)
+    source: Literal["live_audio", "tab_audio"] = "live_audio"
 
 
 class StatusEvent(BaseModel):
@@ -75,6 +76,14 @@ class LookaheadStatusEvent(BaseModel):
     detail: str = ""
 
 
+class HelloCommand(BaseModel):
+    type: Literal["hello"]
+    client_id: str | None = None
+    tab_id: int | str | None = None
+    frame_id: int | str | None = None
+    session_id: str | None = None
+
+
 class SyncPlaybackCommand(BaseModel):
     type: Literal["sync_playback"]
     episode_key: str = Field(min_length=1)
@@ -91,6 +100,7 @@ class TabAudioControlCommand(BaseModel):
     active: bool
     language: LanguageCode = "zh"
     sample_rate: int = Field(default=16000, ge=8000, le=48000)
+    session_id: str | None = None
 
 
 class SetLiveAudioCommand(BaseModel):

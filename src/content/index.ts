@@ -167,6 +167,7 @@ class PinyinStreamController {
   private readonly eventLog: MediaEventEntry[] = [];
 
   private boundVideo: HTMLVideoElement | null = null;
+  private videoBindingController: AbortController | null = null;
   private hlsHooked = false;
   private lastUrl = window.location.href;
   private lastUserInteractionMs = 0;
@@ -313,25 +314,7 @@ class PinyinStreamController {
 
   private async syncLiveAsrBridge(): Promise<void> {
     this.ensureLiveAsrPort();
-    try {
-      const req: BackgroundRequest = {
-        type: "configure_live_asr",
-        enabled: this.settings.liveAsrEnabled && this.settings.pinyinEnabled,
-        liveAudioFallback:
-          this.settings.liveAsrEnabled &&
-          this.settings.pinyinEnabled &&
-          this.settings.liveAudioFallbackEnabled,
-        sidecarUrl: this.settings.sidecarUrl,
-        sidecarToken: this.settings.sidecarToken
-      };
-      const raw: unknown = await webext.runtime.sendMessage(req);
-      const parsed = BackgroundResponseSchema.safeParse(raw);
-      if (parsed.success && parsed.data.ok && parsed.data.liveAsrState) {
-        this.liveAsrState = parsed.data.liveAsrState;
-      }
-    } catch {
-      return;
-    }
+    await this.refreshLiveAsrStatus();
   }
 
   private ensureLiveAsrPort(): void {
@@ -436,7 +419,7 @@ class PinyinStreamController {
         event.preventDefault();
         void this.toggleBlurEnglish();
       } else if (event.key === "s" || event.key === "S") {
-        if (this.boundVideo) {
+        if (event.isTrusted && this.boundVideo) {
           event.preventDefault();
           void this.saveCurrentClip();
         }
@@ -458,6 +441,10 @@ class PinyinStreamController {
         event.preventDefault();
         void this.nudgeSubtitleOffset(delta);
       }
+    });
+    window.addEventListener("pagehide", () => {
+      this.stopTabAudio("pagehide");
+      this.unbindVideo();
     });
   }
 
@@ -497,8 +484,13 @@ class PinyinStreamController {
         this.applyEnglishBlurClass();
         this.applyLayout();
         await this.syncLiveAsrBridge();
-        if (!this.settings.liveAsrEnabled || !this.settings.liveAudioFallbackEnabled) {
+        if (
+          !this.settings.liveAsrEnabled ||
+          (!this.settings.liveSpeakerAudioEnabled && !this.settings.tabAudioEnabled)
+        ) {
           this.subtitles.clearLiveCaption();
+        }
+        if (!this.settings.liveAsrEnabled || !this.settings.tabAudioEnabled) {
           this.stopTabAudio("toggle_off");
         }
         if ((glossaryChanged || languageChanged) && this.boundVideo) {
@@ -599,11 +591,13 @@ class PinyinStreamController {
         return { ok: true };
       }
       case "live_asr_caption": {
-        if (
-          this.settings.liveAsrEnabled &&
-          this.settings.liveAudioFallbackEnabled &&
-          this.settings.pinyinEnabled
-        ) {
+        const allowSource =
+          request.source === "tab_audio"
+            ? this.settings.tabAudioEnabled
+            : request.source === "live_audio"
+              ? this.settings.liveSpeakerAudioEnabled
+              : this.settings.tabAudioEnabled || this.settings.liveSpeakerAudioEnabled;
+        if (this.settings.liveAsrEnabled && allowSource && this.settings.pinyinEnabled) {
           const videoTime = this.boundVideo ? this.boundVideo.currentTime : null;
           this.subtitles.setLiveCaption(
             request.text,
@@ -761,7 +755,7 @@ class PinyinStreamController {
     const status = this.subtitles.getStatus(
       video,
       this.settings.liveAsrEnabled,
-      this.settings.liveAudioFallbackEnabled,
+      this.settings.liveSpeakerAudioEnabled || this.settings.tabAudioEnabled,
       undefined,
       this.settings.targetLanguage
     );
@@ -1035,7 +1029,8 @@ class PinyinStreamController {
         toneColors: this.settings.toneColors,
         offsetSec: this.settings.subtitleOffsetSec,
         liveAsrEnabled: this.settings.liveAsrEnabled,
-        liveAudioFallbackEnabled: this.settings.liveAudioFallbackEnabled,
+        liveSpeakerAudioEnabled: this.settings.liveSpeakerAudioEnabled,
+        tabAudioEnabled: this.settings.tabAudioEnabled,
         hoverPauseEnabled: this.settings.hoverPauseEnabled,
         hoverDictEnabled: this.settings.hoverDictEnabled,
         karaokeEnabled: this.settings.karaokeEnabled,
@@ -1056,7 +1051,7 @@ class PinyinStreamController {
     const status = this.subtitles.getStatus(
       video,
       this.settings.liveAsrEnabled,
-      this.settings.liveAudioFallbackEnabled,
+      this.settings.liveSpeakerAudioEnabled || this.settings.tabAudioEnabled,
       undefined,
       this.settings.targetLanguage
     );
@@ -1104,13 +1099,23 @@ class PinyinStreamController {
         ahead > 0
           ? `0ms Lookahead • +${ahead}s • ${status.lookaheadCuesCount} cues`
           : `Lookahead ready • ${status.lookaheadCuesCount} cues`;
-    } else if (this.settings.liveAudioFallbackEnabled) {
+    } else if (this.liveAsrState.transportMode === "http_readonly") {
+      tone = "warming";
+      label = `HTTP receive-only fallback (${this.liveAsrState.modelName ?? "SenseVoice"})`;
+    } else if (this.settings.tabAudioEnabled) {
       tone = "live";
       const lat =
         this.liveAsrState.lastLatencyMs !== null
           ? ` • ${this.liveAsrState.lastLatencyMs}ms`
           : "";
-      label = `Live Audio Fallback${lat}`;
+      label = `Tab Audio Capture${lat}`;
+    } else if (this.settings.liveSpeakerAudioEnabled) {
+      tone = "live";
+      const lat =
+        this.liveAsrState.lastLatencyMs !== null
+          ? ` • ${this.liveAsrState.lastLatencyMs}ms`
+          : "";
+      label = `Live Speaker Audio${lat}`;
     } else {
       tone = "ok";
       label = `Sidecar ready (${this.liveAsrState.modelName ?? "SenseVoice"})`;
@@ -1127,13 +1132,25 @@ class PinyinStreamController {
     const video = this.adapter.findVideo(document);
     if (video && video !== this.boundVideo) {
       this.bindVideo(video);
+    } else if (this.boundVideo && !this.boundVideo.isConnected) {
+      this.stopTabAudio("video_disconnected");
+      this.unbindVideo();
     }
 
     this.applyLayout();
   }
 
+  private unbindVideo(): void {
+    if (this.videoBindingController !== null) {
+      this.videoBindingController.abort();
+      this.videoBindingController = null;
+    }
+    this.boundVideo = null;
+  }
+
   private onRouteChanged(newUrl: string): void {
     this.stopTabAudio("route_change");
+    this.unbindVideo();
     this.adapter.setNativeCaptionsHidden?.(document, false);
     this.lastUrl = newUrl;
     this.adapter = resolveSiteAdapter(parseCurrentUrl());
@@ -1156,6 +1173,10 @@ class PinyinStreamController {
   }
 
   private bindVideo(video: HTMLVideoElement): void {
+    this.unbindVideo();
+    const controller = new AbortController();
+    const { signal } = controller;
+    this.videoBindingController = controller;
     this.boundVideo = video;
     this.userPaused = false;
     this.hoverPaused = false;
@@ -1167,77 +1188,149 @@ class PinyinStreamController {
 
     this.logEvent("video_bound", classifySource(video.currentSrc || video.src).srcType);
 
-    video.addEventListener("timeupdate", () => {
-      this.renderSubtitles();
-      if (this.settings.pinyinEnabled && this.settings.karaokeEnabled) {
-        this.subtitles.updateKaraokeHighlight(
-          video.currentTime,
-          this.settings.subtitleOffsetSec,
-          this.settings.karaokeEnabled
+    const isStale = (): boolean => signal.aborted || this.boundVideo !== video;
+
+    video.addEventListener(
+      "timeupdate",
+      () => {
+        if (isStale()) {
+          return;
+        }
+        this.renderSubtitles();
+        if (this.settings.pinyinEnabled && this.settings.karaokeEnabled) {
+          this.subtitles.updateKaraokeHighlight(
+            video.currentTime,
+            this.settings.subtitleOffsetSec,
+            this.settings.karaokeEnabled
+          );
+        }
+      },
+      { signal }
+    );
+
+    video.addEventListener(
+      "play",
+      () => {
+        if (isStale()) {
+          return;
+        }
+        this.userPaused = false;
+        this.hoverPaused = false;
+        this.subtitles.clearHoverPause();
+        this.logEvent("video:play");
+        void this.syncPlaybackToLookahead(video, true);
+        this.syncTabAudioStreamer();
+      },
+      { signal }
+    );
+
+    video.addEventListener(
+      "playing",
+      () => {
+        if (isStale()) {
+          return;
+        }
+        this.userPaused = false;
+        this.hoverPaused = false;
+        this.toast.dismiss("stall-status");
+        this.toast.dismiss("resume-click");
+        this.logEvent("video:playing");
+      },
+      { signal }
+    );
+
+    video.addEventListener(
+      "waiting",
+      () => {
+        if (isStale()) {
+          return;
+        }
+        this.logEvent("video:waiting", `rs=${video.readyState} ns=${video.networkState}`);
+      },
+      { signal }
+    );
+
+    video.addEventListener(
+      "stalled",
+      () => {
+        if (isStale()) {
+          return;
+        }
+        this.logEvent("video:stalled", `rs=${video.readyState} ns=${video.networkState}`);
+      },
+      { signal }
+    );
+
+    video.addEventListener(
+      "error",
+      () => {
+        if (isStale()) {
+          return;
+        }
+        this.logEvent(
+          "video:error",
+          video.error ? `code=${video.error.code} ${video.error.message}` : "unknown"
         );
-      }
-    });
+      },
+      { signal }
+    );
 
-    video.addEventListener("play", () => {
-      this.userPaused = false;
-      this.hoverPaused = false;
-      this.subtitles.clearHoverPause();
-      this.logEvent("video:play");
-      void this.syncPlaybackToLookahead(video, true);
-      this.syncTabAudioStreamer();
-    });
+    video.addEventListener(
+      "pause",
+      () => {
+        if (isStale()) {
+          return;
+        }
+        const recentInteraction = Date.now() - this.lastUserInteractionMs <= 1_400;
+        if (this.hoverPaused || this.subtitles.isPausedByHover()) {
+          this.logEvent("video:pause", "hover");
+          return;
+        }
+        if (recentInteraction && !video.ended && video.error === null) {
+          this.userPaused = true;
+        }
+        this.logEvent("video:pause", this.userPaused ? "user" : "non-user");
+      },
+      { signal }
+    );
 
-    video.addEventListener("playing", () => {
-      this.userPaused = false;
-      this.hoverPaused = false;
-      this.toast.dismiss("stall-status");
-      this.toast.dismiss("resume-click");
-      this.logEvent("video:playing");
-    });
+    video.addEventListener(
+      "loadedmetadata",
+      () => {
+        if (isStale()) {
+          return;
+        }
+        this.logEvent("video:loadedmetadata", classifySource(video.currentSrc || video.src).srcType);
+        void this.maybeAutoResumeOrPlay(video);
+        void this.maybeAutoSearchCaptions();
+        void this.syncPlaybackToLookahead(video, true);
+      },
+      { signal }
+    );
 
-    video.addEventListener("waiting", () => {
-      this.logEvent("video:waiting", `rs=${video.readyState} ns=${video.networkState}`);
-    });
+    video.addEventListener(
+      "seeked",
+      () => {
+        if (isStale()) {
+          return;
+        }
+        void this.syncPlaybackToLookahead(video, true);
+      },
+      { signal }
+    );
 
-    video.addEventListener("stalled", () => {
-      this.logEvent("video:stalled", `rs=${video.readyState} ns=${video.networkState}`);
-    });
-
-    video.addEventListener("error", () => {
-      this.logEvent(
-        "video:error",
-        video.error ? `code=${video.error.code} ${video.error.message}` : "unknown"
-      );
-    });
-
-    video.addEventListener("pause", () => {
-      const recentInteraction = Date.now() - this.lastUserInteractionMs <= 1_400;
-      if (this.hoverPaused || this.subtitles.isPausedByHover()) {
-        this.logEvent("video:pause", "hover");
-        return;
-      }
-      if (recentInteraction && !video.ended && video.error === null) {
-        this.userPaused = true;
-      }
-      this.logEvent("video:pause", this.userPaused ? "user" : "non-user");
-    });
-
-    video.addEventListener("loadedmetadata", () => {
-      this.logEvent("video:loadedmetadata", classifySource(video.currentSrc || video.src).srcType);
-      void this.maybeAutoResumeOrPlay(video);
-      void this.maybeAutoSearchCaptions();
-      void this.syncPlaybackToLookahead(video, true);
-    });
-
-    video.addEventListener("seeked", () => {
-      void this.syncPlaybackToLookahead(video, true);
-    });
-
-    video.addEventListener("ended", () => {
-      this.stopTabAudio("video_ended");
-      this.logEvent("video:ended");
-      this.handleVideoEnded();
-    });
+    video.addEventListener(
+      "ended",
+      () => {
+        if (isStale()) {
+          return;
+        }
+        this.stopTabAudio("video_ended");
+        this.logEvent("video:ended");
+        this.handleVideoEnded();
+      },
+      { signal }
+    );
 
     if (video.readyState >= 1) {
       void this.maybeAutoResumeOrPlay(video);
@@ -1313,7 +1406,7 @@ class PinyinStreamController {
     if (
       !this.settings.pinyinEnabled ||
       !this.settings.liveAsrEnabled ||
-      !this.settings.liveAudioFallbackEnabled ||
+      !this.settings.tabAudioEnabled ||
       !video ||
       !video.isConnected ||
       video.ended ||
@@ -1328,7 +1421,7 @@ class PinyinStreamController {
     const status = this.subtitles.getStatus(
       video,
       this.settings.liveAsrEnabled,
-      this.settings.liveAudioFallbackEnabled,
+      this.settings.tabAudioEnabled,
       domZh,
       this.settings.targetLanguage
     );
@@ -1595,7 +1688,11 @@ class PinyinStreamController {
   }
 
   private softReloadDirectVideo(video: HTMLVideoElement, resumeTime: number): void {
+    const signal = this.boundVideo === video ? this.videoBindingController?.signal : undefined;
     const onLoaded = (): void => {
+      if (signal?.aborted) {
+        return;
+      }
       video.removeEventListener("loadedmetadata", onLoaded);
       const clamped =
         Number.isFinite(video.duration) && video.duration > 1
@@ -1604,7 +1701,9 @@ class PinyinStreamController {
       video.currentTime = clamped;
       void video.play().catch(() => undefined);
     };
-    video.addEventListener("loadedmetadata", onLoaded, { once: true });
+    const options: AddEventListenerOptions =
+      signal !== undefined ? { once: true, signal } : { once: true };
+    video.addEventListener("loadedmetadata", onLoaded, options);
     video.load();
   }
 
@@ -1794,7 +1893,7 @@ class PinyinStreamController {
     const subStatus = this.subtitles.getStatus(
       video,
       this.settings.liveAsrEnabled,
-      this.settings.liveAudioFallbackEnabled,
+      this.settings.liveSpeakerAudioEnabled || this.settings.tabAudioEnabled,
       undefined,
       this.settings.targetLanguage
     );

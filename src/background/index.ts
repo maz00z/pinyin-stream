@@ -10,6 +10,7 @@ import {
   type ClipSaveRequestPayload,
   type TargetLanguage
 } from "../core/schemas";
+import { isActiveTabSender, isExtensionPageSender } from "../core/sender-auth";
 import { addAsyncMessageListener, webext, type WebExtMessageSender } from "../core/webext";
 import {
   fetchVerifiedCaptionUrl,
@@ -23,7 +24,8 @@ const settingsInitPromise: Promise<void> = loadSettings()
   .then((settings) => {
     liveAsrBridge.configure(
       settings.liveAsrEnabled,
-      settings.liveAudioFallbackEnabled,
+      settings.liveSpeakerAudioEnabled,
+      settings.tabAudioEnabled,
       settings.sidecarUrl,
       settings.sidecarToken
     );
@@ -35,6 +37,14 @@ webext.runtime.onConnect.addListener((port) => {
     liveAsrBridge.attachPort(port);
   }
 });
+
+webext.tabs.onRemoved?.addListener((tabId) => {
+  liveAsrBridge.handleTabRemoved(tabId);
+});
+
+function requireExtensionPage(sender: WebExtMessageSender): boolean {
+  return isExtensionPageSender(sender, webext.runtime.getURL(""), webext.runtime.id);
+}
 
 async function handleLookupDict(
   text: string,
@@ -64,9 +74,13 @@ async function handleLookupDict(
 
 async function handleSaveClip(
   clip: ClipSaveRequestPayload,
-  windowId?: number
+  sender: WebExtMessageSender
 ): Promise<BackgroundResponse> {
+  if (!isActiveTabSender(sender)) {
+    return { ok: false, error: "Refused to capture inactive tab" };
+  }
   const baseUrl = liveAsrBridge.getHttpBaseUrl();
+  const windowId = sender.tab?.windowId;
   const capturePromise =
     windowId !== undefined
       ? webext.tabs.captureVisibleTab(windowId, { format: "jpeg", quality: 75 })
@@ -170,7 +184,8 @@ addAsyncMessageListener<BackgroundResponse>(
     }
 
     const request = parsed.data;
-    const senderWindowId = sender.tab?.windowId;
+    const senderTabId = sender.tab?.id;
+    const senderFrameId = sender.frameId;
     return (async (): Promise<BackgroundResponse> => {
       try {
         await settingsInitPromise;
@@ -193,9 +208,13 @@ addAsyncMessageListener<BackgroundResponse>(
             return { ok: true, captionContent };
           }
           case "configure_live_asr": {
+            if (!requireExtensionPage(sender)) {
+              return { ok: false, error: "Forbidden: extension page required" };
+            }
             const liveAsrState = liveAsrBridge.configure(
               request.enabled,
-              request.liveAudioFallback,
+              request.liveSpeakerAudio,
+              request.tabAudioEnabled,
               request.sidecarUrl,
               request.sidecarToken
             );
@@ -217,24 +236,39 @@ addAsyncMessageListener<BackgroundResponse>(
             return { ok: true, liveAsrState: liveAsrBridge.getState() };
           }
           case "tab_audio_control": {
-            liveAsrBridge.sendTabAudioControl(request.active, request.language);
+            liveAsrBridge.sendTabAudioControl(
+              request.active,
+              request.language,
+              senderTabId,
+              senderFrameId
+            );
             return { ok: true, liveAsrState: liveAsrBridge.getState() };
           }
           case "tab_audio_pcm": {
-            liveAsrBridge.sendTabAudioPcmBase64(request.pcmBase64);
+            liveAsrBridge.sendTabAudioPcmBase64(
+              request.pcmBase64,
+              senderTabId,
+              senderFrameId
+            );
             return { ok: true };
           }
           case "lookup_dict": {
             return handleLookupDict(request.text, request.language);
           }
           case "save_clip": {
-            return handleSaveClip(request.clip, senderWindowId);
+            return handleSaveClip(request.clip, sender);
           }
           case "register_custom_origin": {
+            if (!requireExtensionPage(sender)) {
+              return { ok: false, error: "Forbidden: extension page required" };
+            }
             const customOrigins = await registerCustomOrigin(request.originPattern);
             return { ok: true, customOrigins };
           }
           case "unregister_custom_origin": {
+            if (!requireExtensionPage(sender)) {
+              return { ok: false, error: "Forbidden: extension page required" };
+            }
             const customOrigins = await unregisterCustomOrigin(
               request.originPattern,
               request.removePermission
@@ -242,6 +276,9 @@ addAsyncMessageListener<BackgroundResponse>(
             return { ok: true, customOrigins };
           }
           case "list_custom_origins": {
+            if (!requireExtensionPage(sender)) {
+              return { ok: false, error: "Forbidden: extension page required" };
+            }
             const customOrigins = await listCustomOrigins();
             return { ok: true, customOrigins };
           }

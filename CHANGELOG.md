@@ -2,6 +2,22 @@
 
 All notable changes to **PinyinStream** are documented in this file.
 
+## [3.2.1] - 2026-12-29
+
+### NLP De-Contamination, Phonology & Dictionary Fidelity
+- **Eliminated Fallback Overlay Contamination (`dictionary.py`, `japanese.py`, `korean.py`):** Inverted dictionary merge precedence so real downloaded `CC-CEDICT`, `JMdict`, and `KengDic` entries always take precedence over built-in fallback rows (fallbacks now only fill missing keys via `setdefault`), and added `disable_fallback: bool = False` plus `analyzer_mode: Literal["modern", "legacy"]` for clean 2×2 factorial ablations.
+- **JMdict `<re_restr>`, `<stagk>`, `<stagr>` & `<pos>` Fidelity (`japanese.py`):** Replaced naive `rebs[0]` assignment and sense flattening with per-reading/per-sense restriction parsing and V2 index caching (`jmdict_index.json`), using `fugashi` (`unidic-lite`) `kana`/`lForm` reading and `pos1` hints to disambiguate homographs.
+- **Korean Phonology & NFC Normalization (`korean.py`):** Normalized Hangul inputs to `NFC` and implemented standard Revised Romanization nasalization (`국물 → gungmul`, `학년 → hangnyeon`, `국민 → gungmin`, `있는 → inneun`, `밥물 → bammul`), palatalization (`같이 → gachi`, `굳이 → guji`), and aspiration (`좋다 → jota`, `축하 → chuka`, `많다 → manta`) while preserving intervocalic `ㅇ` liaison and `ㄹ`/`ㄴ` liquid assimilation.
+
+### Publication-Grade Evaluation Harness (`asr_sidecar/evals.py`, `tests/test_evals.py`)
+- **Strict ASR Manifest & Decode Integrity:** Reject duplicate `clip.id` entries with `ValueError`; mark failed or 0-sample decodes as `status="decode_failed"`, exclude them from RTF mean/p95, and unconditionally fail the latency/validity gate instead of reporting `RTF = 0.0`.
+- **Scientific ASR Metrics & 4-Way Filter Ablations:** Added corpus CER alongside macro CER, separate substitution/deletion/insertion rates, distinct `inference_rtf` vs. end-to-end `pipeline_rtf` (decode + filter + VAD + transcribe), `wer_applicable=False` (`wer=None`) for unspaced `zh`/`ja`, 4-way `ffmpeg` audio filter support (`none`, `bandpass`, `dynaudnorm`, `speech`), and `whisper_model`/`compute_type`/`use_vad` forwarding.
+- **Statistical Rigor & Provenance:** Added deterministic 10,000-resample `paired_bootstrap_ci()`, `collect_environment_provenance()` (git SHA, Python/OS/CPU, library versions, and model/dictionary SHA-256 hashes), `fallback_overlap_count` reporting, and canonical NLP metric names (`reading_match_rate`, `lemma_hit_rate`, `gloss_keyword_coverage`).
+
+### Security, Reliability, Privacy & Documentation Honesty
+- **Privacy & Trust Defaults:** Documented `autoSearchCaptions` (`false` by default, opt-in only) consistently across `README.md` and `docs/STORE_LISTING.md`, and aligned extension/sidecar hardening fixes from the Sol & Astra audits.
+- **Honest Claims & Benchmark Retractions (`README.md`, `docs/benchmarks/SCORECARD.md`, `docs/benchmarks/METHODOLOGY.md`, `docs/ROADMAP_PATH_A_TO_C.md`):** Flipped README onboarding to **Extension-Only (Zero Install, <90s)** first, removed `"0ms lag"`, `"100% SOTA"`, `"works on every site"`, and `"40% faster"` claims, labeled Japanese & Korean as Experimental Language Packs, cut Cantonese from the active roadmap, reclassified the 65-case suite as the **CJK Linguistic Regression Suite** with transparent `v3.1.0` self-audit findings (44/45 fallback overlap & `+275%` median latency increase), and scoped held-out FLEURS + OST-SNR ASR benchmarks to `v3.3.0`.
+
 ## [3.2.0] - 2026-12-29
 
 ### Security & Hardening

@@ -2,11 +2,74 @@ const HANGUL_BASE = 0xac00;
 const HANGUL_END = 0xd7a3;
 const MEDIAL_COUNT = 21;
 const FINAL_COUNT = 28;
-const INITIAL_NIEUN_INDEX = 2;
-const INITIAL_RIEUL_INDEX = 5;
-const SILENT_INITIAL_INDEX = 11;
-const FINAL_NIEUN_INDEX = 4;
-const FINAL_RIEUL_INDEX = 8;
+
+const INITIAL_GIYEOK = 0;
+const INITIAL_NIEUN = 2;
+const INITIAL_DIGEUT = 3;
+const INITIAL_RIEUL = 5;
+const INITIAL_MIEUM = 6;
+const INITIAL_BIEUP = 7;
+const INITIAL_IEUNG = 11;
+const INITIAL_JIEUT = 12;
+const INITIAL_HIEUT = 18;
+
+const MEDIAL_I = 20;
+
+const FINAL_GIYEOK = 1;
+const FINAL_SSANG_GIYEOK = 2;
+const FINAL_GIYEOK_SIOT = 3;
+const FINAL_NIEUN = 4;
+const FINAL_NIEUN_JIEUT = 5;
+const FINAL_NIEUN_HIEUT = 6;
+const FINAL_DIGEUT = 7;
+const FINAL_RIEUL = 8;
+const FINAL_RIEUL_GIYEOK = 9;
+const FINAL_RIEUL_BIEUP = 11;
+const FINAL_RIEUL_TIEUT = 13;
+const FINAL_RIEUL_PIEUP = 14;
+const FINAL_RIEUL_HIEUT = 15;
+const FINAL_BIEUP = 17;
+const FINAL_BIEUP_SIOT = 18;
+const FINAL_SIOT = 19;
+const FINAL_SSANG_SIOT = 20;
+const FINAL_JIEUT = 22;
+const FINAL_CHIEUT = 23;
+const FINAL_KIEUK = 24;
+const FINAL_TIEUT = 25;
+const FINAL_PIEUP = 26;
+const FINAL_HIEUT = 27;
+
+const VELAR_STOP_FINALS = new Set<number>([
+  FINAL_GIYEOK,
+  FINAL_SSANG_GIYEOK,
+  FINAL_GIYEOK_SIOT,
+  FINAL_RIEUL_GIYEOK,
+  FINAL_KIEUK
+]);
+
+const ALVEOLAR_STOP_FINALS = new Set<number>([
+  FINAL_DIGEUT,
+  FINAL_SIOT,
+  FINAL_SSANG_SIOT,
+  FINAL_JIEUT,
+  FINAL_CHIEUT,
+  FINAL_TIEUT,
+  FINAL_HIEUT
+]);
+
+const BILABIAL_STOP_FINALS = new Set<number>([
+  FINAL_RIEUL_PIEUP,
+  FINAL_BIEUP,
+  FINAL_BIEUP_SIOT,
+  FINAL_PIEUP
+]);
+
+const ASPIRATED_INITIAL_MAP: ReadonlyMap<number, string> = new Map<number, string>([
+  [INITIAL_GIYEOK, "k"],
+  [INITIAL_DIGEUT, "t"],
+  [INITIAL_BIEUP, "p"],
+  [INITIAL_JIEUT, "ch"]
+]);
 
 const INITIALS: readonly string[] = [
   "g",
@@ -165,6 +228,11 @@ interface DecomposedHangul {
   readonly tailIdx: number;
 }
 
+interface BoundaryResolution {
+  readonly tail: string;
+  readonly nextLead: string;
+}
+
 function decomposeHangulCodePoint(cp: number): DecomposedHangul | null {
   if (cp < HANGUL_BASE || cp > HANGUL_END) {
     return null;
@@ -176,11 +244,104 @@ function decomposeHangulCodePoint(cp: number): DecomposedHangul | null {
   return { leadIdx, vowelIdx, tailIdx };
 }
 
+function resolveBoundary(
+  tailIdx: number,
+  nextLeadIdx: number,
+  nextVowelIdx: number
+): BoundaryResolution {
+  const defaultTail = FINALS[tailIdx] ?? "";
+  const defaultNextLead = INITIALS[nextLeadIdx] ?? "";
+
+  if (tailIdx === 0) {
+    return { tail: "", nextLead: defaultNextLead };
+  }
+
+  if (nextLeadIdx === INITIAL_IEUNG && nextVowelIdx === MEDIAL_I) {
+    if (tailIdx === FINAL_DIGEUT) {
+      return { tail: "", nextLead: "j" };
+    }
+    if (tailIdx === FINAL_TIEUT) {
+      return { tail: "", nextLead: "ch" };
+    }
+    if (tailIdx === FINAL_RIEUL_TIEUT) {
+      return { tail: "l", nextLead: "ch" };
+    }
+  }
+
+  const aspiratedFromCodaH = ASPIRATED_INITIAL_MAP.get(nextLeadIdx);
+  if (aspiratedFromCodaH !== undefined) {
+    if (tailIdx === FINAL_HIEUT) {
+      return { tail: "", nextLead: aspiratedFromCodaH };
+    }
+    if (tailIdx === FINAL_NIEUN_HIEUT) {
+      return { tail: "n", nextLead: aspiratedFromCodaH };
+    }
+    if (tailIdx === FINAL_RIEUL_HIEUT) {
+      return { tail: "l", nextLead: aspiratedFromCodaH };
+    }
+  }
+
+  if (nextLeadIdx === INITIAL_HIEUT) {
+    if (
+      tailIdx === FINAL_GIYEOK ||
+      tailIdx === FINAL_SSANG_GIYEOK ||
+      tailIdx === FINAL_KIEUK
+    ) {
+      return { tail: "", nextLead: "k" };
+    }
+    if (tailIdx === FINAL_RIEUL_GIYEOK) {
+      return { tail: "l", nextLead: "k" };
+    }
+    if (tailIdx === FINAL_DIGEUT || tailIdx === FINAL_TIEUT) {
+      return { tail: "", nextLead: nextVowelIdx === MEDIAL_I ? "ch" : "t" };
+    }
+    if (tailIdx === FINAL_BIEUP || tailIdx === FINAL_PIEUP) {
+      return { tail: "", nextLead: "p" };
+    }
+    if (tailIdx === FINAL_RIEUL_BIEUP) {
+      return { tail: "l", nextLead: "p" };
+    }
+    if (tailIdx === FINAL_JIEUT || tailIdx === FINAL_CHIEUT) {
+      return { tail: "", nextLead: "ch" };
+    }
+    if (tailIdx === FINAL_NIEUN_JIEUT) {
+      return { tail: "n", nextLead: "ch" };
+    }
+  }
+
+  if (
+    (tailIdx === FINAL_RIEUL &&
+      (nextLeadIdx === INITIAL_RIEUL || nextLeadIdx === INITIAL_NIEUN)) ||
+    (tailIdx === FINAL_NIEUN && nextLeadIdx === INITIAL_RIEUL)
+  ) {
+    return { tail: "l", nextLead: "l" };
+  }
+
+  if (nextLeadIdx === INITIAL_NIEUN || nextLeadIdx === INITIAL_MIEUM) {
+    if (VELAR_STOP_FINALS.has(tailIdx)) {
+      return { tail: "ng", nextLead: defaultNextLead };
+    }
+    if (ALVEOLAR_STOP_FINALS.has(tailIdx)) {
+      return { tail: "n", nextLead: defaultNextLead };
+    }
+    if (BILABIAL_STOP_FINALS.has(tailIdx)) {
+      return { tail: "m", nextLead: defaultNextLead };
+    }
+  }
+
+  if (nextLeadIdx === INITIAL_IEUNG) {
+    return { tail: FINALS_BEFORE_VOWEL[tailIdx] ?? "", nextLead: "" };
+  }
+
+  return { tail: defaultTail, nextLead: defaultNextLead };
+}
+
 export function romanizeKoreanSyllable(ch: string): string {
   if (ch.length === 0) {
     return "";
   }
-  const cp = ch.codePointAt(0);
+  const normalized = ch.normalize("NFC");
+  const cp = normalized.codePointAt(0);
   if (cp !== undefined) {
     const parts = decomposeHangulCodePoint(cp);
     if (parts !== null) {
@@ -190,20 +351,39 @@ export function romanizeKoreanSyllable(ch: string): string {
       return `${lead}${vowel}${tail}`;
     }
   }
-  return COMPAT_JAMO_MAP[ch] ?? ch;
+  return COMPAT_JAMO_MAP[normalized] ?? normalized;
 }
 
 export function romanizeKorean(text: string): string {
   if (text.length === 0) {
     return "";
   }
-  const chars = Array.from(text);
+  const normalized = text.normalize("NFC");
+  const chars = Array.from(normalized);
   const decomposed: ReadonlyArray<DecomposedHangul | null> = chars.map((ch) => {
     const cp = ch.codePointAt(0);
     return cp !== undefined ? decomposeHangulCodePoint(cp) : null;
   });
-  const out: string[] = [];
 
+  const resolvedLeads: string[] = decomposed.map((parts) =>
+    parts !== null ? (INITIALS[parts.leadIdx] ?? "") : ""
+  );
+  const resolvedTails: string[] = decomposed.map((parts) =>
+    parts !== null ? (FINALS[parts.tailIdx] ?? "") : ""
+  );
+
+  for (let i = 0; i < decomposed.length - 1; i += 1) {
+    const curr = decomposed[i] ?? null;
+    const next = decomposed[i + 1] ?? null;
+    if (curr === null || next === null) {
+      continue;
+    }
+    const boundary = resolveBoundary(curr.tailIdx, next.leadIdx, next.vowelIdx);
+    resolvedTails[i] = boundary.tail;
+    resolvedLeads[i + 1] = boundary.nextLead;
+  }
+
+  const out: string[] = [];
   for (let i = 0; i < chars.length; i += 1) {
     const ch = chars[i];
     if (ch === undefined) {
@@ -214,31 +394,9 @@ export function romanizeKorean(text: string): string {
       out.push(COMPAT_JAMO_MAP[ch] ?? ch);
       continue;
     }
-
-    const prevParts = i > 0 ? (decomposed[i - 1] ?? null) : null;
-    const nextParts = decomposed[i + 1] ?? null;
-
-    const leadAssimilatesToLiquid =
-      prevParts !== null &&
-      ((prevParts.tailIdx === FINAL_RIEUL_INDEX &&
-        (parts.leadIdx === INITIAL_RIEUL_INDEX || parts.leadIdx === INITIAL_NIEUN_INDEX)) ||
-        (prevParts.tailIdx === FINAL_NIEUN_INDEX && parts.leadIdx === INITIAL_RIEUL_INDEX));
-
-    const tailAssimilatesToLiquid =
-      parts.tailIdx === FINAL_NIEUN_INDEX &&
-      nextParts !== null &&
-      nextParts.leadIdx === INITIAL_RIEUL_INDEX;
-
-    const liaisesToVowel =
-      parts.tailIdx > 0 && nextParts !== null && nextParts.leadIdx === SILENT_INITIAL_INDEX;
-
-    const lead = leadAssimilatesToLiquid ? "l" : (INITIALS[parts.leadIdx] ?? "");
+    const lead = resolvedLeads[i] ?? "";
     const vowel = MEDIALS[parts.vowelIdx] ?? "";
-    const tail = tailAssimilatesToLiquid
-      ? "l"
-      : liaisesToVowel
-        ? (FINALS_BEFORE_VOWEL[parts.tailIdx] ?? "")
-        : (FINALS[parts.tailIdx] ?? "");
+    const tail = resolvedTails[i] ?? "";
     out.push(`${lead}${vowel}${tail}`);
   }
 

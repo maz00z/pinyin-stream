@@ -589,3 +589,38 @@ html, body {
 .is-hidden {
   visibility: hidden;
 }
+
+.token-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.token-head,
+.browser-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.token-code {
+  display: block;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: rgba(5, 8, 14, 0.72);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: #d7f9ea;
+  word-break: break-all;
+  user-select: text;
+}
+
+.sr-copy-buffer {
+  position: fixed;
+  top: -9999px;
+  left: -9999px;
+  opacity: 0;
+}

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import sqlite3
+import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -18,9 +21,11 @@ from .korean import KoreanDictionary
 from .languages import list_language_packs
 from .lookahead import VodLookaheadEngine
 from .media import AudioFilterMode
+from .models import SENSEVOICE_DIR_NAME
 from .protocol import (
     CaptionEvent,
     ClipRequest,
+    HelloCommand,
     LookaheadCuesEvent,
     LookaheadStatusEvent,
     SaveClipWsCommand,
@@ -30,16 +35,33 @@ from .protocol import (
     TabAudioControlCommand,
 )
 from .security import (
+    WsTicketStore,
     cors_headers_for_origin,
-    generate_auth_token,
+    is_allowed_host_header,
     is_allowed_origin,
     is_loopback_host,
-    is_setup_privileged_origin,
+    load_or_create_auth_token,
     verify_bearer_token,
 )
-from .setup_api import build_setup_status, register_firefox_native_host, render_setup_html
+from .setup_api import build_setup_status
 from .tab_audio import TabAudioDecoder, TabAudioPipeline
 from .transcriber import EngineChoice
+
+SIDECAR_VERSION = "3.2.1"
+SCHEMA_VERSION = 2
+MAX_CLIENT_QUEUE_SIZE = 64
+
+
+@dataclass(eq=False)
+class _WsClientSession:
+    client_id: str
+    ws: web.WebSocketResponse
+    send_queue: asyncio.Queue[str]
+    sender_task: asyncio.Task[None] | None = None
+    tab_id: int | str | None = None
+    frame_id: int | str | None = None
+    session_id: str | None = None
+    tab_audio: TabAudioPipeline | None = None
 
 
 class AsrWebSocketServer:
@@ -54,38 +76,45 @@ class AsrWebSocketServer:
         enable_live_audio: bool = False,
         audio_filter: AudioFilterMode = "none",
         clips_dir: Path | None = None,
+        data_dir: Path | None = None,
         anki_url: str = "http://127.0.0.1:8765",
         auto_download_dict: bool = True,
         tab_audio_decoder: TabAudioDecoder | None = None,
         auth_token: str | None = None,
+        require_auth: bool = True,
         allow_origins: tuple[str, ...] = (),
         allow_local_media: bool = False,
     ) -> None:
         self._host = host
         self._port = port
         self._models_root = models_root
+        self._data_dir = data_dir if data_dir is not None else models_root.parent
         self._anki_url = anki_url
         self._engine_name: EngineChoice = engine_name
         self._live_mode: LiveModeChoice = live_mode
         self._enable_live_audio: bool = enable_live_audio
         self._audio_filter: AudioFilterMode = audio_filter
+        self._tab_audio_decoder = tab_audio_decoder
         self._extra_origins: frozenset[str] = frozenset(
             item.strip() for item in allow_origins if item.strip()
         )
         self._allow_local_media: bool = allow_local_media
+
         cleaned_token = auth_token.strip() if auth_token is not None else ""
+        self._auth_token_path: Path | None = None
         if cleaned_token:
             self._auth_token: str | None = cleaned_token
-            self._auth_token_generated = False
-        elif not is_loopback_host(host):
-            self._auth_token = generate_auth_token()
-            self._auth_token_generated = True
+        elif require_auth or not is_loopback_host(host):
+            token, token_path, _created = load_or_create_auth_token(self._data_dir)
+            self._auth_token = token
+            self._auth_token_path = token_path
         else:
             self._auth_token = None
-            self._auth_token_generated = False
+
+        self._ws_tickets = WsTicketStore(ttl_sec=30.0)
         self._live_audio_running: bool = False
         self._live_audio_lock = asyncio.Lock()
-        self._clients: set[web.WebSocketResponse] = set()
+        self._clients: dict[str, _WsClientSession] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._seq = 0
         self._last_caption: CaptionEvent | None = None
@@ -118,7 +147,7 @@ class AsrWebSocketServer:
         )
         self._lookahead = VodLookaheadEngine(
             models_root=models_root,
-            cache_dir=models_root.parent / "cache",
+            cache_dir=self._data_dir / "cache",
             on_cues=self._handle_lookahead_cues_threadsafe,
             on_status=self._handle_lookahead_status_threadsafe,
             engine_name=engine_name,
@@ -139,15 +168,9 @@ class AsrWebSocketServer:
             auto_download=auto_download_dict,
         )
         self._clipper = SceneClipper(
-            clips_dir=clips_dir or (models_root.parent / "clips"),
+            clips_dir=clips_dir or (self._data_dir / "clips"),
             anki_url=anki_url,
             allow_local_media=allow_local_media,
-        )
-        self._tab_audio = TabAudioPipeline(
-            models_root=models_root,
-            on_caption=self._handle_tab_caption_threadsafe,
-            on_status=self._handle_status_threadsafe,
-            decoder=tab_audio_decoder,
         )
 
     @property
@@ -159,8 +182,16 @@ class AsrWebSocketServer:
         return self._port
 
     @property
+    def data_dir(self) -> Path:
+        return self._data_dir
+
+    @property
     def auth_token(self) -> str | None:
         return self._auth_token
+
+    @property
+    def auth_token_path(self) -> Path | None:
+        return self._auth_token_path
 
     @property
     def dictionary(self) -> CedictDictionary:
@@ -183,8 +214,19 @@ class AsrWebSocketServer:
         return self._enable_live_audio
 
     @property
-    def tab_audio(self) -> TabAudioPipeline:
-        return self._tab_audio
+    def tab_audio_active(self) -> bool:
+        return any(
+            client.tab_audio is not None and client.tab_audio.is_active
+            for client in self._clients.values()
+        )
+
+    def _models_ready(self) -> bool:
+        sv_dir = self._models_root / SENSEVOICE_DIR_NAME
+        return (
+            (sv_dir / "model.int8.onnx").exists()
+            and (sv_dir / "tokens.txt").exists()
+            and (self._models_root / "silero_vad.onnx").exists()
+        )
 
     async def set_live_audio(self, enabled: bool) -> None:
         async with self._live_audio_lock:
@@ -212,12 +254,42 @@ class AsrWebSocketServer:
                     model_name=self._engine.model_name,
                     detail="VOD Lookahead ready (live audio off)",
                 )
-                await self._broadcast(self._last_status.model_dump_json())
+                self._broadcast_now(self._last_status.model_dump_json())
+
+    def _enqueue_to_client(self, client: _WsClientSession, payload: str) -> None:
+        if client.ws.closed:
+            self._clients.pop(client.client_id, None)
+            return
+        try:
+            client.send_queue.put_nowait(payload)
+        except asyncio.QueueFull:
+            self._clients.pop(client.client_id, None)
+            loop = self._loop
+            if loop is not None and not loop.is_closed():
+                loop.create_task(self._close_slow_client(client))
+
+    async def _close_slow_client(self, client: _WsClientSession) -> None:
+        with contextlib.suppress(Exception):
+            await client.ws.close(code=1008, message=b"Slow consumer")
+
+    def _broadcast_now(self, payload: str) -> None:
+        for client in list(self._clients.values()):
+            self._enqueue_to_client(client, payload)
+
+    def _enqueue_to_client_id(self, client_id: str, payload: str) -> None:
+        client = self._clients.get(client_id)
+        if client is not None:
+            self._enqueue_to_client(client, payload)
 
     def _schedule_broadcast(self, payload: str) -> None:
         loop = self._loop
         if loop is not None and not loop.is_closed():
-            loop.call_soon_threadsafe(asyncio.create_task, self._broadcast(payload))
+            loop.call_soon_threadsafe(self._broadcast_now, payload)
+
+    def _schedule_client_message(self, client_id: str, payload: str) -> None:
+        loop = self._loop
+        if loop is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(self._enqueue_to_client_id, client_id, payload)
 
     def _handle_caption_threadsafe(self, event: CaptionEvent) -> None:
         if not self._enable_live_audio:
@@ -226,12 +298,23 @@ class AsrWebSocketServer:
         self._last_caption = event
         self._schedule_broadcast(event.model_dump_json())
 
-    def _handle_tab_caption_threadsafe(self, event: CaptionEvent) -> None:
-        if not self._tab_audio.is_active:
+    def _handle_client_tab_caption_threadsafe(
+        self,
+        client_id: str,
+        event: CaptionEvent,
+    ) -> None:
+        client = self._clients.get(client_id)
+        if client is None or client.tab_audio is None or not client.tab_audio.is_active:
             return
         self._seq += 1
-        self._last_caption = event
-        self._schedule_broadcast(event.model_dump_json())
+        self._schedule_client_message(client_id, event.model_dump_json())
+
+    def _handle_client_tab_status_threadsafe(
+        self,
+        client_id: str,
+        event: StatusEvent,
+    ) -> None:
+        self._schedule_client_message(client_id, event.model_dump_json())
 
     def _handle_status_threadsafe(self, event: StatusEvent) -> None:
         self._last_status = event
@@ -245,33 +328,49 @@ class AsrWebSocketServer:
         self._last_lookahead_status = event
         self._schedule_broadcast(event.model_dump_json())
 
-    async def _broadcast(self, payload: str) -> None:
-        if not self._clients:
-            return
-        stale: list[web.WebSocketResponse] = []
-        for client in list(self._clients):
-            try:
-                await client.send_str(payload)
-            except Exception:
-                stale.append(client)
-        for client in stale:
-            self._clients.discard(client)
-
     def _effective_port(self, request: web.Request) -> int:
+        transport = request.transport
+        if transport is not None:
+            sockname: Any = transport.get_extra_info("sockname")
+            if isinstance(sockname, tuple):
+                sock_tuple = cast(tuple[Any, ...], sockname)
+                if len(sock_tuple) >= 2:
+                    try:
+                        bound = int(sock_tuple[1])
+                        if bound > 0:
+                            return bound
+                    except (TypeError, ValueError):
+                        pass
         if self._port > 0:
             return self._port
         return int(request.url.port or 0)
 
+    def _health_payload(self) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "service": "pinyin-stream-sidecar",
+            "version": SIDECAR_VERSION,
+            "schema_version": SCHEMA_VERSION,
+            "auth_required": self._auth_token is not None,
+            "models_ready": self._models_ready(),
+            "active_ws_clients": len(self._clients),
+        }
+
+    async def _handle_health(self, _request: web.Request) -> web.Response:
+        return web.json_response(self._health_payload())
+
     async def _handle_root(self, request: web.Request) -> web.StreamResponse:
         if request.headers.get("Upgrade", "").lower() == "websocket":
             return await self._handle_ws(request)
+        return web.json_response(self._health_payload())
+
+    async def _handle_issue_ws_ticket(self, _request: web.Request) -> web.Response:
+        ticket, expires_in_sec = self._ws_tickets.issue()
         return web.json_response(
             {
                 "ok": True,
-                "service": "pinyin-stream-sidecar",
-                "host": self._host,
-                "port": self._effective_port(request),
-                "auth_required": self._auth_token is not None,
+                "ticket": ticket,
+                "expires_in_sec": expires_in_sec,
             }
         )
 
@@ -292,7 +391,7 @@ class AsrWebSocketServer:
                 "audio_filter": self._audio_filter,
                 "live_mode": self._live_mode,
                 "live_audio_enabled": self._enable_live_audio,
-                "tab_audio_active": self._tab_audio.is_active,
+                "tab_audio_active": self.tab_audio_active,
             }
         )
 
@@ -332,13 +431,6 @@ class AsrWebSocketServer:
             }
         )
 
-    async def _handle_setup(self, _request: web.Request) -> web.Response:
-        return web.Response(
-            text=render_setup_html(),
-            content_type="text/html",
-            charset="utf-8",
-        )
-
     async def _handle_setup_status(self, request: web.Request) -> web.Response:
         payload = await asyncio.to_thread(
             build_setup_status,
@@ -354,16 +446,9 @@ class AsrWebSocketServer:
             ko_entries=self._ko_dictionary.entry_count,
             extension_connected_clients=len(self._clients),
             anki_url=self._anki_url,
+            version=SIDECAR_VERSION,
         )
         return web.json_response(payload)
-
-    async def _handle_register_browsers(self, _request: web.Request) -> web.Response:
-        project_root = Path(__file__).resolve().parent.parent.parent
-        try:
-            result = await asyncio.to_thread(register_firefox_native_host, project_root)
-        except (OSError, ValueError) as exc:
-            return web.json_response({"ok": False, "error": str(exc)}, status=500)
-        return web.json_response(result)
 
     async def _handle_post_clip(self, request: web.Request) -> web.Response:
         try:
@@ -406,7 +491,22 @@ class AsrWebSocketServer:
             }
         )
 
-    async def _handle_ws_message(self, ws: web.WebSocketResponse, raw: str) -> None:
+    def _ensure_client_tab_audio(self, client: _WsClientSession) -> TabAudioPipeline:
+        if client.tab_audio is None:
+            cid = client.client_id
+            client.tab_audio = TabAudioPipeline(
+                models_root=self._models_root,
+                on_caption=lambda ev, _cid=cid: self._handle_client_tab_caption_threadsafe(
+                    _cid, ev
+                ),
+                on_status=lambda ev, _cid=cid: self._handle_client_tab_status_threadsafe(
+                    _cid, ev
+                ),
+                decoder=self._tab_audio_decoder,
+            )
+        return client.tab_audio
+
+    async def _handle_ws_message(self, client: _WsClientSession, raw: str) -> None:
         try:
             parsed: Any = json.loads(raw)
         except json.JSONDecodeError:
@@ -416,12 +516,33 @@ class AsrWebSocketServer:
 
         data = cast(dict[str, Any], parsed)
         msg_type = data.get("type")
-        if msg_type == "sync_playback":
+        if msg_type == "hello":
+            try:
+                hello_cmd = HelloCommand.model_validate(data)
+            except ValidationError:
+                return
+            client.tab_id = hello_cmd.tab_id
+            client.frame_id = hello_cmd.frame_id
+            client.session_id = hello_cmd.session_id
+            self._enqueue_to_client(
+                client,
+                json.dumps(
+                    {
+                        "type": "hello_ack",
+                        "client_id": client.client_id,
+                        "tab_id": client.tab_id,
+                        "frame_id": client.frame_id,
+                        "session_id": client.session_id,
+                    },
+                    ensure_ascii=False,
+                ),
+            )
+        elif msg_type == "sync_playback":
             try:
                 cmd = SyncPlaybackCommand.model_validate(data)
             except ValidationError:
                 return
-            self._lookahead.sync_playback(cmd)
+            await asyncio.to_thread(self._lookahead.sync_playback, cmd)
         elif msg_type == "set_live_audio":
             try:
                 live_cmd = SetLiveAudioCommand.model_validate(data)
@@ -433,18 +554,22 @@ class AsrWebSocketServer:
                 tab_cmd = TabAudioControlCommand.model_validate(data)
             except ValidationError:
                 return
+            if tab_cmd.session_id is not None:
+                client.session_id = tab_cmd.session_id
             if tab_cmd.active:
-                self._tab_audio.start(
+                pipeline = self._ensure_client_tab_audio(client)
+                pipeline.start(
                     language=tab_cmd.language,
                     sample_rate=tab_cmd.sample_rate,
                 )
-            else:
-                await asyncio.to_thread(self._tab_audio.stop)
+            elif client.tab_audio is not None:
+                await asyncio.to_thread(client.tab_audio.stop)
         elif msg_type == "save_clip":
             try:
                 clip_cmd = SaveClipWsCommand.model_validate(data)
             except ValidationError as exc:
-                await ws.send_str(
+                self._enqueue_to_client(
+                    client,
                     json.dumps(
                         {
                             "type": "clip_result",
@@ -453,13 +578,14 @@ class AsrWebSocketServer:
                             "error": str(exc),
                         },
                         ensure_ascii=False,
-                    )
+                    ),
                 )
                 return
             try:
                 result = await asyncio.to_thread(self._clipper.save_clip, clip_cmd.payload)
             except (sqlite3.IntegrityError, ValueError) as exc:
-                await ws.send_str(
+                self._enqueue_to_client(
+                    client,
                     json.dumps(
                         {
                             "type": "clip_result",
@@ -468,10 +594,11 @@ class AsrWebSocketServer:
                             "error": str(exc),
                         },
                         ensure_ascii=False,
-                    )
+                    ),
                 )
                 return
-            await ws.send_str(
+            self._enqueue_to_client(
+                client,
                 json.dumps(
                     {
                         "type": "clip_result",
@@ -479,40 +606,75 @@ class AsrWebSocketServer:
                         **result.model_dump(),
                     },
                     ensure_ascii=False,
-                )
+                ),
             )
+
+    async def _client_sender_loop(self, client: _WsClientSession) -> None:
+        try:
+            while not client.ws.closed:
+                payload = await client.send_queue.get()
+                await client.ws.send_str(payload)
+        except (asyncio.CancelledError, ConnectionResetError, RuntimeError):
+            return
+        except Exception:
+            self._clients.pop(client.client_id, None)
 
     async def _handle_ws(self, request: web.Request) -> web.WebSocketResponse:
         if self._loop is None or self._loop.is_closed():
             self._loop = asyncio.get_running_loop()
         ws = web.WebSocketResponse(heartbeat=30.0)
         await ws.prepare(request)
-        self._clients.add(ws)
+
+        client = _WsClientSession(
+            client_id=uuid.uuid4().hex,
+            ws=ws,
+            send_queue=asyncio.Queue(maxsize=MAX_CLIENT_QUEUE_SIZE),
+        )
+        sender_task = asyncio.create_task(self._client_sender_loop(client))
+        client.sender_task = sender_task
+        self._clients[client.client_id] = client
         print(f"[asr-sidecar] WS client connected (total={len(self._clients)})", flush=True)
         try:
-            await ws.send_str(self._last_status.model_dump_json())
-            await ws.send_str(self._last_lookahead_status.model_dump_json())
-            if self._last_caption is not None:
-                await ws.send_str(self._last_caption.model_dump_json())
+            self._enqueue_to_client(client, self._last_status.model_dump_json())
+            self._enqueue_to_client(client, self._last_lookahead_status.model_dump_json())
+            if self._enable_live_audio and self._last_caption is not None:
+                self._enqueue_to_client(client, self._last_caption.model_dump_json())
 
             async for msg in ws:
                 if msg.type == WSMsgType.TEXT:
-                    await self._handle_ws_message(ws, str(msg.data))
+                    await self._handle_ws_message(client, str(msg.data))
                 elif msg.type == WSMsgType.BINARY:
-                    if isinstance(msg.data, (bytes, bytearray)):
-                        self._tab_audio.feed_pcm16(bytes(msg.data))
+                    if (
+                        isinstance(msg.data, (bytes, bytearray))
+                        and client.tab_audio is not None
+                    ):
+                        client.tab_audio.feed_pcm16(bytes(msg.data))
                 elif msg.type == WSMsgType.ERROR:
                     break
         finally:
-            self._clients.discard(ws)
-            if not self._clients and self._tab_audio.is_active:
-                await asyncio.to_thread(self._tab_audio.stop)
-            print(f"[asr-sidecar] WS client disconnected (total={len(self._clients)})", flush=True)
+            self._clients.pop(client.client_id, None)
+            if client.tab_audio is not None and client.tab_audio.is_active:
+                await asyncio.to_thread(client.tab_audio.stop)
+            sender_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sender_task
+            print(
+                f"[asr-sidecar] WS client disconnected (total={len(self._clients)})",
+                flush=True,
+            )
         return ws
 
     async def _on_app_cleanup(self, _app: web.Application) -> None:
-        if self._tab_audio.is_active:
-            await asyncio.to_thread(self._tab_audio.stop)
+        for client in list(self._clients.values()):
+            if client.tab_audio is not None and client.tab_audio.is_active:
+                await asyncio.to_thread(client.tab_audio.stop)
+            if client.sender_task is not None:
+                client.sender_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await client.sender_task
+            with contextlib.suppress(Exception):
+                await client.ws.close()
+        self._clients.clear()
 
     def build_app(self) -> web.Application:
         @web.middleware
@@ -521,6 +683,18 @@ class AsrWebSocketServer:
             handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
         ) -> web.StreamResponse:
             effective_port = self._effective_port(request)
+            host_header = request.headers.get("Host")
+            if not is_allowed_host_header(
+                host_header,
+                bind_host=self._host,
+                port=effective_port,
+            ):
+                return web.json_response(
+                    {"ok": False, "error": "Host header not allowed"},
+                    status=403,
+                    headers={"Cache-Control": "no-store"},
+                )
+
             origin = request.headers.get("Origin")
             if origin is not None and origin != "" and not is_allowed_origin(
                 origin,
@@ -544,27 +718,35 @@ class AsrWebSocketServer:
 
             is_ws_upgrade = request.headers.get("Upgrade", "").lower() == "websocket"
             is_public_health = (
-                request.method == "GET" and request.path == "/" and not is_ws_upgrade
+                request.method == "GET"
+                and request.path in ("/health", "/")
+                and not is_ws_upgrade
             )
             if not is_public_health and self._auth_token is not None:
                 auth_header = request.headers.get("Authorization")
-                query_token = request.query.get("token")
-                if not verify_bearer_token(self._auth_token, auth_header, query_token):
-                    return web.json_response(
-                        {"ok": False, "error": "Unauthorized"},
-                        status=401,
-                        headers={**cors_headers, "WWW-Authenticate": "Bearer"},
-                    )
-
-            if request.path == "/api/setup/register-browsers" and not is_setup_privileged_origin(
-                origin,
-                port=effective_port,
-            ):
-                return web.json_response(
-                    {"ok": False, "error": "Origin not allowed for browser registration"},
-                    status=403,
-                    headers={"Cache-Control": "no-store"},
-                )
+                if is_ws_upgrade and request.path in ("/ws", "/"):
+                    if not verify_bearer_token(self._auth_token, auth_header):
+                        ticket = request.query.get("ticket")
+                        if ticket is not None:
+                            if not self._ws_tickets.consume(ticket):
+                                return web.json_response(
+                                    {"ok": False, "error": "Invalid or expired WebSocket ticket"},
+                                    status=403,
+                                    headers=cors_headers,
+                                )
+                        else:
+                            return web.json_response(
+                                {"ok": False, "error": "Unauthorized"},
+                                status=401,
+                                headers={**cors_headers, "WWW-Authenticate": "Bearer"},
+                            )
+                else:
+                    if not verify_bearer_token(self._auth_token, auth_header):
+                        return web.json_response(
+                            {"ok": False, "error": "Unauthorized"},
+                            status=401,
+                            headers={**cors_headers, "WWW-Authenticate": "Bearer"},
+                        )
 
             try:
                 response = await handler(request)
@@ -583,13 +765,13 @@ class AsrWebSocketServer:
         )
         app.on_cleanup.append(self._on_app_cleanup)
         app.router.add_get("/", self._handle_root)
+        app.router.add_get("/health", self._handle_health)
         app.router.add_get("/ws", self._handle_ws)
+        app.router.add_post("/api/auth/ws-ticket", self._handle_issue_ws_ticket)
         app.router.add_get("/state", self._handle_state)
         app.router.add_get("/languages", self._handle_languages)
         app.router.add_get("/dict", self._handle_dict)
-        app.router.add_get("/setup", self._handle_setup)
         app.router.add_get("/api/setup/status", self._handle_setup_status)
-        app.router.add_post("/api/setup/register-browsers", self._handle_register_browsers)
         app.router.add_post("/clip", self._handle_post_clip)
         app.router.add_get("/clips", self._handle_get_clips)
         return app
@@ -616,26 +798,23 @@ class AsrWebSocketServer:
         lan_note = " (LAN/Tailscale enabled)" if not is_loopback_host(self._host) else ""
         print(
             f"[asr-sidecar] Server ready at ws://{self._host}:{self._port}{lan_note} "
-            f"(engine={self._engine_name}, live_mode={self._live_mode}, "
+            f"(v{SIDECAR_VERSION}, engine={self._engine_name}, live_mode={self._live_mode}, "
             f"live_audio={'on' if self._enable_live_audio else 'off'})",
             flush=True,
         )
         if self._auth_token is not None:
-            if self._auth_token_generated:
+            if self._auth_token_path is not None:
                 print(
-                    f"[asr-sidecar] Generated LAN bearer token: {self._auth_token}",
+                    f"[asr-sidecar] Bearer authentication enabled "
+                    f"(token file: {self._auth_token_path})",
                     flush=True,
                 )
             else:
-                print("[asr-sidecar] Bearer token authentication enabled.", flush=True)
+                print("[asr-sidecar] Bearer authentication enabled.", flush=True)
         try:
             await asyncio.Future()
         finally:
-            for client in list(self._clients):
-                await client.close()
-            self._clients.clear()
             await runner.cleanup()
-            self._tab_audio.stop()
             self._lookahead.stop()
             if self._live_audio_running:
                 self._engine.stop()

@@ -58,12 +58,16 @@ export function extractEpisodeNumberFromUrl(rawUrl: string): number | null {
 export function buildEpisodeKey(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
+    const normalizedOrigin =
+      parsed.origin !== "null"
+        ? parsed.origin.toLowerCase()
+        : `${parsed.protocol.toLowerCase()}//${parsed.host.toLowerCase()}`;
     const id = parsed.searchParams.get("id") ?? "";
     const ep = parsed.searchParams.get("ep") ?? "";
     const videoId = parsed.searchParams.get("v") ?? "";
     const pageNum = parsed.searchParams.get("p") ?? "";
     const normalizedPath = parsed.pathname.replace(/\/+$/, "").toLowerCase();
-    let key = `${normalizedPath}|id=${id}|ep=${ep}`;
+    let key = `${normalizedOrigin}${normalizedPath}|id=${id}|ep=${ep}`;
     if (videoId.length > 0) {
       key += `|v=${videoId}`;
     }

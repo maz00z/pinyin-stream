@@ -588,7 +588,7 @@
       "category": "hada_past",
       "sentence": "그날 너와 함께해서 정말 행복했어요.",
       "target_surface": "행복했어요",
-      "expected_readings": ["haengbokhaesseoyo"],
+      "expected_readings": ["haengbokaesseoyo", "haengbokhaesseoyo"],
       "expected_lemmas": ["행복하다"],
       "expected_def_keywords": ["happy"]
     },

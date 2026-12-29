@@ -4,10 +4,11 @@ import importlib
 import re
 import threading
 import time
+import unicodedata
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .protocol import DictSegment
 
@@ -454,6 +455,10 @@ _FALLBACK_KO_ROWS: tuple[tuple[str, tuple[str, ...], int], ...] = (
 _TOPIK_LEVELS: dict[str, int] = {surface: level for surface, _, level in _FALLBACK_KO_ROWS}
 
 
+def fallback_korean_keys() -> frozenset[str]:
+    return frozenset(surface for surface, _, _ in _FALLBACK_KO_ROWS)
+
+
 def _decompose_syllable(ch: str) -> tuple[int, int, int] | None:
     cp = ord(ch)
     if _HANGUL_BASE <= cp <= _HANGUL_END:
@@ -469,42 +474,145 @@ def _compose_syllable(lead: int, medial: int, tail: int) -> str:
     return chr(_HANGUL_BASE + lead * _MEDIAL_FINAL + medial * _FINAL_COUNT + tail)
 
 
+_H_CODA_ASPIRATION_MAP: dict[int, int] = {
+    0: 15,
+    3: 16,
+    12: 14,
+}
+
+_H_CODA_RESIDUAL: dict[int, int] = {
+    27: 0,
+    6: 4,
+    15: 8,
+}
+
+_OBSTRUENT_BEFORE_H_MAP: dict[int, tuple[int, int]] = {
+    1: (0, 15),
+    2: (0, 15),
+    24: (0, 15),
+    9: (8, 15),
+    7: (0, 16),
+    19: (0, 16),
+    20: (0, 16),
+    25: (0, 16),
+    22: (0, 14),
+    23: (0, 14),
+    5: (4, 14),
+    17: (0, 17),
+    26: (0, 17),
+    11: (8, 17),
+}
+
+_NASALIZE_VELAR: frozenset[int] = frozenset({1, 2, 3, 9, 24})
+_NASALIZE_CORONAL: frozenset[int] = frozenset({7, 19, 20, 22, 23, 25, 27})
+_NASALIZE_LABIAL: frozenset[int] = frozenset({14, 17, 18, 26})
+
+
+def _apply_hangul_phonology(syllables: list[list[int]]) -> str:
+    n = len(syllables)
+    for idx in range(n - 1):
+        prev = syllables[idx]
+        nxt = syllables[idx + 1]
+        tail = prev[2]
+        lead = nxt[0]
+        medial = nxt[1]
+
+        if lead == 11 and medial == 20:
+            if tail == 7:
+                prev[2] = 0
+                nxt[0] = 12
+                continue
+            if tail == 25:
+                prev[2] = 0
+                nxt[0] = 14
+                continue
+            if tail == 13:
+                prev[2] = 8
+                nxt[0] = 14
+                continue
+
+        if tail == 7 and lead == 18 and medial == 20:
+            prev[2] = 0
+            nxt[0] = 14
+            continue
+
+        if tail in _H_CODA_RESIDUAL and lead in _H_CODA_ASPIRATION_MAP:
+            prev[2] = _H_CODA_RESIDUAL[tail]
+            nxt[0] = _H_CODA_ASPIRATION_MAP[lead]
+            continue
+
+        if lead == 18 and tail in _OBSTRUENT_BEFORE_H_MAP:
+            new_tail, new_lead = _OBSTRUENT_BEFORE_H_MAP[tail]
+            prev[2] = new_tail
+            nxt[0] = new_lead
+            continue
+
+        if lead in (2, 6):
+            if tail in _NASALIZE_VELAR:
+                prev[2] = 21
+            elif tail in _NASALIZE_CORONAL:
+                prev[2] = 4
+            elif tail in _NASALIZE_LABIAL:
+                prev[2] = 16
+        elif lead == 5:
+            if tail in (16, 21):
+                nxt[0] = 2
+            elif tail in (1, 2, 24):
+                prev[2] = 21
+                nxt[0] = 2
+            elif tail in (17, 26):
+                prev[2] = 16
+                nxt[0] = 2
+
+    out: list[str] = []
+    for idx, (lead, medial, tail) in enumerate(syllables):
+        prev_syl = syllables[idx - 1] if idx > 0 else None
+        next_syl = syllables[idx + 1] if idx + 1 < n else None
+
+        if (
+            prev_syl is not None
+            and prev_syl[2] in (4, 8)
+            and lead == 5
+        ) or (
+            prev_syl is not None
+            and prev_syl[2] == 8
+            and lead == 2
+        ):
+            onset = "l"
+        else:
+            onset = _INITIALS[lead]
+
+        if tail == 4 and next_syl is not None and next_syl[0] == 5:
+            coda = "l"
+        elif tail != 0 and next_syl is not None and next_syl[0] == 11:
+            coda = _FINALS_LIAISON[tail]
+        else:
+            coda = _FINALS_DEFAULT[tail]
+
+        out.append(onset + _MEDIALS[medial] + coda)
+    return "".join(out)
+
+
 def romanize_korean(text: str) -> str:
     if not text:
         return ""
 
+    normalized = unicodedata.normalize("NFC", text)
     out: list[str] = []
-    n = len(text)
-    for idx, ch in enumerate(text):
+    run: list[list[int]] = []
+
+    def _flush_run() -> None:
+        if run:
+            out.append(_apply_hangul_phonology(run))
+            run.clear()
+
+    for ch in normalized:
         parts = _decompose_syllable(ch)
         if parts is not None:
-            lead, medial, tail = parts
-            prev_parts = _decompose_syllable(text[idx - 1]) if idx > 0 else None
-            next_parts = _decompose_syllable(text[idx + 1]) if idx + 1 < n else None
-
-            if (
-                prev_parts is not None
-                and prev_parts[2] in (4, 8)
-                and lead == 5
-            ) or (
-                prev_parts is not None
-                and prev_parts[2] == 8
-                and lead == 2
-            ):
-                onset = "l"
-            else:
-                onset = _INITIALS[lead]
-
-            if tail == 4 and next_parts is not None and next_parts[0] == 5:
-                coda = "l"
-            elif tail != 0 and next_parts is not None and next_parts[0] == 11:
-                coda = _FINALS_LIAISON[tail]
-            else:
-                coda = _FINALS_DEFAULT[tail]
-
-            out.append(onset + _MEDIALS[medial] + coda)
+            run.append([parts[0], parts[1], parts[2]])
             continue
 
+        _flush_run()
         mapped = _COMPAT_JAMO_MAP.get(ch)
         if mapped is not None:
             out.append(mapped)
@@ -522,6 +630,7 @@ def romanize_korean(text: str) -> str:
         else:
             out.append(ch)
 
+    _flush_run()
     return "".join(out)
 
 
@@ -654,7 +763,7 @@ def parse_kengdic_lines(
 
         if len(parts) <= max(surface_col, gloss_col):
             continue
-        surface = parts[surface_col].strip()
+        surface = unicodedata.normalize("NFC", parts[surface_col].strip())
         gloss = parts[gloss_col].strip()
         if not surface or not gloss or gloss == "NULL":
             continue
@@ -723,14 +832,24 @@ def _extract_kiwi_lemmas(tokens: list[Any], word: str) -> list[str]:
 
 
 class KoreanDictionary:
-    def __init__(self, models_root: Path, auto_download: bool = True) -> None:
+    def __init__(
+        self,
+        models_root: Path,
+        auto_download: bool = True,
+        disable_fallback: bool = False,
+        analyzer_mode: Literal["modern", "legacy"] = "modern",
+    ) -> None:
         self._tsv_path = models_root / "kengdic.tsv"
         self._auto_download = auto_download
+        self._disable_fallback = disable_fallback
+        self._analyzer_mode: Literal["modern", "legacy"] = analyzer_mode
         self._lock = threading.RLock()
         self._kiwi_lock = threading.Lock()
         self._kiwi: Any | None = None
         self._kiwi_init_attempted = False
-        self._entries: dict[str, KoreanEntry] = _build_fallback_entries()
+        self._entries: dict[str, KoreanEntry] = (
+            {} if disable_fallback else _build_fallback_entries()
+        )
         self._ready = False
         self._loading = False
         self._thread: threading.Thread | None = None
@@ -742,7 +861,7 @@ class KoreanDictionary:
 
     @property
     def has_fallback(self) -> bool:
-        return True
+        return not self._disable_fallback
 
     @property
     def entry_count(self) -> int:
@@ -750,6 +869,8 @@ class KoreanDictionary:
             return len(self._entries)
 
     def _ensure_kiwi(self) -> Any | None:
+        if self._analyzer_mode == "legacy":
+            return None
         with self._kiwi_lock:
             if not self._kiwi_init_attempted:
                 self._kiwi_init_attempted = True
@@ -762,6 +883,8 @@ class KoreanDictionary:
 
     @property
     def backend_name(self) -> str:
+        if self._analyzer_mode == "legacy":
+            return "regex-stemmer+kengdic"
         return (
             "kiwipiepy+kengdic"
             if self._ensure_kiwi() is not None
@@ -775,7 +898,7 @@ class KoreanDictionary:
         added = 0
         with self._kiwi_lock:
             for raw_term in terms:
-                term = raw_term.strip()
+                term = unicodedata.normalize("NFC", raw_term.strip())
                 if not term:
                     continue
                 try:
@@ -787,9 +910,10 @@ class KoreanDictionary:
 
     def load_from_lines(self, lines: list[str] | tuple[str, ...], mark_ready: bool = True) -> int:
         parsed = parse_kengdic_lines(lines)
-        fallback = _build_fallback_entries()
         merged = dict(parsed)
-        merged.update(fallback)
+        if not self._disable_fallback:
+            for key, entry in _build_fallback_entries().items():
+                merged.setdefault(key, entry)
         with self._lock:
             self._entries = merged
             if mark_ready:
@@ -887,15 +1011,16 @@ class KoreanDictionary:
                 )
                 continue
 
-            rr = romanize_korean(token)
-            entry = entries.get(token)
+            norm_token = unicodedata.normalize("NFC", token)
+            rr = romanize_korean(norm_token)
+            entry = entries.get(norm_token)
             lemma: str | None = None
             if entry is None:
                 kiwi = self._ensure_kiwi()
                 if kiwi is not None:
                     with self._kiwi_lock:
-                        kiwi_tokens: list[Any] = list(kiwi.tokenize(token))
-                    kiwi_candidates = _extract_kiwi_lemmas(kiwi_tokens, token)
+                        kiwi_tokens: list[Any] = list(kiwi.tokenize(norm_token))
+                    kiwi_candidates = _extract_kiwi_lemmas(kiwi_tokens, norm_token)
                     for candidate in kiwi_candidates:
                         found = entries.get(candidate)
                         if found is not None:
@@ -905,7 +1030,7 @@ class KoreanDictionary:
                     if entry is None and kiwi_candidates:
                         lemma = kiwi_candidates[0]
                 if entry is None:
-                    for candidate in deinflect_korean(token):
+                    for candidate in deinflect_korean(norm_token):
                         found = entries.get(candidate)
                         if found is not None:
                             entry = found
@@ -916,7 +1041,7 @@ class KoreanDictionary:
             topik = (
                 entry.topik
                 if entry is not None and entry.topik is not None
-                else _TOPIK_LEVELS.get(lemma or token)
+                else _TOPIK_LEVELS.get(lemma or norm_token)
             )
             level_label = f"TOPIK {topik}" if topik is not None else None
             segments.append(

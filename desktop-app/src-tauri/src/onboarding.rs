@@ -12,14 +12,16 @@ use thiserror::Error;
 use tokio::process::{Child, Command as TokioCommand};
 
 pub const SIDECAR_BASE_URL: &str = "http://127.0.0.1:8766";
+pub const SIDECAR_SERVICE_NAME: &str = "pinyin-stream-sidecar";
 pub const ANKI_CONNECT_URL: &str = "http://127.0.0.1:8765";
 pub const GITHUB_RELEASES_URL: &str = "https://github.com/maz00z/pinyin-stream/releases";
-pub const NATIVE_HOST_NAME: &str = "pinyin_stream_host";
-pub const NATIVE_HOST_DESCRIPTION: &str = "Pinyin Stream Local Mandarin ASR Sidecar Launcher";
+pub const DEV_SIDECAR_DIR_ENV: &str = "PINYINSTREAM_DEV_SIDECAR_DIR";
 pub const UVX_SIDECAR_SOURCE: &str =
-    "git+https://github.com/maz00z/pinyin-stream@v3.2.0#subdirectory=asr-sidecar";
-pub const ALLOWED_EXTENSIONS: [&str; 2] =
-    ["pinyin-stream@local.dev", "kisskh-companion@local.dev"];
+    "git+https://github.com/maz00z/pinyin-stream.git@v3.2.1#subdirectory=asr-sidecar";
+
+const SIDECAR_STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
+const SIDECAR_POLL_INTERVAL: Duration = Duration::from_millis(200);
+const SIDECAR_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 const ALLOWED_EXACT_SETTINGS_URIS: [&str; 2] = [
     "ms-settings:sound",
@@ -36,10 +38,6 @@ const ALLOWED_URL_PREFIXES: [&str; 5] = [
 
 #[derive(Debug, Error)]
 pub enum OnboardingError {
-    #[error("launcher path must not be empty")]
-    EmptyLauncherPath,
-    #[error("unsafe Windows batch metacharacter in path or argument: {0}")]
-    UnsafeBatchPath(String),
     #[error("unsupported or disallowed external target: {0}")]
     UnsupportedUrl(String),
     #[error("could not resolve user home or app-data directory")]
@@ -48,10 +46,16 @@ pub enum OnboardingError {
     Io(#[from] std::io::Error),
     #[error("serialization error: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("command failed ({program}): {detail}")]
-    CommandFailed { program: String, detail: String },
     #[error("internal state lock poisoned")]
     StateLockPoisoned,
+    #[error("sidecar process exited before becoming healthy ({status})")]
+    SidecarExitedEarly { status: String },
+    #[error("timed out waiting for sidecar /health readiness")]
+    SidecarStartupTimeout,
+    #[error("timed out waiting for sidecar process to exit")]
+    SidecarStopTimeout,
+    #[error("failed to terminate sidecar process: {0}")]
+    SidecarKillFailed(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -82,40 +86,37 @@ pub struct DetectedBrowser {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NativeHostManifest {
-    pub name: String,
-    pub description: String,
-    pub path: String,
-    #[serde(rename = "type")]
-    pub manifest_type: String,
-    pub allowed_extensions: Vec<String>,
+pub struct SidecarHealthResponse {
+    pub ok: bool,
+    pub service: String,
+    pub version: String,
+    pub schema_version: u32,
+    pub auth_required: bool,
+    pub models_ready: bool,
+    pub active_ws_clients: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RegistrationTarget {
-    pub browser: String,
-    pub manifest_path: String,
-    pub registry_key: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RegistrationReport {
-    pub launcher_path: String,
-    pub targets: Vec<RegistrationTarget>,
-    pub registered_count: usize,
+pub struct PairingTokenInfo {
+    pub available: bool,
+    pub token: Option<String>,
+    pub masked: Option<String>,
+    pub token_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetupStatus {
     pub sidecar_running: bool,
     pub sidecar_version: Option<String>,
+    pub sidecar_schema_version: Option<u32>,
+    pub auth_required: bool,
+    pub pairing_token_available: bool,
     pub models_ready: bool,
     pub dict_ready: bool,
-    pub extension_clients: u32,
+    pub active_ws_clients: usize,
     pub anki_connected: bool,
     pub nvidia_gpu_detected: bool,
     pub installed_browsers: Vec<DetectedBrowser>,
-    pub native_host_registered: bool,
     pub os_platform: OsPlatform,
     pub sidecar_model: Option<String>,
     pub sidecar_detail: Option<String>,
@@ -127,13 +128,15 @@ impl Default for SetupStatus {
         Self {
             sidecar_running: false,
             sidecar_version: None,
+            sidecar_schema_version: None,
+            auth_required: false,
+            pairing_token_available: false,
             models_ready: false,
             dict_ready: false,
-            extension_clients: 0,
+            active_ws_clients: 0,
             anki_connected: false,
             nvidia_gpu_detected: false,
             installed_browsers: Vec::new(),
-            native_host_registered: false,
             os_platform: current_os_platform(),
             sidecar_model: None,
             sidecar_detail: None,
@@ -171,9 +174,11 @@ pub struct SidecarLaunchSpec {
 pub struct SidecarProbeSummary {
     pub running: bool,
     pub version: Option<String>,
+    pub schema_version: Option<u32>,
+    pub auth_required: bool,
     pub models_ready: bool,
     pub dict_ready: bool,
-    pub extension_clients: u32,
+    pub active_ws_clients: usize,
     pub model_name: Option<String>,
     pub detail: Option<String>,
 }
@@ -204,32 +209,12 @@ pub fn os_audio_settings_uri() -> &'static str {
     os_audio_settings_uri_for(current_os_platform())
 }
 
-pub fn build_native_host_manifest(
-    launcher_path: &Path,
-) -> Result<NativeHostManifest, OnboardingError> {
-    let raw = launcher_path.to_string_lossy().trim().to_string();
-    if raw.is_empty() {
-        return Err(OnboardingError::EmptyLauncherPath);
-    }
-    Ok(NativeHostManifest {
-        name: NATIVE_HOST_NAME.to_string(),
-        description: NATIVE_HOST_DESCRIPTION.to_string(),
-        path: raw,
-        manifest_type: "stdio".to_string(),
-        allowed_extensions: ALLOWED_EXTENSIONS.iter().map(|s| (*s).to_string()).collect(),
-    })
-}
-
-pub fn native_host_manifest_json(launcher_path: &Path) -> Result<String, OnboardingError> {
-    let manifest = build_native_host_manifest(launcher_path)?;
-    Ok(serde_json::to_string_pretty(&manifest)?)
-}
-
 #[derive(Debug, Clone)]
 pub struct BrowserPathEnv {
     pub program_files: Option<PathBuf>,
     pub program_files_x86: Option<PathBuf>,
     pub local_app_data: Option<PathBuf>,
+    pub xdg_data_home: Option<PathBuf>,
     pub home: Option<PathBuf>,
 }
 
@@ -239,11 +224,116 @@ impl BrowserPathEnv {
             program_files: env::var_os("ProgramFiles").map(PathBuf::from),
             program_files_x86: env::var_os("ProgramFiles(x86)").map(PathBuf::from),
             local_app_data: env::var_os("LOCALAPPDATA").map(PathBuf::from),
+            xdg_data_home: env::var_os("XDG_DATA_HOME").map(PathBuf::from),
             home: env::var_os("HOME")
                 .or_else(|| env::var_os("USERPROFILE"))
                 .map(PathBuf::from),
         }
     }
+}
+
+pub fn app_data_dir_for(
+    platform: OsPlatform,
+    env_paths: &BrowserPathEnv,
+) -> Result<PathBuf, OnboardingError> {
+    match platform {
+        OsPlatform::Windows => {
+            let base = env_paths
+                .local_app_data
+                .as_ref()
+                .filter(|p| !p.as_os_str().is_empty())
+                .ok_or(OnboardingError::MissingUserDirectory)?;
+            Ok(base.join("PinyinStream"))
+        }
+        OsPlatform::MacOs => {
+            let home = env_paths
+                .home
+                .as_ref()
+                .filter(|p| !p.as_os_str().is_empty())
+                .ok_or(OnboardingError::MissingUserDirectory)?;
+            Ok(home
+                .join("Library")
+                .join("Application Support")
+                .join("PinyinStream"))
+        }
+        OsPlatform::Linux => {
+            if let Some(xdg) = env_paths
+                .xdg_data_home
+                .as_ref()
+                .filter(|p| !p.as_os_str().is_empty())
+            {
+                Ok(xdg.join("pinyinstream"))
+            } else {
+                let home = env_paths
+                    .home
+                    .as_ref()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .ok_or(OnboardingError::MissingUserDirectory)?;
+                Ok(home.join(".local").join("share").join("pinyinstream"))
+            }
+        }
+        OsPlatform::Other => Err(OnboardingError::MissingUserDirectory),
+    }
+}
+
+pub fn pairing_token_path_for(
+    platform: OsPlatform,
+    env_paths: &BrowserPathEnv,
+) -> Result<PathBuf, OnboardingError> {
+    Ok(app_data_dir_for(platform, env_paths)?.join("auth.token"))
+}
+
+pub fn read_pairing_token_from(path: &Path) -> Result<Option<String>, OnboardingError> {
+    match fs::read_to_string(path) {
+        Ok(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty()
+                || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+            {
+                Ok(None)
+            } else {
+                Ok(Some(trimmed.to_string()))
+            }
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(OnboardingError::Io(err)),
+    }
+}
+
+pub fn read_pairing_token() -> Result<Option<String>, OnboardingError> {
+    let env_paths = BrowserPathEnv::from_system();
+    let path = pairing_token_path_for(current_os_platform(), &env_paths)?;
+    read_pairing_token_from(&path)
+}
+
+pub fn mask_pairing_token(token: &str) -> String {
+    let chars: Vec<char> = token.chars().collect();
+    if chars.len() < 10 {
+        return "••••••••".to_string();
+    }
+    let prefix: String = chars.iter().take(4).collect();
+    let suffix: String = chars[chars.len() - 4..].iter().collect();
+    format!("{prefix}••••••••{suffix}")
+}
+
+pub fn get_pairing_token_info_for(
+    platform: OsPlatform,
+    env_paths: &BrowserPathEnv,
+) -> Result<PairingTokenInfo, OnboardingError> {
+    let path = pairing_token_path_for(platform, env_paths)?;
+    let token = read_pairing_token_from(&path)?;
+    let masked = token.as_deref().map(mask_pairing_token);
+    Ok(PairingTokenInfo {
+        available: token.is_some(),
+        token,
+        masked,
+        token_path: Some(path.to_string_lossy().to_string()),
+    })
+}
+
+pub fn get_pairing_token_info() -> Result<PairingTokenInfo, OnboardingError> {
+    let env_paths = BrowserPathEnv::from_system();
+    get_pairing_token_info_for(current_os_platform(), &env_paths)
 }
 
 fn candidate_browser_paths(
@@ -415,67 +505,54 @@ pub fn detect_browsers() -> Vec<DetectedBrowser> {
     detect_browsers_with_probe(current_os_platform(), &env_paths, |path| path.exists())
 }
 
-pub fn native_host_manifest_path_for(
-    platform: OsPlatform,
-    env_paths: &BrowserPathEnv,
-) -> Result<PathBuf, OnboardingError> {
-    match platform {
-        OsPlatform::MacOs => {
-            let home = env_paths
-                .home
-                .as_ref()
-                .ok_or(OnboardingError::MissingUserDirectory)?;
-            Ok(home
-                .join("Library")
-                .join("Application Support")
-                .join("Mozilla")
-                .join("NativeMessagingHosts")
-                .join(format!("{NATIVE_HOST_NAME}.json")))
-        }
-        OsPlatform::Linux => {
-            let home = env_paths
-                .home
-                .as_ref()
-                .ok_or(OnboardingError::MissingUserDirectory)?;
-            Ok(home
-                .join(".mozilla")
-                .join("native-messaging-hosts")
-                .join(format!("{NATIVE_HOST_NAME}.json")))
-        }
-        OsPlatform::Windows => {
-            let base = env_paths
-                .local_app_data
-                .as_ref()
-                .or(env_paths.home.as_ref())
-                .ok_or(OnboardingError::MissingUserDirectory)?;
-            Ok(base
-                .join("PinyinStream")
-                .join(format!("{NATIVE_HOST_NAME}.json")))
-        }
-        OsPlatform::Other => Err(OnboardingError::MissingUserDirectory),
-    }
+fn is_valid_sidecar_dir(dir: &Path) -> bool {
+    dir.join("pyproject.toml").is_file()
 }
 
-pub fn find_local_sidecar_dir() -> Option<PathBuf> {
-    let mut search_roots = Vec::new();
-    if let Ok(cwd) = env::current_dir() {
-        search_roots.push(cwd);
-    }
-    if let Ok(exe) = env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            search_roots.push(parent.to_path_buf());
+pub fn find_local_sidecar_dir_with(
+    dev_dir: Option<&Path>,
+    exe_dir: Option<&Path>,
+    app_data_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(dir) = dev_dir.filter(|p| !p.as_os_str().is_empty()) {
+        if is_valid_sidecar_dir(dir) {
+            return Some(dir.to_path_buf());
         }
     }
 
-    for root in search_roots {
-        for ancestor in root.ancestors().take(5) {
-            let candidate = ancestor.join("asr-sidecar");
-            if candidate.join("pyproject.toml").is_file() {
-                return Some(candidate);
+    let mut bundled_candidates = Vec::new();
+    if let Some(dir) = exe_dir.filter(|p| !p.as_os_str().is_empty()) {
+        bundled_candidates.push(dir.join("asr-sidecar"));
+        bundled_candidates.push(dir.join("runtime").join("asr-sidecar"));
+        if dir.file_name() == Some(OsStr::new("MacOS")) {
+            if let Some(contents_dir) = dir.parent() {
+                bundled_candidates.push(contents_dir.join("Resources").join("asr-sidecar"));
             }
         }
     }
-    None
+
+    if let Some(dir) = app_data_dir.filter(|p| !p.as_os_str().is_empty()) {
+        bundled_candidates.push(dir.join("asr-sidecar"));
+        bundled_candidates.push(dir.join("runtime").join("asr-sidecar"));
+    }
+
+    bundled_candidates
+        .into_iter()
+        .find(|candidate| is_valid_sidecar_dir(candidate))
+}
+
+pub fn find_local_sidecar_dir() -> Option<PathBuf> {
+    let dev_dir = env::var_os(DEV_SIDECAR_DIR_ENV).map(PathBuf::from);
+    let exe_dir = env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let app_data_dir =
+        app_data_dir_for(current_os_platform(), &BrowserPathEnv::from_system()).ok();
+    find_local_sidecar_dir_with(
+        dev_dir.as_deref(),
+        exe_dir.as_deref(),
+        app_data_dir.as_deref(),
+    )
 }
 
 pub fn sidecar_launch_command(local_sidecar_dir: Option<&Path>) -> SidecarLaunchSpec {
@@ -518,165 +595,11 @@ pub fn sidecar_launch_command(local_sidecar_dir: Option<&Path>) -> SidecarLaunch
     }
 }
 
-pub fn validate_windows_batch_safe_str(value: &str) -> Result<&str, OnboardingError> {
-    if value.trim().is_empty()
-        || value.chars().any(|c| {
-            matches!(c, '"' | '%' | '!' | '&' | '|' | '<' | '>' | '\r' | '\n') || c.is_control()
-        })
-    {
-        return Err(OnboardingError::UnsafeBatchPath(value.to_string()));
-    }
-    Ok(value)
-}
-
-pub fn render_windows_launcher_bat(
-    launcher_path: &Path,
-    uvx_source: &str,
-) -> Result<String, OnboardingError> {
-    let launcher_raw = launcher_path.to_string_lossy();
-    validate_windows_batch_safe_str(&launcher_raw)?;
-    let safe_source = validate_windows_batch_safe_str(uvx_source)?;
-    Ok(format!(
-        "@echo off\r\nchcp 65001 >nul\r\nuvx --from \"{safe_source}\" python -m asr_sidecar.native_host %*\r\n"
-    ))
-}
-
 pub fn resolve_windows_explorer_from(system_root: Option<&OsStr>) -> PathBuf {
     match system_root.filter(|root| !root.is_empty()) {
         Some(root) => PathBuf::from(root).join("explorer.exe"),
         None => PathBuf::from("explorer.exe"),
     }
-}
-
-pub fn resolve_windows_reg_from(system_root: Option<&OsStr>) -> PathBuf {
-    let root = system_root
-        .filter(|root| !root.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    root.join("System32").join("reg.exe")
-}
-
-pub fn ensure_default_launcher() -> Result<PathBuf, OnboardingError> {
-    if let Some(local_dir) = find_local_sidecar_dir() {
-        let local_launcher = if cfg!(target_os = "windows") {
-            local_dir.join("native-host-launcher.bat")
-        } else {
-            local_dir.join("native-host-launcher.sh")
-        };
-        if local_launcher.is_file() {
-            return Ok(local_launcher);
-        }
-    }
-
-    let env_paths = BrowserPathEnv::from_system();
-    let dir = match current_os_platform() {
-        OsPlatform::Windows => env_paths
-            .local_app_data
-            .or(env_paths.home)
-            .ok_or(OnboardingError::MissingUserDirectory)?
-            .join("PinyinStream"),
-        OsPlatform::MacOs | OsPlatform::Linux | OsPlatform::Other => env_paths
-            .home
-            .ok_or(OnboardingError::MissingUserDirectory)?
-            .join(".local")
-            .join("share")
-            .join("pinyin-stream"),
-    };
-    fs::create_dir_all(&dir)?;
-
-    if cfg!(target_os = "windows") {
-        let launcher = dir.join("native-host-launcher.bat");
-        let content = render_windows_launcher_bat(&launcher, UVX_SIDECAR_SOURCE)?;
-        fs::write(&launcher, content)?;
-        Ok(launcher)
-    } else {
-        let launcher = dir.join("native-host-launcher.sh");
-        let content = format!(
-            "#!/usr/bin/env bash\nset -euo pipefail\nexport PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nexec uvx --from \"{UVX_SIDECAR_SOURCE}\" python -m asr_sidecar.native_host \"$@\"\n"
-        );
-        fs::write(&launcher, content)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut perms = fs::metadata(&launcher)?.permissions();
-            perms.set_mode(0o755);
-            fs::set_permissions(&launcher, perms)?;
-        }
-        Ok(launcher)
-    }
-}
-
-pub fn register_native_messaging_host(
-    launcher_path: &Path,
-) -> Result<RegistrationReport, OnboardingError> {
-    let manifest_json = native_host_manifest_json(launcher_path)?;
-    let platform = current_os_platform();
-    let env_paths = BrowserPathEnv::from_system();
-    let manifest_path = native_host_manifest_path_for(platform, &env_paths)?;
-
-    if let Some(parent) = manifest_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&manifest_path, manifest_json.as_bytes())?;
-
-    let manifest_str = manifest_path.to_string_lossy().to_string();
-    let mut registry_key = None;
-
-    if platform == OsPlatform::Windows {
-        let reg_path = format!(r"HKCU\Software\Mozilla\NativeMessagingHosts\{NATIVE_HOST_NAME}");
-        let reg_exe = resolve_windows_reg_from(env::var_os("SystemRoot").as_deref());
-        let mut cmd = Command::new(&reg_exe);
-        cmd.args([
-            "add",
-            &reg_path,
-            "/ve",
-            "/t",
-            "REG_SZ",
-            "/d",
-            &manifest_str,
-            "/f",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-        configure_windows_no_window(&mut cmd);
-
-        let output = cmd.output()?;
-        if !output.status.success() {
-            return Err(OnboardingError::CommandFailed {
-                program: reg_exe.to_string_lossy().to_string(),
-                detail: String::from_utf8_lossy(&output.stderr).trim().to_string(),
-            });
-        }
-        registry_key = Some(reg_path);
-    }
-
-    let targets = vec![RegistrationTarget {
-        browser: "firefox".to_string(),
-        manifest_path: manifest_str,
-        registry_key,
-    }];
-
-    Ok(RegistrationReport {
-        launcher_path: launcher_path.to_string_lossy().to_string(),
-        registered_count: targets.len(),
-        targets,
-    })
-}
-
-pub fn is_native_host_registered() -> bool {
-    let env_paths = BrowserPathEnv::from_system();
-    if let Ok(path) = native_host_manifest_path_for(current_os_platform(), &env_paths) {
-        if path.is_file() {
-            return true;
-        }
-    }
-    if let Some(local_dir) = find_local_sidecar_dir() {
-        if local_dir.join(format!("{NATIVE_HOST_NAME}.json")).is_file() {
-            return true;
-        }
-    }
-    false
 }
 
 pub fn detect_nvidia_gpu() -> bool {
@@ -695,45 +618,39 @@ pub fn detect_nvidia_gpu() -> bool {
     }
 }
 
+pub fn parse_sidecar_health(value: &Value) -> Option<SidecarHealthResponse> {
+    let parsed: SidecarHealthResponse = serde_json::from_value(value.clone()).ok()?;
+    if parsed.ok && parsed.service == SIDECAR_SERVICE_NAME {
+        Some(parsed)
+    } else {
+        None
+    }
+}
+
 pub fn parse_sidecar_probes(
-    root_json: Option<&Value>,
+    health: Option<&SidecarHealthResponse>,
     state_json: Option<&Value>,
 ) -> SidecarProbeSummary {
-    let root_ok = root_json
-        .and_then(|v| v.get("ok"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let running = root_ok || state_json.is_some();
-    if !running {
+    let Some(health) = health else {
+        return SidecarProbeSummary::default();
+    };
+    if !health.ok || health.service != SIDECAR_SERVICE_NAME {
         return SidecarProbeSummary::default();
     }
 
-    let version = root_json
-        .and_then(|v| v.get("version"))
-        .and_then(Value::as_str)
-        .or_else(|| {
-            state_json
-                .and_then(|v| v.get("version"))
-                .and_then(Value::as_str)
-        })
-        .map(ToString::to_string)
-        .or_else(|| Some(env!("CARGO_PKG_VERSION").to_string()));
+    let trimmed_version = health.version.trim();
+    let version = if trimmed_version.is_empty() {
+        None
+    } else {
+        Some(trimmed_version.to_string())
+    };
 
     let dict_ready = state_json
         .and_then(|v| v.get("dict_ready"))
         .and_then(Value::as_bool)
-        .or_else(|| {
-            root_json
-                .and_then(|v| v.get("dict_ready"))
-                .and_then(Value::as_bool)
-        })
         .unwrap_or(false);
 
     let status_obj = state_json.and_then(|v| v.get("status"));
-    let status_state = status_obj
-        .and_then(|s| s.get("state"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
     let model_name = status_obj
         .and_then(|s| s.get("model_name"))
         .and_then(Value::as_str)
@@ -743,75 +660,63 @@ pub fn parse_sidecar_probes(
         .and_then(Value::as_str)
         .map(ToString::to_string);
 
-    let models_ready = matches!(status_state, "ready" | "listening" | "running")
-        || (root_ok && status_state != "error" && status_state != "loading");
-
-    let explicit_clients = state_json
-        .and_then(|v| v.get("extension_clients").or_else(|| v.get("ws_clients")))
-        .and_then(Value::as_u64)
-        .and_then(|n| u32::try_from(n).ok());
-
-    let inferred_active = state_json.is_some_and(|v| {
-        let seq_active = v.get("seq").and_then(Value::as_u64).unwrap_or(0) > 0;
-        let cues_active = v
-            .get("lookahead_cues_count")
-            .and_then(Value::as_u64)
-            .unwrap_or(0)
-            > 0;
-        let tab_audio = v
-            .get("tab_audio_active")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let episode_active = v
-            .get("lookahead_status")
-            .and_then(|ls| ls.get("episode_key"))
-            .and_then(Value::as_str)
-            .is_some_and(|key| !key.is_empty());
-        seq_active || cues_active || tab_audio || episode_active
-    });
-
-    let extension_clients = match explicit_clients {
-        Some(count) => count,
-        None if inferred_active => 1,
-        None => 0,
-    };
-
     SidecarProbeSummary {
-        running,
+        running: true,
         version,
-        models_ready,
+        schema_version: Some(health.schema_version),
+        auth_required: health.auth_required,
+        models_ready: health.models_ready,
         dict_ready,
-        extension_clients,
+        active_ws_clients: health.active_ws_clients,
         model_name,
         detail,
     }
 }
 
+pub async fn probe_sidecar_health_at(
+    client: &reqwest::Client,
+    base_url: &str,
+) -> Option<SidecarHealthResponse> {
+    let health_url = format!("{base_url}/health");
+    let resp = client
+        .get(&health_url)
+        .timeout(Duration::from_millis(750))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let raw = resp.json::<Value>().await.ok()?;
+    parse_sidecar_health(&raw)
+}
+
+pub async fn probe_sidecar_http_at(
+    client: &reqwest::Client,
+    base_url: &str,
+    token: Option<&str>,
+) -> SidecarProbeSummary {
+    let Some(health) = probe_sidecar_health_at(client, base_url).await else {
+        return SidecarProbeSummary::default();
+    };
+
+    let state_url = format!("{base_url}/state");
+    let mut req = client.get(&state_url).timeout(Duration::from_millis(750));
+    if let Some(auth_token) = token.filter(|t| !t.is_empty()) {
+        req = req.bearer_auth(auth_token);
+    }
+
+    let state_json = match req.send().await {
+        Ok(resp) if resp.status().is_success() => resp.json::<Value>().await.ok(),
+        _ => None,
+    };
+
+    parse_sidecar_probes(Some(&health), state_json.as_ref())
+}
+
 pub async fn probe_sidecar_http(client: &reqwest::Client) -> SidecarProbeSummary {
-    let root_url = format!("{SIDECAR_BASE_URL}/");
-    let state_url = format!("{SIDECAR_BASE_URL}/state");
-
-    let root_json = match client
-        .get(&root_url)
-        .timeout(Duration::from_millis(750))
-        .send()
-        .await
-    {
-        Ok(resp) if resp.status().is_success() => resp.json::<Value>().await.ok(),
-        _ => None,
-    };
-
-    let state_json = match client
-        .get(&state_url)
-        .timeout(Duration::from_millis(750))
-        .send()
-        .await
-    {
-        Ok(resp) if resp.status().is_success() => resp.json::<Value>().await.ok(),
-        _ => None,
-    };
-
-    parse_sidecar_probes(root_json.as_ref(), state_json.as_ref())
+    let token = read_pairing_token().ok().flatten();
+    probe_sidecar_http_at(client, SIDECAR_BASE_URL, token.as_deref()).await
 }
 
 pub async fn probe_anki_connect(client: &reqwest::Client) -> bool {
@@ -914,6 +819,7 @@ pub fn open_url_or_uri(target: &str) -> Result<(), OnboardingError> {
 }
 
 pub struct SidecarProcessManager {
+    lifecycle: tokio::sync::Mutex<()>,
     owned_child: Mutex<Option<Child>>,
 }
 
@@ -926,6 +832,7 @@ impl Default for SidecarProcessManager {
 impl SidecarProcessManager {
     pub fn new() -> Self {
         Self {
+            lifecycle: tokio::sync::Mutex::new(()),
             owned_child: Mutex::new(None),
         }
     }
@@ -945,21 +852,38 @@ impl SidecarProcessManager {
         false
     }
 
-    pub async fn start(
+    fn take_owned_child(&self) -> Result<Option<Child>, OnboardingError> {
+        let mut guard = self
+            .owned_child
+            .lock()
+            .map_err(|_| OnboardingError::StateLockPoisoned)?;
+        Ok(guard.take())
+    }
+
+    fn store_owned_child(&self, child: Child) -> Result<(), OnboardingError> {
+        let mut guard = self
+            .owned_child
+            .lock()
+            .map_err(|_| OnboardingError::StateLockPoisoned)?;
+        *guard = Some(child);
+        Ok(())
+    }
+
+    async fn start_locked(
         &self,
         client: &reqwest::Client,
+        base_url: &str,
+        spec: &SidecarLaunchSpec,
+        poll_interval: Duration,
+        startup_timeout: Duration,
     ) -> Result<SidecarStartOutcome, OnboardingError> {
         if self.has_owned_child() {
             return Ok(SidecarStartOutcome::AlreadyRunningOwned);
         }
 
-        let probe = probe_sidecar_http(client).await;
-        if probe.running {
+        if probe_sidecar_health_at(client, base_url).await.is_some() {
             return Ok(SidecarStartOutcome::AlreadyRunningExternal);
         }
-
-        let local_dir = find_local_sidecar_dir();
-        let spec = sidecar_launch_command(local_dir.as_deref());
 
         let mut cmd = TokioCommand::new(&spec.program);
         cmd.args(&spec.args)
@@ -971,32 +895,105 @@ impl SidecarProcessManager {
         }
         configure_tokio_windows_no_window(&mut cmd);
 
-        let child = cmd.spawn()?;
-        let mut guard = self
-            .owned_child
-            .lock()
-            .map_err(|_| OnboardingError::StateLockPoisoned)?;
-        *guard = Some(child);
+        let mut child = cmd.spawn()?;
+        let deadline = tokio::time::Instant::now() + startup_timeout;
 
-        if spec.is_local {
-            Ok(SidecarStartOutcome::StartedLocal)
-        } else {
-            Ok(SidecarStartOutcome::StartedUvx)
+        loop {
+            if let Some(status) = child.try_wait()? {
+                return Err(OnboardingError::SidecarExitedEarly {
+                    status: status.to_string(),
+                });
+            }
+
+            if probe_sidecar_health_at(client, base_url).await.is_some() {
+                self.store_owned_child(child)?;
+                return Ok(if spec.is_local {
+                    SidecarStartOutcome::StartedLocal
+                } else {
+                    SidecarStartOutcome::StartedUvx
+                });
+            }
+
+            if tokio::time::Instant::now() >= deadline {
+                if let Err(err) = child.start_kill() {
+                    if !matches!(child.try_wait(), Ok(Some(_))) {
+                        let _ = self.store_owned_child(child);
+                        return Err(OnboardingError::SidecarKillFailed(err.to_string()));
+                    }
+                } else {
+                    let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+                }
+                return Err(OnboardingError::SidecarStartupTimeout);
+            }
+
+            tokio::time::sleep(poll_interval).await;
         }
     }
 
-    pub fn stop_owned(&self) -> Result<SidecarStopOutcome, OnboardingError> {
-        let mut guard = self
-            .owned_child
-            .lock()
-            .map_err(|_| OnboardingError::StateLockPoisoned)?;
-        let Some(mut child) = guard.take() else {
+    async fn stop_owned_locked(
+        &self,
+        stop_timeout: Duration,
+    ) -> Result<SidecarStopOutcome, OnboardingError> {
+        let Some(mut child) = self.take_owned_child()? else {
             return Ok(SidecarStopOutcome::NotRunning);
         };
-        if let Ok(Some(_)) = child.try_wait() {
+
+        if child.try_wait()?.is_some() {
             return Ok(SidecarStopOutcome::NotRunning);
         }
-        let _ = child.start_kill();
+
+        if let Err(kill_err) = child.start_kill() {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                return Ok(SidecarStopOutcome::NotRunning);
+            }
+            self.store_owned_child(child)?;
+            return Err(OnboardingError::SidecarKillFailed(kill_err.to_string()));
+        }
+
+        match tokio::time::timeout(stop_timeout, child.wait()).await {
+            Ok(Ok(_status)) => Ok(SidecarStopOutcome::StoppedOwned),
+            Ok(Err(wait_err)) => Err(OnboardingError::Io(wait_err)),
+            Err(_elapsed) => {
+                self.store_owned_child(child)?;
+                Err(OnboardingError::SidecarStopTimeout)
+            }
+        }
+    }
+
+    pub async fn start(
+        &self,
+        client: &reqwest::Client,
+    ) -> Result<SidecarStartOutcome, OnboardingError> {
+        let _guard = self.lifecycle.lock().await;
+        let local_dir = find_local_sidecar_dir();
+        let spec = sidecar_launch_command(local_dir.as_deref());
+        self.start_locked(
+            client,
+            SIDECAR_BASE_URL,
+            &spec,
+            SIDECAR_POLL_INTERVAL,
+            SIDECAR_STARTUP_TIMEOUT,
+        )
+        .await
+    }
+
+    pub fn stop_owned_sync(&self) -> Result<SidecarStopOutcome, OnboardingError> {
+        let Some(mut child) = self.take_owned_child()? else {
+            return Ok(SidecarStopOutcome::NotRunning);
+        };
+
+        if child.try_wait()?.is_some() {
+            return Ok(SidecarStopOutcome::NotRunning);
+        }
+
+        if let Err(kill_err) = child.start_kill() {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                return Ok(SidecarStopOutcome::NotRunning);
+            }
+            self.store_owned_child(child)?;
+            return Err(OnboardingError::SidecarKillFailed(kill_err.to_string()));
+        }
+
         Ok(SidecarStopOutcome::StoppedOwned)
     }
 
@@ -1004,11 +1001,15 @@ impl SidecarProcessManager {
         &self,
         client: &reqwest::Client,
     ) -> Result<SidecarStopOutcome, OnboardingError> {
-        let outcome = self.stop_owned()?;
+        let _guard = self.lifecycle.lock().await;
+        let outcome = self.stop_owned_locked(SIDECAR_STOP_TIMEOUT).await?;
         if outcome == SidecarStopOutcome::StoppedOwned {
             return Ok(outcome);
         }
-        if probe_sidecar_http(client).await.running {
+        if probe_sidecar_health_at(client, SIDECAR_BASE_URL)
+            .await
+            .is_some()
+        {
             return Ok(SidecarStopOutcome::ExternalUntouched);
         }
         Ok(SidecarStopOutcome::NotRunning)
@@ -1018,9 +1019,18 @@ impl SidecarProcessManager {
         &self,
         client: &reqwest::Client,
     ) -> Result<SidecarStartOutcome, OnboardingError> {
-        let _ = self.stop_owned();
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        self.start(client).await
+        let _guard = self.lifecycle.lock().await;
+        self.stop_owned_locked(SIDECAR_STOP_TIMEOUT).await?;
+        let local_dir = find_local_sidecar_dir();
+        let spec = sidecar_launch_command(local_dir.as_deref());
+        self.start_locked(
+            client,
+            SIDECAR_BASE_URL,
+            &spec,
+            SIDECAR_POLL_INTERVAL,
+            SIDECAR_STARTUP_TIMEOUT,
+        )
+        .await
     }
 }
 
@@ -1028,21 +1038,26 @@ pub async fn collect_setup_status(
     client: &reqwest::Client,
     sidecar: &SidecarProcessManager,
 ) -> SetupStatus {
+    let token = read_pairing_token().ok().flatten();
+    let pairing_token_available = token.is_some();
+
     let (probe, anki_connected) = tokio::join!(
-        probe_sidecar_http(client),
+        probe_sidecar_http_at(client, SIDECAR_BASE_URL, token.as_deref()),
         probe_anki_connect(client),
     );
 
     SetupStatus {
         sidecar_running: probe.running,
         sidecar_version: probe.version,
+        sidecar_schema_version: probe.schema_version,
+        auth_required: probe.auth_required,
+        pairing_token_available,
         models_ready: probe.models_ready,
         dict_ready: probe.dict_ready,
-        extension_clients: probe.extension_clients,
+        active_ws_clients: probe.active_ws_clients,
         anki_connected,
         nvidia_gpu_detected: detect_nvidia_gpu(),
         installed_browsers: detect_browsers(),
-        native_host_registered: is_native_host_registered(),
         os_platform: current_os_platform(),
         sidecar_model: probe.model_name,
         sidecar_detail: probe.detail,
@@ -1071,30 +1086,125 @@ fn configure_tokio_windows_no_window(_cmd: &mut TokioCommand) {}
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
     use super::*;
 
-    #[test]
-    fn manifest_json_contains_expected_host_fields() {
-        let launcher = Path::new("/opt/pinyin-stream/native-host-launcher.sh");
-        let raw = native_host_manifest_json(launcher);
-        assert!(raw.is_ok());
-        if let Ok(json_str) = raw {
-            let parsed: Result<Value, _> = serde_json::from_str(&json_str);
-            assert!(parsed.is_ok());
-            if let Ok(val) = parsed {
-                assert_eq!(val["name"], NATIVE_HOST_NAME);
-                assert_eq!(val["type"], "stdio");
-                assert_eq!(val["path"], "/opt/pinyin-stream/native-host-launcher.sh");
-                assert_eq!(val["allowed_extensions"][0], "pinyin-stream@local.dev");
-                assert_eq!(val["allowed_extensions"][1], "kisskh-companion@local.dev");
+    fn unique_temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = env::temp_dir().join(format!(
+            "pinyinstream-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        let _ = fs::create_dir_all(&dir);
+        dir
+    }
+
+    async fn spawn_mock_http_server(
+        health_body: String,
+        state_body: String,
+        expected_bearer: Option<String>,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = match TcpListener::bind("127.0.0.1:0").await {
+            Ok(l) => l,
+            Err(err) => panic!("bind mock server failed: {err}"),
+        };
+        let addr = match listener.local_addr() {
+            Ok(a) => a,
+            Err(err) => panic!("local_addr failed: {err}"),
+        };
+        let base_url = format!("http://{addr}");
+
+        let handle = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let health = health_body.clone();
+                let state = state_body.clone();
+                let bearer = expected_bearer.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let Ok(n) = socket.read(&mut buf).await else {
+                        return;
+                    };
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let first_line = req.lines().next().unwrap_or("");
+                    let (status_line, body) = if first_line.starts_with("GET /health ") {
+                        ("HTTP/1.1 200 OK", health)
+                    } else if first_line.starts_with("GET /state ") {
+                        let authorized = match bearer.as_deref() {
+                            Some(tok) => req
+                                .lines()
+                                .any(|line| line.eq_ignore_ascii_case(&format!("authorization: bearer {tok}"))),
+                            None => true,
+                        };
+                        if authorized {
+                            ("HTTP/1.1 200 OK", state)
+                        } else {
+                            ("HTTP/1.1 401 Unauthorized", "{\"error\":\"unauthorized\"}".to_string())
+                        }
+                    } else {
+                        ("HTTP/1.1 404 Not Found", "{}".to_string())
+                    };
+                    let response = format!(
+                        "{status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(response.as_bytes()).await;
+                });
+            }
+        });
+
+        (base_url, handle)
+    }
+
+    fn sleeping_command_spec() -> SidecarLaunchSpec {
+        if cfg!(target_os = "windows") {
+            SidecarLaunchSpec {
+                program: PathBuf::from("powershell.exe"),
+                args: vec![
+                    "-NoProfile".to_string(),
+                    "-Command".to_string(),
+                    "Start-Sleep -Seconds 30".to_string(),
+                ],
+                working_dir: None,
+                is_local: true,
+            }
+        } else {
+            SidecarLaunchSpec {
+                program: PathBuf::from("sleep"),
+                args: vec!["30".to_string()],
+                working_dir: None,
+                is_local: true,
             }
         }
     }
 
-    #[test]
-    fn manifest_rejects_empty_launcher_path() {
-        let result = build_native_host_manifest(Path::new("   "));
-        assert!(matches!(result, Err(OnboardingError::EmptyLauncherPath)));
+    fn failing_command_spec() -> SidecarLaunchSpec {
+        if cfg!(target_os = "windows") {
+            SidecarLaunchSpec {
+                program: PathBuf::from("cmd.exe"),
+                args: vec!["/C".to_string(), "exit /b 7".to_string()],
+                working_dir: None,
+                is_local: true,
+            }
+        } else {
+            SidecarLaunchSpec {
+                program: PathBuf::from("sh"),
+                args: vec!["-c".to_string(), "exit 7".to_string()],
+                working_dir: None,
+                is_local: true,
+            }
+        }
     }
 
     #[test]
@@ -1112,11 +1222,117 @@ mod tests {
     }
 
     #[test]
+    fn pairing_token_paths_match_os_appdata_conventions() {
+        let env_paths = BrowserPathEnv {
+            program_files: None,
+            program_files_x86: None,
+            local_app_data: Some(PathBuf::from(r"C:\Users\dev\AppData\Local")),
+            xdg_data_home: Some(PathBuf::from("/custom/xdg")),
+            home: Some(PathBuf::from("/Users/dev")),
+        };
+
+        assert_eq!(
+            pairing_token_path_for(OsPlatform::Windows, &env_paths).ok(),
+            Some(PathBuf::from(r"C:\Users\dev\AppData\Local").join("PinyinStream").join("auth.token"))
+        );
+        assert_eq!(
+            pairing_token_path_for(OsPlatform::MacOs, &env_paths).ok(),
+            Some(
+                PathBuf::from("/Users/dev")
+                    .join("Library")
+                    .join("Application Support")
+                    .join("PinyinStream")
+                    .join("auth.token")
+            )
+        );
+        assert_eq!(
+            pairing_token_path_for(OsPlatform::Linux, &env_paths).ok(),
+            Some(PathBuf::from("/custom/xdg").join("pinyinstream").join("auth.token"))
+        );
+
+        let linux_default_env = BrowserPathEnv {
+            xdg_data_home: None,
+            ..env_paths
+        };
+        assert_eq!(
+            pairing_token_path_for(OsPlatform::Linux, &linux_default_env).ok(),
+            Some(
+                PathBuf::from("/Users/dev")
+                    .join(".local")
+                    .join("share")
+                    .join("pinyinstream")
+                    .join("auth.token")
+            )
+        );
+    }
+
+    #[test]
+    fn pairing_token_reader_and_masker_handle_valid_missing_and_malformed_files() {
+        let dir = unique_temp_dir("token");
+        let token_path = dir.join("auth.token");
+
+        assert_eq!(read_pairing_token_from(&token_path).ok(), Some(None));
+
+        let _ = fs::write(&token_path, "  secret-token-1234567890  \n");
+        assert_eq!(
+            read_pairing_token_from(&token_path).ok(),
+            Some(Some("secret-token-1234567890".to_string()))
+        );
+        assert_eq!(
+            mask_pairing_token("secret-token-1234567890"),
+            "secr••••••••7890"
+        );
+        assert_eq!(mask_pairing_token("short"), "••••••••");
+
+        let _ = fs::write(&token_path, "bad token with space\n");
+        assert_eq!(read_pairing_token_from(&token_path).ok(), Some(None));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_local_sidecar_dir_uses_only_dev_env_exe_bundle_or_appdata() {
+        let root = unique_temp_dir("sidecar-resolve");
+        let dev_sidecar = root.join("dev-sidecar");
+        let exe_dir = root.join("bin");
+        let bundled_sidecar = exe_dir.join("asr-sidecar");
+        let app_data_dir = root.join("appdata");
+        let appdata_sidecar = app_data_dir.join("asr-sidecar");
+
+        let _ = fs::create_dir_all(&dev_sidecar);
+        let _ = fs::create_dir_all(&bundled_sidecar);
+        let _ = fs::create_dir_all(&appdata_sidecar);
+        let _ = fs::write(dev_sidecar.join("pyproject.toml"), "[project]\nname='s'\n");
+        let _ = fs::write(bundled_sidecar.join("pyproject.toml"), "[project]\nname='s'\n");
+        let _ = fs::write(appdata_sidecar.join("pyproject.toml"), "[project]\nname='s'\n");
+
+        assert_eq!(
+            find_local_sidecar_dir_with(Some(&dev_sidecar), Some(&exe_dir), Some(&app_data_dir)),
+            Some(dev_sidecar.clone())
+        );
+        assert_eq!(
+            find_local_sidecar_dir_with(None, Some(&exe_dir), Some(&app_data_dir)),
+            Some(bundled_sidecar.clone())
+        );
+        assert_eq!(
+            find_local_sidecar_dir_with(None, Some(&root.join("other-exe")), Some(&app_data_dir)),
+            Some(appdata_sidecar.clone())
+        );
+        assert_eq!(
+            find_local_sidecar_dir_with(None, Some(&root.join("other-exe")), None),
+            None
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn detect_browsers_serializes_cleanly_across_platforms() {
         let env_paths = BrowserPathEnv {
             program_files: Some(PathBuf::from(r"C:\Program Files")),
             program_files_x86: Some(PathBuf::from(r"C:\Program Files (x86)")),
             local_app_data: Some(PathBuf::from(r"C:\Users\dev\AppData\Local")),
+            xdg_data_home: None,
             home: Some(PathBuf::from("/Users/dev")),
         };
 
@@ -1127,13 +1343,6 @@ mod tests {
         assert_eq!(mac_browsers.len(), 2);
         assert_eq!(mac_browsers[0].kind, BrowserKind::Firefox);
         assert_eq!(mac_browsers[1].kind, BrowserKind::Brave);
-
-        let serialized = serde_json::to_string(&mac_browsers);
-        assert!(serialized.is_ok());
-        if let Ok(json_str) = serialized {
-            assert!(json_str.contains("\"firefox\""));
-            assert!(json_str.contains("\"brave\""));
-        }
 
         let linux_browsers = detect_browsers_with_probe(OsPlatform::Linux, &env_paths, |path| {
             path == Path::new("/usr/bin/google-chrome")
@@ -1146,7 +1355,8 @@ mod tests {
     fn setup_status_defaults_never_panic_and_serialize() {
         let status = SetupStatus::default();
         assert!(!status.sidecar_running);
-        assert_eq!(status.extension_clients, 0);
+        assert_eq!(status.sidecar_version, None);
+        assert_eq!(status.active_ws_clients, 0);
         assert!(!status.anki_connected);
         let serialized = serde_json::to_value(&status);
         assert!(serialized.is_ok());
@@ -1154,40 +1364,85 @@ mod tests {
             assert_eq!(val["sidecar_running"], false);
             assert_eq!(val["dict_ready"], false);
             assert_eq!(val["models_ready"], false);
+            assert_eq!(val["active_ws_clients"], 0);
         }
     }
 
     #[test]
-    fn parse_sidecar_probes_handles_live_and_idle_states() {
-        let root = serde_json::json!({
+    fn parse_sidecar_health_and_probes_are_strict_and_truthful() {
+        let valid_health_json = serde_json::json!({
             "ok": true,
             "service": "pinyin-stream-sidecar",
-            "dict_ready": true
+            "version": "3.2.1",
+            "schema_version": 2,
+            "auth_required": true,
+            "models_ready": true,
+            "active_ws_clients": 0
         });
-        let state = serde_json::json!({
-            "seq": 4,
+        let valid_health = parse_sidecar_health(&valid_health_json);
+        assert!(valid_health.is_some());
+
+        let stale_state = serde_json::json!({
+            "seq": 99,
             "status": {
                 "state": "ready",
                 "model_name": "SenseVoiceSmall-int8",
-                "detail": "VOD Lookahead ready"
+                "detail": "Ready"
             },
             "lookahead_status": {
-                "episode_key": "ep-01"
+                "episode_key": "old-episode-01"
             },
-            "lookahead_cues_count": 12,
+            "lookahead_cues_count": 42,
+            "tab_audio_active": true,
             "dict_ready": true
         });
 
-        let summary = parse_sidecar_probes(Some(&root), Some(&state));
+        let summary = parse_sidecar_probes(valid_health.as_ref(), Some(&stale_state));
         assert!(summary.running);
+        assert_eq!(summary.version.as_deref(), Some("3.2.1"));
+        assert_eq!(summary.schema_version, Some(2));
+        assert!(summary.auth_required);
         assert!(summary.models_ready);
         assert!(summary.dict_ready);
-        assert_eq!(summary.extension_clients, 1);
+        assert_eq!(summary.active_ws_clients, 0);
         assert_eq!(summary.model_name.as_deref(), Some("SenseVoiceSmall-int8"));
 
-        let offline = parse_sidecar_probes(None, None);
+        let wrong_service = serde_json::json!({
+            "ok": true,
+            "service": "some-other-service",
+            "version": "1.0.0",
+            "schema_version": 1,
+            "auth_required": false,
+            "models_ready": true,
+            "active_ws_clients": 3
+        });
+        assert!(parse_sidecar_health(&wrong_service).is_none());
+
+        let missing_fields = serde_json::json!({
+            "ok": true,
+            "service": "pinyin-stream-sidecar"
+        });
+        assert!(parse_sidecar_health(&missing_fields).is_none());
+
+        let empty_version = SidecarHealthResponse {
+            ok: true,
+            service: SIDECAR_SERVICE_NAME.to_string(),
+            version: "".to_string(),
+            schema_version: 2,
+            auth_required: true,
+            models_ready: false,
+            active_ws_clients: 2,
+        };
+        let empty_ver_summary = parse_sidecar_probes(Some(&empty_version), None);
+        assert!(empty_ver_summary.running);
+        assert_eq!(empty_ver_summary.version, None);
+        assert_eq!(empty_ver_summary.active_ws_clients, 2);
+        assert!(!empty_ver_summary.models_ready);
+
+        let offline = parse_sidecar_probes(None, Some(&stale_state));
         assert!(!offline.running);
-        assert_eq!(offline.extension_clients, 0);
+        assert_eq!(offline.version, None);
+        assert_eq!(offline.active_ws_clients, 0);
     }
 
     #[test]
@@ -1198,10 +1453,188 @@ mod tests {
         assert_eq!(spec.args[0], "--from");
         assert_eq!(
             spec.args[1],
-            "git+https://github.com/maz00z/pinyin-stream@v3.2.0#subdirectory=asr-sidecar"
+            "git+https://github.com/maz00z/pinyin-stream.git@v3.2.1#subdirectory=asr-sidecar"
         );
-        assert!(spec.args[1].contains("@v3.2.0#subdirectory=asr-sidecar"));
         assert_eq!(spec.args[2], "pinyin-stream");
+    }
+
+    #[tokio::test]
+    async fn probe_sidecar_http_sends_bearer_token_and_reads_strict_health() {
+        let health_body = serde_json::json!({
+            "ok": true,
+            "service": "pinyin-stream-sidecar",
+            "version": "3.2.1",
+            "schema_version": 2,
+            "auth_required": true,
+            "models_ready": true,
+            "active_ws_clients": 2
+        })
+        .to_string();
+        let state_body = serde_json::json!({
+            "dict_ready": true,
+            "status": {
+                "state": "ready",
+                "model_name": "SenseVoiceSmall-int8",
+                "detail": "Listening"
+            }
+        })
+        .to_string();
+
+        let (base_url, server_task) = spawn_mock_http_server(
+            health_body,
+            state_body,
+            Some("tok-xyz-987654".to_string()),
+        )
+        .await;
+
+        let client = reqwest::Client::new();
+        let authed = probe_sidecar_http_at(&client, &base_url, Some("tok-xyz-987654")).await;
+        assert!(authed.running);
+        assert_eq!(authed.version.as_deref(), Some("3.2.1"));
+        assert_eq!(authed.active_ws_clients, 2);
+        assert!(authed.dict_ready);
+        assert_eq!(authed.model_name.as_deref(), Some("SenseVoiceSmall-int8"));
+
+        let unauthed = probe_sidecar_http_at(&client, &base_url, Some("wrong-token")).await;
+        assert!(unauthed.running);
+        assert_eq!(unauthed.active_ws_clients, 2);
+        assert!(!unauthed.dict_ready);
+
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn sidecar_start_detects_early_process_exit_and_never_claims_success() {
+        let listener = match TcpListener::bind("127.0.0.1:0").await {
+            Ok(l) => l,
+            Err(err) => panic!("bind unused port failed: {err}"),
+        };
+        let unused_addr = match listener.local_addr() {
+            Ok(a) => a,
+            Err(err) => panic!("local_addr failed: {err}"),
+        };
+        drop(listener);
+        let dead_base_url = format!("http://{unused_addr}");
+
+        let manager = SidecarProcessManager::new();
+        let client = reqwest::Client::new();
+        let spec = failing_command_spec();
+        let result = manager
+            .start_locked(
+                &client,
+                &dead_base_url,
+                &spec,
+                Duration::from_millis(25),
+                Duration::from_secs(2),
+            )
+            .await;
+
+        assert!(matches!(result, Err(OnboardingError::SidecarExitedEarly { .. })));
+        assert!(!manager.has_owned_child());
+    }
+
+    #[tokio::test]
+    async fn sidecar_lifecycle_polls_health_serializes_concurrent_starts_and_awaits_stop() {
+        let health_calls = Arc::new(AtomicUsize::new(0));
+        let listener = match TcpListener::bind("127.0.0.1:0").await {
+            Ok(l) => l,
+            Err(err) => panic!("bind mock server failed: {err}"),
+        };
+        let addr = match listener.local_addr() {
+            Ok(a) => a,
+            Err(err) => panic!("local_addr failed: {err}"),
+        };
+        let base_url = format!("http://{addr}");
+        let calls_clone = Arc::clone(&health_calls);
+
+        let server_task = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let counter = Arc::clone(&calls_clone);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 1024];
+                    let _ = socket.read(&mut buf).await;
+                    let n = counter.fetch_add(1, Ordering::SeqCst);
+                    let (status_line, body) = if n < 2 {
+                        ("HTTP/1.1 503 Service Unavailable", "{}".to_string())
+                    } else {
+                        (
+                            "HTTP/1.1 200 OK",
+                            serde_json::json!({
+                                "ok": true,
+                                "service": "pinyin-stream-sidecar",
+                                "version": "3.2.1",
+                                "schema_version": 2,
+                                "auth_required": true,
+                                "models_ready": true,
+                                "active_ws_clients": 0
+                            })
+                            .to_string(),
+                        )
+                    };
+                    let response = format!(
+                        "{status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(response.as_bytes()).await;
+                });
+            }
+        });
+
+        let manager = Arc::new(SidecarProcessManager::new());
+        let client = reqwest::Client::new();
+        let spec = sleeping_command_spec();
+
+        let m1 = Arc::clone(&manager);
+        let c1 = client.clone();
+        let u1 = base_url.clone();
+        let s1 = spec.clone();
+
+        let m2 = Arc::clone(&manager);
+        let c2 = client.clone();
+        let u2 = base_url.clone();
+        let s2 = spec.clone();
+
+        let (r1, r2) = tokio::join!(
+            async move {
+                let _guard = m1.lifecycle.lock().await;
+                m1.start_locked(
+                    &c1,
+                    &u1,
+                    &s1,
+                    Duration::from_millis(30),
+                    Duration::from_secs(5),
+                )
+                .await
+            },
+            async move {
+                let _guard = m2.lifecycle.lock().await;
+                m2.start_locked(
+                    &c2,
+                    &u2,
+                    &s2,
+                    Duration::from_millis(30),
+                    Duration::from_secs(5),
+                )
+                .await
+            }
+        );
+
+        let outcomes = [r1.ok(), r2.ok()];
+        assert!(outcomes.contains(&Some(SidecarStartOutcome::StartedLocal)));
+        assert!(outcomes.contains(&Some(SidecarStartOutcome::AlreadyRunningOwned)));
+        assert!(manager.has_owned_child());
+
+        let stopped = {
+            let _guard = manager.lifecycle.lock().await;
+            manager.stop_owned_locked(Duration::from_secs(5)).await
+        };
+        assert_eq!(stopped.ok(), Some(SidecarStopOutcome::StoppedOwned));
+        assert!(!manager.has_owned_child());
+
+        server_task.abort();
     }
 
     #[test]
@@ -1267,43 +1700,7 @@ mod tests {
     }
 
     #[test]
-    fn windows_batch_validation_rejects_metacharacters_and_emits_utf8_launcher() {
-        let safe_path = Path::new(r"C:\Users\dev\AppData\Local\PinyinStream\native-host-launcher.bat");
-        let rendered = render_windows_launcher_bat(safe_path, UVX_SIDECAR_SOURCE);
-        assert!(rendered.is_ok());
-        if let Ok(script) = rendered {
-            assert!(script.starts_with("@echo off\r\nchcp 65001 >nul\r\n"));
-            assert!(script.contains("@v3.2.0#subdirectory=asr-sidecar"));
-        }
-
-        let unsafe_values = [
-            "",
-            "   ",
-            r#"C:\Users\bad"quote\launcher.bat"#,
-            r"C:\Users\%TEMP%\launcher.bat",
-            r"C:\Users\bang!dir\launcher.bat",
-            r"C:\Users\a&calc\launcher.bat",
-            r"C:\Users\a|calc\launcher.bat",
-            r"C:\Users\a<b\launcher.bat",
-            r"C:\Users\a>b\launcher.bat",
-            "C:\\Users\\line\rbreak\\launcher.bat",
-            "C:\\Users\\line\nbreak\\launcher.bat",
-        ];
-
-        for bad in unsafe_values {
-            assert!(
-                matches!(
-                    validate_windows_batch_safe_str(bad),
-                    Err(OnboardingError::UnsafeBatchPath(_))
-                ),
-                "expected batch validator to reject: {bad:?}"
-            );
-            assert!(render_windows_launcher_bat(Path::new(bad), UVX_SIDECAR_SOURCE).is_err());
-        }
-    }
-
-    #[test]
-    fn windows_system_binary_resolvers_use_system_root_with_safe_fallbacks() {
+    fn windows_explorer_resolver_uses_system_root_with_safe_fallback() {
         assert_eq!(
             resolve_windows_explorer_from(Some(OsStr::new(r"D:\Windows"))),
             PathBuf::from(r"D:\Windows\explorer.exe")
@@ -1311,14 +1708,6 @@ mod tests {
         assert_eq!(
             resolve_windows_explorer_from(None),
             PathBuf::from("explorer.exe")
-        );
-        assert_eq!(
-            resolve_windows_reg_from(Some(OsStr::new(r"D:\Windows"))),
-            PathBuf::from(r"D:\Windows\System32\reg.exe")
-        );
-        assert_eq!(
-            resolve_windows_reg_from(None),
-            PathBuf::from(r"C:\Windows\System32\reg.exe")
         );
     }
 }

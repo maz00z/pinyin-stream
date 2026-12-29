@@ -26,7 +26,7 @@ from .media import (
     resolve_ffmpeg_binary,
 )
 from .protocol import ClipRecord, ClipRequest, ClipResponse
-from .security import sanitize_page_origin, validate_image_bytes, validate_media_url
+from .security import is_hls_url, sanitize_page_origin, validate_image_bytes, validate_media_url
 
 USER_AGENT = DEFAULT_USER_AGENT
 _DATA_URL_RE = re.compile(
@@ -99,6 +99,12 @@ INSERT OR IGNORE INTO clips (
     anki_note_id,
     anki_status
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+
+_UPDATE_CLIP_ANKI_SQL = """
+UPDATE clips
+SET anki_note_id = ?, anki_status = ?
+WHERE clip_id = ?
 """
 
 _SELECT_CLIPS_SQL = """
@@ -245,6 +251,11 @@ class SceneClipper:
                 safe_url,
                 page_origin=page_origin,
                 allow_private=self._allow_local_media,
+                validate_redirects=True,
+            )
+            final_url = validate_media_url(
+                resolved.audio_url,
+                allow_private=self._allow_local_media,
             )
         except Exception:
             return False
@@ -254,6 +265,7 @@ class SceneClipper:
         clip_dur = clip_end - clip_start
 
         header_args = build_ffmpeg_header_args(resolved.http_headers)
+        hls_args = ["-max_reload", "0"] if is_hls_url(final_url) else []
         cmd = [
             ffmpeg_bin,
             "-hide_banner",
@@ -261,6 +273,7 @@ class SceneClipper:
             "error",
             "-protocol_whitelist",
             "http,https,tcp,tls,crypto",
+            *hls_args,
             "-reconnect",
             "1",
             "-reconnect_streamed",
@@ -273,7 +286,7 @@ class SceneClipper:
             "-t",
             f"{clip_dur:.3f}",
             "-i",
-            resolved.audio_url,
+            final_url,
             "-vn",
             "-ac",
             "1",
@@ -407,19 +420,12 @@ class SceneClipper:
         if decoded_frame is not None:
             ext, frame_bytes = decoded_frame
             image_file = self._clips_dir / f"{clip_id}.{ext}"
-            image_file.write_bytes(frame_bytes)
+            tmp_image = image_file.with_suffix(f".{ext}.tmp")
+            tmp_image.write_bytes(frame_bytes)
+            tmp_image.replace(image_file)
             final_image = image_file
 
-        anki_note_id: int | None = None
-        anki_status = "skipped"
-        if req.send_to_anki:
-            anki_note_id, anki_status = self._send_to_anki(
-                req=req,
-                clip_id=clip_id,
-                audio_path=final_audio,
-                image_path=final_image,
-            )
-
+        initial_anki_status = "pending" if req.send_to_anki else "skipped"
         record = ClipRecord(
             clip_id=clip_id,
             created_at_ms=int(time.time() * 1000),
@@ -434,15 +440,35 @@ class SceneClipper:
             page_origin=safe_page_origin,
             audio_path=str(final_audio) if final_audio else "",
             image_path=str(final_image) if final_image else "",
-            anki_note_id=anki_note_id,
-            anki_status=anki_status,
+            anki_note_id=None,
+            anki_status=initial_anki_status,
         )
 
-        with self._lock, closing(self._connect()) as conn:
-            conn.execute(_INSERT_CLIP_SQL, self._record_params(record))
-            conn.commit()
-            count_row = conn.execute("SELECT COUNT(*) FROM clips").fetchone()
-            vault_count = int(count_row[0]) if count_row is not None else 0
+        try:
+            with self._lock, closing(self._connect()) as conn:
+                conn.execute(_INSERT_CLIP_SQL, self._record_params(record))
+                conn.commit()
+                count_row = conn.execute("SELECT COUNT(*) FROM clips").fetchone()
+                vault_count = int(count_row[0]) if count_row is not None else 0
+        except Exception:
+            if final_audio is not None:
+                final_audio.unlink(missing_ok=True)
+            if final_image is not None:
+                final_image.unlink(missing_ok=True)
+            raise
+
+        anki_note_id: int | None = None
+        anki_status = initial_anki_status
+        if req.send_to_anki:
+            anki_note_id, anki_status = self._send_to_anki(
+                req=req,
+                clip_id=clip_id,
+                audio_path=final_audio,
+                image_path=final_image,
+            )
+            with self._lock, closing(self._connect()) as conn:
+                conn.execute(_UPDATE_CLIP_ANKI_SQL, (anki_note_id, anki_status, clip_id))
+                conn.commit()
 
         return ClipResponse(
             ok=True,
