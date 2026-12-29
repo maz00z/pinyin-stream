@@ -5,7 +5,7 @@ import shutil
 import threading
 import time
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any, Literal, cast
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -15,6 +15,12 @@ DEFAULT_USER_AGENT = (
 )
 STREAM_CACHE_TTL_SEC = 20.0 * 60.0
 _MAX_CACHE_ENTRIES = 64
+
+AudioFilterMode = Literal["none", "speech"]
+AUDIO_FILTER_ARGS: dict[AudioFilterMode, list[str]] = {
+    "none": [],
+    "speech": ["-af", "highpass=f=80,lowpass=f=7600,dynaudnorm=f=150:g=15"],
+}
 
 _DIRECT_MEDIA_EXTENSIONS = (
     ".mp4",

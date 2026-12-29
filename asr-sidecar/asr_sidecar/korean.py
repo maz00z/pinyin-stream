@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import importlib
 import re
 import threading
 import time
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from .protocol import DictSegment
 
@@ -293,11 +295,17 @@ _FALLBACK_KO_ROWS: tuple[tuple[str, tuple[str, ...], int], ...] = (
     ("마시다", ("to drink",), 1),
     ("가다", ("to go",), 1),
     ("오다", ("to come",), 1),
+    ("걷다", ("to walk",), 1),
     ("보다", ("to see", "to look", "to watch"), 1),
     ("말하다", ("to speak", "to say", "to talk"), 1),
     ("듣다", ("to listen", "to hear"), 1),
+    ("쓰다", ("to write", "to use", "to wear", "to be bitter"), 1),
     ("알다", ("to know", "to understand"), 1),
     ("모르다", ("to not know",), 1),
+    ("돕다", ("to help", "to assist"), 1),
+    ("춥다", ("to be cold",), 1),
+    ("낫다", ("to recover", "to heal", "to get better", "to be better"), 2),
+    ("하얗다", ("to be white",), 1),
     ("좋아하다", ("to like", "to be fond of"), 1),
     ("좋다", ("to be good", "to be nice"), 1),
     ("괜찮다", ("to be okay", "to be fine", "all right"), 1),
@@ -471,13 +479,30 @@ def romanize_korean(text: str) -> str:
         parts = _decompose_syllable(ch)
         if parts is not None:
             lead, medial, tail = parts
-            next_is_ieung = False
-            if tail != 0 and idx + 1 < n:
-                next_parts = _decompose_syllable(text[idx + 1])
-                if next_parts is not None and next_parts[0] == 11:
-                    next_is_ieung = True
-            coda = _FINALS_LIAISON[tail] if next_is_ieung else _FINALS_DEFAULT[tail]
-            out.append(_INITIALS[lead] + _MEDIALS[medial] + coda)
+            prev_parts = _decompose_syllable(text[idx - 1]) if idx > 0 else None
+            next_parts = _decompose_syllable(text[idx + 1]) if idx + 1 < n else None
+
+            if (
+                prev_parts is not None
+                and prev_parts[2] in (4, 8)
+                and lead == 5
+            ) or (
+                prev_parts is not None
+                and prev_parts[2] == 8
+                and lead == 2
+            ):
+                onset = "l"
+            else:
+                onset = _INITIALS[lead]
+
+            if tail == 4 and next_parts is not None and next_parts[0] == 5:
+                coda = "l"
+            elif tail != 0 and next_parts is not None and next_parts[0] == 11:
+                coda = _FINALS_LIAISON[tail]
+            else:
+                coda = _FINALS_DEFAULT[tail]
+
+            out.append(onset + _MEDIALS[medial] + coda)
             continue
 
         mapped = _COMPAT_JAMO_MAP.get(ch)
@@ -647,11 +672,64 @@ def parse_kengdic_lines(
     }
 
 
+_KIWI_PREDICATE_TAGS: frozenset[str] = frozenset({"VV", "VA", "VX", "VCP", "VCN"})
+_KIWI_DERIV_VERB_TAGS: frozenset[str] = frozenset({"XSV", "XSA"})
+_KIWI_SUBSTANTIVE_TAGS: frozenset[str] = frozenset(
+    {"NNG", "NNP", "NNB", "NP", "NR", "MAG", "MAJ", "MM", "IC", "XR"}
+)
+_KIWI_NOUN_COMPOUND_TAGS: frozenset[str] = frozenset({"NNG", "NNP", "XSN", "XR"})
+
+
+def _extract_kiwi_lemmas(tokens: list[Any], word: str) -> list[str]:
+    candidates: list[str] = []
+    seen: set[str] = set()
+    parsed: list[tuple[str, str]] = [
+        (str(getattr(tok, "form", "")), str(getattr(tok, "tag", "")).split("-", 1)[0])
+        for tok in tokens
+    ]
+    n = len(parsed)
+
+    for idx in range(n - 1):
+        form, tag = parsed[idx]
+        next_form, next_tag = parsed[idx + 1]
+        if (
+            form
+            and next_form
+            and tag in ("NNG", "NNP", "XR", "MAG")
+            and next_tag in _KIWI_DERIV_VERB_TAGS
+        ):
+            _add_candidate(candidates, seen, word, f"{form}{next_form}다")
+
+    for idx, (form, tag) in enumerate(parsed):
+        if form and tag in _KIWI_PREDICATE_TAGS:
+            _add_candidate(candidates, seen, word, f"{form}다")
+            if idx + 1 < n and parsed[idx + 1][1] == "VX" and parsed[idx + 1][0]:
+                _add_candidate(candidates, seen, word, f"{form}{parsed[idx + 1][0]}다")
+
+    noun_run: list[str] = []
+    for form, tag in parsed:
+        if form and tag in _KIWI_NOUN_COMPOUND_TAGS:
+            noun_run.append(form)
+        elif noun_run:
+            break
+    if len(noun_run) >= 2:
+        _add_candidate(candidates, seen, word, "".join(noun_run))
+
+    for form, tag in parsed:
+        if form and tag in _KIWI_SUBSTANTIVE_TAGS:
+            _add_candidate(candidates, seen, word, form)
+
+    return candidates
+
+
 class KoreanDictionary:
     def __init__(self, models_root: Path, auto_download: bool = True) -> None:
         self._tsv_path = models_root / "kengdic.tsv"
         self._auto_download = auto_download
         self._lock = threading.RLock()
+        self._kiwi_lock = threading.Lock()
+        self._kiwi: Any | None = None
+        self._kiwi_init_attempted = False
         self._entries: dict[str, KoreanEntry] = _build_fallback_entries()
         self._ready = False
         self._loading = False
@@ -670,6 +748,42 @@ class KoreanDictionary:
     def entry_count(self) -> int:
         with self._lock:
             return len(self._entries)
+
+    def _ensure_kiwi(self) -> Any | None:
+        with self._kiwi_lock:
+            if not self._kiwi_init_attempted:
+                self._kiwi_init_attempted = True
+                try:
+                    kiwipiepy_mod: Any = importlib.import_module("kiwipiepy")
+                    self._kiwi = kiwipiepy_mod.Kiwi()
+                except Exception:
+                    self._kiwi = None
+            return self._kiwi
+
+    @property
+    def backend_name(self) -> str:
+        return (
+            "kiwipiepy+kengdic"
+            if self._ensure_kiwi() is not None
+            else "regex-stemmer+kengdic"
+        )
+
+    def add_glossary_words(self, terms: list[str]) -> int:
+        kiwi = self._ensure_kiwi()
+        if kiwi is None:
+            return 0
+        added = 0
+        with self._kiwi_lock:
+            for raw_term in terms:
+                term = raw_term.strip()
+                if not term:
+                    continue
+                try:
+                    kiwi.add_user_word(term, "NNP")
+                    added += 1
+                except Exception:
+                    continue
+        return added
 
     def load_from_lines(self, lines: list[str] | tuple[str, ...], mark_ready: bool = True) -> int:
         parsed = parse_kengdic_lines(lines)
@@ -777,12 +891,26 @@ class KoreanDictionary:
             entry = entries.get(token)
             lemma: str | None = None
             if entry is None:
-                for candidate in deinflect_korean(token):
-                    found = entries.get(candidate)
-                    if found is not None:
-                        entry = found
-                        lemma = candidate
-                        break
+                kiwi = self._ensure_kiwi()
+                if kiwi is not None:
+                    with self._kiwi_lock:
+                        kiwi_tokens: list[Any] = list(kiwi.tokenize(token))
+                    kiwi_candidates = _extract_kiwi_lemmas(kiwi_tokens, token)
+                    for candidate in kiwi_candidates:
+                        found = entries.get(candidate)
+                        if found is not None:
+                            entry = found
+                            lemma = candidate
+                            break
+                    if entry is None and kiwi_candidates:
+                        lemma = kiwi_candidates[0]
+                if entry is None:
+                    for candidate in deinflect_korean(token):
+                        found = entries.get(candidate)
+                        if found is not None:
+                            entry = found
+                            lemma = candidate
+                            break
 
             defs = list(entry.definitions[:4]) if entry is not None else []
             topik = (

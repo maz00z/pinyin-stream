@@ -23,7 +23,9 @@ from .glossary import (
 )
 from .languages import LanguageCode, contains_target_script
 from .media import (
+    AUDIO_FILTER_ARGS,
     DEFAULT_USER_AGENT,
+    AudioFilterMode,
     build_ffmpeg_header_args,
     ffmpeg_source_label,
     resolve_audio_stream,
@@ -141,6 +143,7 @@ def extract_audio_slice_ffmpeg(
     duration_sec: float,
     page_origin: str,
     on_resolving: Callable[[], None] | None = None,
+    audio_filter: AudioFilterMode = "none",
 ) -> NDArray[np.float32]:
     ffmpeg_bin = resolve_ffmpeg_binary()
     if ffmpeg_bin == "ffmpeg" and ffmpeg_source_label() == "missing":
@@ -152,6 +155,7 @@ def extract_audio_slice_ffmpeg(
         on_resolving=on_resolving,
     )
     header_args = build_ffmpeg_header_args(resolved.http_headers)
+    filter_args = AUDIO_FILTER_ARGS[audio_filter]
     cmd = [
         ffmpeg_bin,
         "-hide_banner",
@@ -171,6 +175,7 @@ def extract_audio_slice_ffmpeg(
         "-i",
         resolved.audio_url,
         "-vn",
+        *filter_args,
         "-ac",
         "1",
         "-ar",
@@ -294,6 +299,7 @@ class VodLookaheadEngine:
         on_status: Callable[[LookaheadStatusEvent], None],
         engine_name: EngineChoice = "sensevoice",
         whisper_model: str = "large-v3-turbo",
+        audio_filter: AudioFilterMode = "none",
     ) -> None:
         self._models_root = models_root
         self._cache_dir = cache_dir
@@ -302,6 +308,7 @@ class VodLookaheadEngine:
         self._on_status = on_status
         self._engine_name: EngineChoice = engine_name
         self._whisper_model = whisper_model
+        self._audio_filter: AudioFilterMode = audio_filter
 
         self._lock = threading.Lock()
         self._wakeup = threading.Event()
@@ -315,6 +322,10 @@ class VodLookaheadEngine:
     @property
     def engine_name(self) -> EngineChoice:
         return self._engine_name
+
+    @property
+    def audio_filter(self) -> AudioFilterMode:
+        return self._audio_filter
 
     def start(self) -> None:
         if self._worker is not None and self._worker.is_alive():
@@ -442,6 +453,8 @@ class VodLookaheadEngine:
             if language == "zh"
             else f"v3:{self._engine_name}:{language}:{episode_key}"
         )
+        if self._audio_filter != "none":
+            raw_key = f"{raw_key}:af={self._audio_filter}"
         digest = hashlib.sha256(raw_key.encode()).hexdigest()[:24]
         return self._cache_dir / f"{digest}.json"
 
@@ -528,6 +541,7 @@ class VodLookaheadEngine:
                         duration_sec=fetch_dur,
                         page_origin=page_origin,
                         on_resolving=_emit_resolving,
+                        audio_filter=self._audio_filter,
                     )
                     rules = parse_glossary(glossary_raw)
                     new_cues = transcribe_pcm_to_cues(

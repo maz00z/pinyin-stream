@@ -1,0 +1,656 @@
+{
+  "suite_name": "pinyin-stream-golden-cjk-nlp-v1",
+  "description": "Copyright-free C-drama, J-drama/anime, and K-drama conversational NLP evaluation suite covering Mandarin polyphones/compounds, Japanese contextual Kanji readings & deep verb/adjective conjugations, and Korean Revised Romanization liaison, particles, & irregular conjugations.",
+  "cases": [
+    {
+      "id": "zh_01",
+      "language": "zh",
+      "category": "compound",
+      "sentence": "今天没时间喝手冲咖啡。",
+      "target_surface": "手冲",
+      "expected_readings": ["shǒu chōng"],
+      "expected_lemmas": ["手冲"],
+      "expected_def_keywords": ["pour", "hand", "brew"]
+    },
+    {
+      "id": "zh_02",
+      "language": "zh",
+      "category": "drama_vocab",
+      "sentence": "今天没时间喝手冲咖啡。",
+      "target_surface": "时间",
+      "expected_readings": ["shí jiān"],
+      "expected_lemmas": ["时间"],
+      "expected_def_keywords": ["time", "period"]
+    },
+    {
+      "id": "zh_03",
+      "language": "zh",
+      "category": "drama_vocab",
+      "sentence": "因为顾叔叔很健谈，大家都喜欢他。",
+      "target_surface": "健谈",
+      "expected_readings": ["jiàn tán"],
+      "expected_lemmas": ["健谈"],
+      "expected_def_keywords": ["talkative", "conversation", "loquacious"]
+    },
+    {
+      "id": "zh_04",
+      "language": "zh",
+      "category": "drama_vocab",
+      "sentence": "因为顾叔叔很健谈，大家都喜欢他。",
+      "target_surface": "叔叔",
+      "expected_readings": ["shū shu"],
+      "expected_lemmas": ["叔叔"],
+      "expected_def_keywords": ["uncle", "brother"]
+    },
+    {
+      "id": "zh_05",
+      "language": "zh",
+      "category": "polyphone_hang",
+      "sentence": "那位银行行长刚到办公室。",
+      "target_surface": "行长",
+      "expected_readings": ["háng zhǎng"],
+      "expected_lemmas": ["行长"],
+      "expected_def_keywords": ["bank", "president", "manager"]
+    },
+    {
+      "id": "zh_06",
+      "language": "zh",
+      "category": "polyphone_hang",
+      "sentence": "那位银行行长刚到办公室。",
+      "target_surface": "银行",
+      "expected_readings": ["yín háng"],
+      "expected_lemmas": ["银行"],
+      "expected_def_keywords": ["bank"]
+    },
+    {
+      "id": "zh_07",
+      "language": "zh",
+      "category": "polyphone_zhang",
+      "sentence": "不知不觉我们都长大了。",
+      "target_surface": "长大",
+      "expected_readings": ["zhǎng dà"],
+      "expected_lemmas": ["长大"],
+      "expected_def_keywords": ["grow"]
+    },
+    {
+      "id": "zh_08",
+      "language": "zh",
+      "category": "polyphone_chang",
+      "sentence": "这条路看起来很长，我们慢慢走。",
+      "target_surface": "长",
+      "expected_readings": ["cháng"],
+      "expected_lemmas": ["长"],
+      "expected_def_keywords": ["long", "length"]
+    },
+    {
+      "id": "zh_09",
+      "language": "zh",
+      "category": "polyphone_le",
+      "sentence": "听着这首快乐的音乐，心情变好了。",
+      "target_surface": "快乐",
+      "expected_readings": ["kuài lè"],
+      "expected_lemmas": ["快乐"],
+      "expected_def_keywords": ["happy", "merry"]
+    },
+    {
+      "id": "zh_10",
+      "language": "zh",
+      "category": "polyphone_yue",
+      "sentence": "听着这首快乐的音乐，心情变好了。",
+      "target_surface": "音乐",
+      "expected_readings": ["yīn yuè"],
+      "expected_lemmas": ["音乐"],
+      "expected_def_keywords": ["music"]
+    },
+    {
+      "id": "zh_11",
+      "language": "zh",
+      "category": "polyphone_chong",
+      "sentence": "明天我们重新出发吧。",
+      "target_surface": "重新",
+      "expected_readings": ["chóng xīn"],
+      "expected_lemmas": ["重新"],
+      "expected_def_keywords": ["again", "anew", "once more"]
+    },
+    {
+      "id": "zh_12",
+      "language": "zh",
+      "category": "polyphone_zhong",
+      "sentence": "这件事对我来说非常重要。",
+      "target_surface": "重要",
+      "expected_readings": ["zhòng yào"],
+      "expected_lemmas": ["重要"],
+      "expected_def_keywords": ["important", "significant", "major"]
+    },
+    {
+      "id": "zh_13",
+      "language": "zh",
+      "category": "polyphone_jue",
+      "sentence": "我觉得你刚才说得很有道理。",
+      "target_surface": "觉得",
+      "expected_readings": ["jué de"],
+      "expected_lemmas": ["觉得"],
+      "expected_def_keywords": ["think", "feel"]
+    },
+    {
+      "id": "zh_14",
+      "language": "zh",
+      "category": "polyphone_jiao",
+      "sentence": "昨晚太晚睡觉，今天有点困。",
+      "target_surface": "睡觉",
+      "expected_readings": ["shuì jiào"],
+      "expected_lemmas": ["睡觉"],
+      "expected_def_keywords": ["sleep", "bed"]
+    },
+    {
+      "id": "zh_15",
+      "language": "zh",
+      "category": "drama_phrase",
+      "sentence": "对不起，我不是故意迟到的。",
+      "target_surface": "对不起",
+      "expected_readings": ["duì bu qǐ", "duì bù qǐ"],
+      "expected_lemmas": ["对不起"],
+      "expected_def_keywords": ["sorry", "excuse", "unworthy"]
+    },
+    {
+      "id": "zh_16",
+      "language": "zh",
+      "category": "compound",
+      "sentence": "下周的运动会你报了什么项目？",
+      "target_surface": "运动会",
+      "expected_readings": ["yùn dòng huì"],
+      "expected_lemmas": ["运动会"],
+      "expected_def_keywords": ["sports", "athletic", "games"]
+    },
+    {
+      "id": "zh_17",
+      "language": "zh",
+      "category": "polyphone_pian",
+      "sentence": "这家店的早餐既好吃又便宜。",
+      "target_surface": "便宜",
+      "expected_readings": ["pián yi", "pián yí"],
+      "expected_lemmas": ["便宜"],
+      "expected_def_keywords": ["cheap", "inexpensive", "advantage"]
+    },
+    {
+      "id": "zh_18",
+      "language": "zh",
+      "category": "polyphone_bian",
+      "sentence": "地铁站就在附近，出行非常方便。",
+      "target_surface": "方便",
+      "expected_readings": ["fāng biàn"],
+      "expected_lemmas": ["方便"],
+      "expected_def_keywords": ["convenient"]
+    },
+    {
+      "id": "zh_19",
+      "language": "zh",
+      "category": "polyphone_liao",
+      "sentence": "其实我一直很想了解你的想法。",
+      "target_surface": "了解",
+      "expected_readings": ["liǎo jiě"],
+      "expected_lemmas": ["了解"],
+      "expected_def_keywords": ["understand", "realize", "find out"]
+    },
+    {
+      "id": "zh_20",
+      "language": "zh",
+      "category": "polyphone_huan",
+      "sentence": "借你的书我明天一定还给你。",
+      "target_surface": "还给",
+      "expected_readings": ["huán gěi"],
+      "expected_lemmas": ["还给", "还"],
+      "expected_def_keywords": ["return", "give back", "pay back"]
+    },
+    {
+      "id": "ja_01",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "今日は本当にありがとう。",
+      "target_surface": "今日",
+      "expected_readings": ["きょう"],
+      "expected_lemmas": ["今日"],
+      "expected_def_keywords": ["today"]
+    },
+    {
+      "id": "ja_02",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "明日の朝、駅で会おう。",
+      "target_surface": "明日",
+      "expected_readings": ["あした", "あす"],
+      "expected_lemmas": ["明日"],
+      "expected_def_keywords": ["tomorrow"]
+    },
+    {
+      "id": "ja_03",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "一人で悩まないでください。",
+      "target_surface": "一人",
+      "expected_readings": ["ひとり"],
+      "expected_lemmas": ["一人"],
+      "expected_def_keywords": ["one person", "alone", "single"]
+    },
+    {
+      "id": "ja_04",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "もう大人なんだから大丈夫だよ。",
+      "target_surface": "大人",
+      "expected_readings": ["おとな"],
+      "expected_lemmas": ["大人"],
+      "expected_def_keywords": ["adult"]
+    },
+    {
+      "id": "ja_05",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "彼は料理がとても上手ですね。",
+      "target_surface": "上手",
+      "expected_readings": ["じょうず"],
+      "expected_lemmas": ["上手"],
+      "expected_def_keywords": ["skill", "good at", "dexterous"]
+    },
+    {
+      "id": "ja_06",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "私は歌が下手なんです。",
+      "target_surface": "下手",
+      "expected_readings": ["へた"],
+      "expected_lemmas": ["下手"],
+      "expected_def_keywords": ["unskillful", "poor", "awkward", "bad"]
+    },
+    {
+      "id": "ja_07",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "大切な友達を裏切りたくない。",
+      "target_surface": "友達",
+      "expected_readings": ["ともだち"],
+      "expected_lemmas": ["友達"],
+      "expected_def_keywords": ["friend", "companion"]
+    },
+    {
+      "id": "ja_08",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "本当のことを教えてほしい。",
+      "target_surface": "本当",
+      "expected_readings": ["ほんとう"],
+      "expected_lemmas": ["本当"],
+      "expected_def_keywords": ["truth", "reality", "really"]
+    },
+    {
+      "id": "ja_09",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "心配しなくても大丈夫だよ。",
+      "target_surface": "大丈夫",
+      "expected_readings": ["だいじょうぶ"],
+      "expected_lemmas": ["大丈夫"],
+      "expected_def_keywords": ["safe", "all right", "okay"]
+    },
+    {
+      "id": "ja_10",
+      "language": "ja",
+      "category": "contextual_kanji_homograph",
+      "sentence": "明日の午後、大事な会議を行う予定です。",
+      "target_surface": "行う",
+      "expected_readings": ["おこなう"],
+      "expected_lemmas": ["行う"],
+      "expected_def_keywords": ["perform", "do", "conduct", "carry out"]
+    },
+    {
+      "id": "ja_11",
+      "language": "ja",
+      "category": "contextual_kanji_homograph",
+      "sentence": "これから図書館に行くつもりだ。",
+      "target_surface": "行く",
+      "expected_readings": ["いく", "ゆく"],
+      "expected_lemmas": ["行く"],
+      "expected_def_keywords": ["go", "move"]
+    },
+    {
+      "id": "ja_12",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "海外の市場で新しい製品が売れている。",
+      "target_surface": "市場",
+      "expected_readings": ["しじょう", "いちば"],
+      "expected_lemmas": ["市場"],
+      "expected_def_keywords": ["market"]
+    },
+    {
+      "id": "ja_13",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "この映画は若い人にすごく人気がある。",
+      "target_surface": "人気",
+      "expected_readings": ["にんき"],
+      "expected_lemmas": ["人気"],
+      "expected_def_keywords": ["popularity", "popular"]
+    },
+    {
+      "id": "ja_14",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "今の気持ちを正直に伝えてみよう。",
+      "target_surface": "気持ち",
+      "expected_readings": ["きもち"],
+      "expected_lemmas": ["気持ち"],
+      "expected_def_keywords": ["feeling", "mood", "sensation"]
+    },
+    {
+      "id": "ja_15",
+      "language": "ja",
+      "category": "conjugation_neg_past",
+      "sentence": "忙しくて朝ごはんを食べなかった。",
+      "target_surface": "食べなかった",
+      "expected_readings": ["たべなかった"],
+      "expected_lemmas": ["食べる"],
+      "expected_def_keywords": ["eat"]
+    },
+    {
+      "id": "ja_16",
+      "language": "ja",
+      "category": "conjugation_causative_passive_neg",
+      "sentence": "厳しい監督に何も食べさせられなかった。",
+      "target_surface": "食べさせられなかった",
+      "expected_readings": ["たべさせられなかった"],
+      "expected_lemmas": ["食べる"],
+      "expected_def_keywords": ["eat"]
+    },
+    {
+      "id": "ja_17",
+      "language": "ja",
+      "category": "conjugation_desiderative_neg_past",
+      "sentence": "本当はあの場所に行きたくなかった。",
+      "target_surface": "行きたくなかった",
+      "expected_readings": ["いきたくなかった"],
+      "expected_lemmas": ["行く"],
+      "expected_def_keywords": ["go"]
+    },
+    {
+      "id": "ja_18",
+      "language": "ja",
+      "category": "conjugation_progressive_neg_past",
+      "sentence": "あの時、彼は何も話していなかった。",
+      "target_surface": "話していなかった",
+      "expected_readings": ["はなしていなかった"],
+      "expected_lemmas": ["話す"],
+      "expected_def_keywords": ["talk", "speak"]
+    },
+    {
+      "id": "ja_19",
+      "language": "ja",
+      "category": "conjugation_progressive_polite",
+      "sentence": "みんなカフェでコーヒーを飲んでいます。",
+      "target_surface": "飲んでいます",
+      "expected_readings": ["のんでいます"],
+      "expected_lemmas": ["飲む"],
+      "expected_def_keywords": ["drink"]
+    },
+    {
+      "id": "ja_20",
+      "language": "ja",
+      "category": "conjugation_polite_neg_past",
+      "sentence": "難しすぎて全然分かりませんでした。",
+      "target_surface": "分かりませんでした",
+      "expected_readings": ["わかりませんでした"],
+      "expected_lemmas": ["分かる"],
+      "expected_def_keywords": ["understand", "comprehend", "know"]
+    },
+    {
+      "id": "ja_21",
+      "language": "ja",
+      "category": "conjugation_i_adj_past",
+      "sentence": "この店のケーキは思っていたより高かった。",
+      "target_surface": "高かった",
+      "expected_readings": ["たかかった"],
+      "expected_lemmas": ["高い"],
+      "expected_def_keywords": ["high", "tall", "expensive"]
+    },
+    {
+      "id": "ja_22",
+      "language": "ja",
+      "category": "conjugation_potential_neg_past",
+      "sentence": "人が多すぎて舞台が見られなかった。",
+      "target_surface": "見られなかった",
+      "expected_readings": ["みられなかった"],
+      "expected_lemmas": ["見る"],
+      "expected_def_keywords": ["see", "look", "watch"]
+    },
+    {
+      "id": "ja_23",
+      "language": "ja",
+      "category": "conjugation_suru_verb",
+      "sentence": "また必ず会うと約束したんだ。",
+      "target_surface": "約束した",
+      "expected_readings": ["やくそくした"],
+      "expected_lemmas": ["約束", "約束する"],
+      "expected_def_keywords": ["promise", "agreement", "appointment"]
+    },
+    {
+      "id": "ko_01",
+      "language": "ko",
+      "category": "particle_strip",
+      "sentence": "친구가 오늘 도시락을 먹었어요.",
+      "target_surface": "친구가",
+      "expected_readings": ["chinguga"],
+      "expected_lemmas": ["친구"],
+      "expected_def_keywords": ["friend"]
+    },
+    {
+      "id": "ko_02",
+      "language": "ko",
+      "category": "polite_past",
+      "sentence": "친구가 오늘 도시락을 먹었어요.",
+      "target_surface": "먹었어요",
+      "expected_readings": ["meogeosseoyo"],
+      "expected_lemmas": ["먹다"],
+      "expected_def_keywords": ["eat"]
+    },
+    {
+      "id": "ko_03",
+      "language": "ko",
+      "category": "polite_past_vowel",
+      "sentence": "오늘 카페에서 커피를 마셨어요.",
+      "target_surface": "마셨어요",
+      "expected_readings": ["masyeosseoyo"],
+      "expected_lemmas": ["마시다"],
+      "expected_def_keywords": ["drink"]
+    },
+    {
+      "id": "ko_04",
+      "language": "ko",
+      "category": "hada_polite",
+      "sentence": "너를 정말 사랑해요.",
+      "target_surface": "사랑해요",
+      "expected_readings": ["saranghaeyo"],
+      "expected_lemmas": ["사랑하다"],
+      "expected_def_keywords": ["love"]
+    },
+    {
+      "id": "ko_05",
+      "language": "ko",
+      "category": "particle_locative",
+      "sentence": "어제 학교에서 선생님을 만났어요.",
+      "target_surface": "학교에서",
+      "expected_readings": ["hakgyoeseo"],
+      "expected_lemmas": ["학교"],
+      "expected_def_keywords": ["school"]
+    },
+    {
+      "id": "ko_06",
+      "language": "ko",
+      "category": "polite_present",
+      "sentence": "너무 걱정하지 마세요, 괜찮아요.",
+      "target_surface": "괜찮아요",
+      "expected_readings": ["gwaenchanayo"],
+      "expected_lemmas": ["괜찮다"],
+      "expected_def_keywords": ["okay", "fine", "all right"]
+    },
+    {
+      "id": "ko_07",
+      "language": "ko",
+      "category": "irregular_d",
+      "sentence": "밤늦게까지 한강을 따라 걸었어요.",
+      "target_surface": "걸었어요",
+      "expected_readings": ["georeosseoyo"],
+      "expected_lemmas": ["걷다"],
+      "expected_def_keywords": ["walk"]
+    },
+    {
+      "id": "ko_08",
+      "language": "ko",
+      "category": "irregular_d",
+      "sentence": "그 소식을 방금 들었어요.",
+      "target_surface": "들었어요",
+      "expected_readings": ["deureosseoyo"],
+      "expected_lemmas": ["듣다"],
+      "expected_def_keywords": ["hear", "listen"]
+    },
+    {
+      "id": "ko_09",
+      "language": "ko",
+      "category": "irregular_b",
+      "sentence": "날씨가 너무 추워서 집에 있었어요.",
+      "target_surface": "추워서",
+      "expected_readings": ["chuwoseo"],
+      "expected_lemmas": ["춥다"],
+      "expected_def_keywords": ["cold"]
+    },
+    {
+      "id": "ko_10",
+      "language": "ko",
+      "category": "irregular_b",
+      "sentence": "이번 시험 문제는 생각보다 어려워요.",
+      "target_surface": "어려워요",
+      "expected_readings": ["eoryeowoyo"],
+      "expected_lemmas": ["어렵다"],
+      "expected_def_keywords": ["difficult", "hard"]
+    },
+    {
+      "id": "ko_11",
+      "language": "ko",
+      "category": "irregular_b_aux",
+      "sentence": "잠깐만 저 좀 도와주세요.",
+      "target_surface": "도와주세요",
+      "expected_readings": ["dowajuseyo"],
+      "expected_lemmas": ["돕다", "도와주다"],
+      "expected_def_keywords": ["help", "assist"]
+    },
+    {
+      "id": "ko_12",
+      "language": "ko",
+      "category": "irregular_reu",
+      "sentence": "그런 줄은 정말 몰랐어요.",
+      "target_surface": "몰랐어요",
+      "expected_readings": ["mollasseoyo"],
+      "expected_lemmas": ["모르다"],
+      "expected_def_keywords": ["not know", "don't know", "unknown", "ignorant"]
+    },
+    {
+      "id": "ko_13",
+      "language": "ko",
+      "category": "irregular_reu",
+      "sentence": "시간이 너무 빨라요.",
+      "target_surface": "빨라요",
+      "expected_readings": ["ppallayo"],
+      "expected_lemmas": ["빠르다"],
+      "expected_def_keywords": ["fast", "quick", "early"]
+    },
+    {
+      "id": "ko_14",
+      "language": "ko",
+      "category": "irregular_s",
+      "sentence": "약 먹고 감기가 다 나았어요.",
+      "target_surface": "나았어요",
+      "expected_readings": ["naasseoyo"],
+      "expected_lemmas": ["낫다"],
+      "expected_def_keywords": ["recover", "heal", "better", "get well"]
+    },
+    {
+      "id": "ko_15",
+      "language": "ko",
+      "category": "irregular_h",
+      "sentence": "겨울 눈처럼 세상이 온통 하얘요.",
+      "target_surface": "하얘요",
+      "expected_readings": ["hayaeyo"],
+      "expected_lemmas": ["하얗다"],
+      "expected_def_keywords": ["white"]
+    },
+    {
+      "id": "ko_16",
+      "language": "ko",
+      "category": "hada_past",
+      "sentence": "그날 너와 함께해서 정말 행복했어요.",
+      "target_surface": "행복했어요",
+      "expected_readings": ["haengbokhaesseoyo"],
+      "expected_lemmas": ["행복하다"],
+      "expected_def_keywords": ["happy"]
+    },
+    {
+      "id": "ko_17",
+      "language": "ko",
+      "category": "irregular_eu_drop",
+      "sentence": "오늘 입은 옷이 정말 예뻐요.",
+      "target_surface": "예뻐요",
+      "expected_readings": ["yeppeoyo"],
+      "expected_lemmas": ["예쁘다"],
+      "expected_def_keywords": ["pretty", "beautiful", "lovely"]
+    },
+    {
+      "id": "ko_18",
+      "language": "ko",
+      "category": "irregular_eu_drop",
+      "sentence": "오랜만에 손으로 편지를 썼어요.",
+      "target_surface": "썼어요",
+      "expected_readings": ["sseosseoyo"],
+      "expected_lemmas": ["쓰다"],
+      "expected_def_keywords": ["write", "use", "wear", "bitter"]
+    },
+    {
+      "id": "ko_19",
+      "language": "ko",
+      "category": "contraction_ga",
+      "sentence": "아침 일찍 공항에 갔어요.",
+      "target_surface": "갔어요",
+      "expected_readings": ["gasseoyo"],
+      "expected_lemmas": ["가다"],
+      "expected_def_keywords": ["go"]
+    },
+    {
+      "id": "ko_20",
+      "language": "ko",
+      "category": "contraction_o",
+      "sentence": "기다리던 택배가 드디어 왔어요.",
+      "target_surface": "왔어요",
+      "expected_readings": ["wasseoyo"],
+      "expected_lemmas": ["오다"],
+      "expected_def_keywords": ["come"]
+    },
+    {
+      "id": "ko_21",
+      "language": "ko",
+      "category": "contraction_bo",
+      "sentence": "주말에 친구와 영화를 봤어요.",
+      "target_surface": "봤어요",
+      "expected_readings": ["bwasseoyo"],
+      "expected_lemmas": ["보다"],
+      "expected_def_keywords": ["see", "watch", "look"]
+    },
+    {
+      "id": "ko_22",
+      "language": "ko",
+      "category": "irregular_b_o",
+      "sentence": "어려울 때 형이 많이 도왔어요.",
+      "target_surface": "도왔어요",
+      "expected_readings": ["dowasseoyo"],
+      "expected_lemmas": ["돕다"],
+      "expected_def_keywords": ["help", "assist"]
+    }
+  ]
+}

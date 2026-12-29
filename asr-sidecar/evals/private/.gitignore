@@ -1,0 +1,12 @@
+*.wav
+*.mp3
+*.mp4
+*.mkv
+*.m4a
+*.flac
+*.ogg
+*.webm
+*.srt
+*.vtt
+manifest.json
+*.local.json

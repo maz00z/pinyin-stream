@@ -32,6 +32,15 @@ from asr_sidecar.dictionary import (
 )
 from asr_sidecar.doctor import format_doctor_report, run_doctor
 from asr_sidecar.engine import EngineConfig, LiveMandarinEngine
+from asr_sidecar.evals import (
+    NlpEvalSuite,
+    classify_asr_error,
+    compute_cer,
+    compute_wer,
+    format_eval_markdown,
+    load_nlp_eval_report,
+    run_nlp_eval,
+)
 from asr_sidecar.glossary import (
     apply_glossary,
     apply_glossary_to_cue,
@@ -63,6 +72,7 @@ from asr_sidecar.lookahead import (
     plan_next_chunk,
 )
 from asr_sidecar.media import (
+    AUDIO_FILTER_ARGS,
     build_ffmpeg_header_args,
     clear_audio_stream_cache,
     ffmpeg_source_label,
@@ -1658,3 +1668,270 @@ def test_server_multilang_dict_and_setup_api(
     assert manifest_json["path"] == str(launcher_file)
     assert "pinyin-stream@local.dev" in manifest_json["allowed_extensions"]
     assert setup_api_module.is_firefox_native_host_registered() is True
+
+
+def test_eval_cer_wer_and_error_classification() -> None:
+    assert compute_cer("今天没时间喝手冲咖啡。", "今天没时间喝手冲咖啡") == 0.0
+    assert compute_cer("你好，世界！", "你好 世界") == 0.0
+    assert compute_cer("今天没时间", "今天没时间") == 0.0
+    assert compute_cer("abcd", "abxd") == pytest.approx(0.25)
+    assert compute_cer("abcd", "abc") == pytest.approx(0.25)
+    assert compute_cer("abcd", "abcde") == pytest.approx(0.25)
+    assert compute_cer("", "") == 0.0
+    assert compute_cer("", "abc") == 1.0
+
+    assert compute_wer("hello, world!", "hello world") == 0.0
+    assert compute_wer("one two three four", "one two X four") == pytest.approx(0.25)
+    assert compute_wer("one two", "one") == pytest.approx(0.5)
+    assert compute_wer("", "") == 0.0
+    assert compute_wer("", "extra") == 1.0
+
+    assert classify_asr_error("今天很好。", "今天很好") == "exact"
+    assert classify_asr_error("今天很好", "今天真好") == "substitution"
+    assert classify_asr_error("今天很好", "今天好") == "deletion"
+    assert classify_asr_error("今天很好", "今天非常很好") == "insertion"
+    assert classify_asr_error("今天很好", "明天好") == "mixed"
+
+
+@settings(max_examples=80, deadline=None)
+@given(text=st.text(min_size=0, max_size=40))
+def test_property_eval_cer_wer_identity(text: str) -> None:
+    assert compute_cer(text, text) == 0.0
+    assert compute_wer(text, text) == 0.0
+    assert classify_asr_error(text, text) == "exact"
+
+
+def test_eval_run_nlp_eval_and_markdown_delta(tmp_path: Path) -> None:
+    suite_payload = {
+        "suite_name": "unit-test-mini-suite",
+        "description": "Mini suite for eval harness tests",
+        "cases": [
+            {
+                "id": "zh_t1",
+                "language": "zh",
+                "category": "drama_vocab",
+                "sentence": "因为顾叔叔很健谈。",
+                "target_surface": "健谈",
+                "expected_readings": ["jiàn tán"],
+                "expected_lemmas": ["健谈"],
+                "expected_def_keywords": ["talkative", "conversation"],
+            },
+            {
+                "id": "ja_t1",
+                "language": "ja",
+                "category": "contextual_kanji",
+                "sentence": "今日はありがとう。",
+                "target_surface": "今日",
+                "expected_readings": ["きょう"],
+                "expected_lemmas": ["今日"],
+                "expected_def_keywords": ["today"],
+            },
+            {
+                "id": "ko_t1",
+                "language": "ko",
+                "category": "particle_strip",
+                "sentence": "친구가 먹었어요.",
+                "target_surface": "친구가",
+                "expected_readings": ["chinguga"],
+                "expected_lemmas": ["친구"],
+                "expected_def_keywords": ["friend"],
+            },
+            {
+                "id": "ko_t2",
+                "language": "ko",
+                "category": "irregular_h",
+                "sentence": "세상이 하얘요.",
+                "target_surface": "하얘요",
+                "expected_readings": ["hayaeyo"],
+                "expected_lemmas": ["하얗다"],
+                "expected_def_keywords": ["white"],
+            },
+        ],
+    }
+    suite_file = tmp_path / "mini_suite.json"
+    suite_file.write_text(json.dumps(suite_payload, ensure_ascii=False), encoding="utf-8")
+
+    candidate = run_nlp_eval(
+        models_root=tmp_path / "models",
+        suite_path=suite_file,
+        version_tag="v3.1.0-test",
+        auto_download=False,
+    )
+    assert candidate.total_cases == 4
+    assert candidate.languages["zh"].reading_accuracy == 1.0
+    assert candidate.languages["zh"].lemma_recall == 1.0
+    assert candidate.languages["zh"].definition_hit_rate == 1.0
+    assert candidate.languages["ja"].backend_name == "fugashi-unidic+jmdict"
+    assert candidate.languages["ja"].reading_accuracy == 1.0
+    assert candidate.languages["ja"].lemma_recall == 1.0
+    assert candidate.languages["ko"].backend_name == "kiwipiepy+kengdic"
+    assert candidate.languages["ko"].total_cases == 2
+    assert candidate.languages["ko"].lemma_recall == 1.0
+    assert candidate.languages["ko"].definition_hit_rate == 1.0
+    assert candidate.languages["ko"].failure_samples == []
+    assert candidate.languages["ko"].p50_ms <= candidate.languages["ko"].p99_ms
+
+    report_path = tmp_path / "candidate.json"
+    report_path.write_text(candidate.model_dump_json(indent=2), encoding="utf-8")
+    reloaded = load_nlp_eval_report(report_path)
+    assert reloaded.version_tag == "v3.1.0-test"
+    assert reloaded.total_cases == 4
+
+    failed_ko_case = next(r for r in candidate.results if r.case_id == "ko_t2").model_copy(
+        update={"lemma_correct": False, "definition_hit": False, "actual_lemmas": ["하얘요"]}
+    )
+    baseline_ko = candidate.languages["ko"].model_copy(
+        update={
+            "backend_name": "regex-stemmer+kengdic",
+            "lemma_recall": 0.5,
+            "definition_hit_rate": 0.5,
+            "failure_samples": [failed_ko_case],
+        }
+    )
+    baseline_results = [
+        failed_ko_case if r.case_id == "ko_t2" else r for r in candidate.results
+    ]
+    baseline = candidate.model_copy(
+        update={
+            "version_tag": "v3.0.0-test",
+            "languages": {**candidate.languages, "ko": baseline_ko},
+            "results": baseline_results,
+        }
+    )
+
+    md_single = format_eval_markdown(baseline)
+    assert "CJK NLP Benchmark Scorecard (`v3.0.0-test`)" in md_single
+    assert "Diagnostic Failure Samples" in md_single
+    assert "`ko_t2`" in md_single
+
+    md_delta = format_eval_markdown(candidate, baseline=baseline)
+    assert "CJK NLP Benchmark Delta (`v3.0.0-test` -> `v3.1.0-test`)" in md_delta
+    assert "`regex-stemmer+kengdic` -> `kiwipiepy+kengdic`" in md_delta
+    assert "50.0% -> 100.0% (+50.0 pp)" in md_delta
+
+
+def test_v310_fugashi_kiwipiepy_mandarin_and_audio_filter(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ja_dict = JapaneseDictionary(models_root=tmp_path / "models", auto_download=False)
+    assert ja_dict.backend_name == "fugashi-unidic+jmdict"
+
+    heta_sentence = "私は歌が下手なんです。"
+    heta_segs = ja_dict.segment_and_lookup(heta_sentence)
+    assert "".join(seg.text for seg in heta_segs) == heta_sentence
+    heta = next(seg for seg in heta_segs if seg.text == "下手")
+    assert heta.reading == "へた"
+    assert heta.romanization == "heta"
+    assert any("unskillful" in d or "poor" in d for d in heta.definitions)
+
+    taka_sentence = "このケーキは高かった。"
+    taka_segs = ja_dict.segment_and_lookup(taka_sentence)
+    assert "".join(seg.text for seg in taka_segs) == taka_sentence
+    taka = next(seg for seg in taka_segs if seg.text == "高かった")
+    assert taka.reading == "たかかった"
+    assert taka.lemma == "高い"
+
+    deep_sentence = "厳しい監督に何も食べさせられなかった。"
+    deep_segs = ja_dict.segment_and_lookup(deep_sentence)
+    assert "".join(seg.text for seg in deep_segs) == deep_sentence
+    tabe = next(seg for seg in deep_segs if seg.text == "食べさせられなかった")
+    assert tabe.reading == "たべさせられなかった"
+    assert tabe.lemma == "食べる"
+    assert "to eat" in tabe.definitions
+    assert tabe.level_label == "JLPT N5"
+
+    assert romanize_korean("몰랐어요") == "mollasseoyo"
+    assert romanize_korean("빨라요") == "ppallayo"
+    assert romanize_korean("신라") == "silla"
+    assert romanize_korean("설날") == "seollal"
+
+    ko_dict = KoreanDictionary(models_root=tmp_path / "models", auto_download=False)
+    assert ko_dict.backend_name == "kiwipiepy+kengdic"
+    assert ko_dict.add_glossary_words(["장루랑", "쑤자이자이"]) == 2
+
+    ko_sentence = "한강을 걸었어요. 정말 몰랐어요. 세상이 하얘요."
+    ko_segs = ko_dict.segment_and_lookup(ko_sentence)
+    assert "".join(seg.text for seg in ko_segs) == ko_sentence
+
+    geol = next(seg for seg in ko_segs if seg.text == "걸었어요")
+    assert geol.lemma == "걷다"
+    assert geol.romanization == "georeosseoyo"
+    assert any("walk" in d.lower() for d in geol.definitions)
+
+    molla = next(seg for seg in ko_segs if seg.text == "몰랐어요")
+    assert molla.lemma == "모르다"
+    assert molla.romanization == "mollasseoyo"
+    assert any("know" in d.lower() for d in molla.definitions)
+
+    hayae = next(seg for seg in ko_segs if seg.text == "하얘요")
+    assert hayae.lemma == "하얗다"
+    assert hayae.romanization == "hayaeyo"
+    assert any("white" in d.lower() for d in hayae.definitions)
+
+    cedict_parsed = parse_cedict_lines(
+        [
+            "便宜 便宜 [bian4 yi2] /convenient/",
+            "便宜 便宜 [pian2 yi5] /small advantages/cheap/inexpensive/",
+        ]
+    )
+    assert cedict_parsed["便宜"].pinyin == "pián yi"
+
+    zh_dict = CedictDictionary(cedict_path=tmp_path / "cedict_ts.u8", auto_download=False)
+    zh_dict.load_from_lines(["便宜 便宜 [bian4 yi2] /convenient/"])
+    shouchong_segs = zh_dict.segment_and_lookup("喝手冲咖啡")
+    shouchong = next(seg for seg in shouchong_segs if seg.text == "手冲")
+    assert shouchong.pinyin == "shǒu chōng"
+    assert any("pour-over" in d for d in shouchong.definitions)
+
+    assert AUDIO_FILTER_ARGS["none"] == []
+    assert AUDIO_FILTER_ARGS["speech"] == [
+        "-af",
+        "highpass=f=80,lowpass=f=7600,dynaudnorm=f=150:g=15",
+    ]
+
+    import asr_sidecar.lookahead as lookahead_module
+
+    captured_cmds: list[list[str]] = []
+
+    class _FakeCompleted:
+        returncode = 0
+        stdout = b"\x00\x00" * 160
+        stderr = b""
+
+    def _fake_run(cmd: list[str], **_kwargs: Any) -> _FakeCompleted:
+        captured_cmds.append(cmd)
+        return _FakeCompleted()
+
+    monkeypatch.setattr(lookahead_module.subprocess, "run", _fake_run)
+    pcm = lookahead_module.extract_audio_slice_ffmpeg(
+        video_url="https://cdn.example.com/drama.m3u8",
+        start_sec=10.0,
+        duration_sec=5.0,
+        page_origin="https://kisskh.co",
+        audio_filter="speech",
+    )
+    assert pcm.size == 160
+    assert len(captured_cmds) == 1
+    assert "-af" in captured_cmds[0]
+    af_idx = captured_cmds[0].index("-af")
+    assert captured_cmds[0][af_idx + 1] == "highpass=f=80,lowpass=f=7600,dynaudnorm=f=150:g=15"
+
+
+def test_eval_golden_suite_file_integrity() -> None:
+    suite_path = Path(__file__).resolve().parent.parent / "evals" / "golden_nlp_suite.json"
+    assert suite_path.exists()
+    suite = NlpEvalSuite.model_validate_json(suite_path.read_text(encoding="utf-8"))
+    assert len(suite.cases) >= 60
+
+    seen_ids: set[str] = set()
+    counts: dict[str, int] = {"zh": 0, "ja": 0, "ko": 0}
+    for case in suite.cases:
+        assert case.id not in seen_ids
+        seen_ids.add(case.id)
+        counts[case.language] += 1
+        assert case.target_surface in case.sentence
+
+    assert counts["zh"] >= 18
+    assert counts["ja"] >= 20
+    assert counts["ko"] >= 20

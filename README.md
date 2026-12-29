@@ -10,7 +10,7 @@
 
 PinyinStream turns any HTML5 `<video>`—on **YouTube, Netflix, Bilibili, Viki, iQIYI, Twitch, Vimeo, Plex, local video files, or any site you enable in 1 click**—into a zero-lag **Mandarin, Japanese, and Korean** immersion studio, even when **no subtitles exist**. Everything runs 100% locally on your machine with `$0` API costs and zero cloud telemetry.
 
-**[📦 Download Latest Release (`v3.0.0`)](https://github.com/maz00z/pinyin-stream/releases/latest)** • **[🖥️ Desktop Companion & Guided Setup (`desktop-app/`)](desktop-app/README.md)**
+**[📦 Download Latest Release (`v3.1.0`)](https://github.com/maz00z/pinyin-stream/releases/latest)** • **[🖥️ Desktop Companion & Guided Setup (`desktop-app/`)](desktop-app/README.md)** • **[📊 Empirical CJK Benchmark Scorecard (`docs/benchmarks/SCORECARD.md`)](docs/benchmarks/SCORECARD.md)**
 
 ![PinyinStream Demo — 0ms VOD Lookahead, Karaoke Spotlight, Hover-to-Define CC-CEDICT, and 1-Key Anki Clipping](docs/assets/demo.gif)
 
@@ -36,10 +36,11 @@ PinyinStream turns any HTML5 `<video>`—on **YouTube, Netflix, Bilibili, Viki, 
 
 - **`0ms`-Lag VOD Lookahead ASR (Direct + `yt-dlp`):** Pulls audio up to 120 seconds *ahead* of your playhead (directly via `ffmpeg` HTTP range requests or via built-in `yt-dlp` on YouTube/Bilibili/Vimeo/Twitch VODs), pre-transcribes and caches future cues on disk, and renders verbatim Hanzi in exact sync.
 - **Per-Character CTC Single-Clause Chunking (`6–12` Hanzi):** Uses `SenseVoiceSmall`'s per-character CTC timestamps to break utterances into learner-optimal `6–12` Hanzi single-clause cues (`14`-character hard cap) instead of overwhelming paragraphs.
-- **Full Mandarin (`zh`), Japanese (`ja`), and Korean (`ko`) Immersion:**
-  - **Mandarin:** Tone-colored Pinyin ruby + offline `CC-CEDICT` (121k entries, HSK badges).
-  - **Japanese:** Offline Kanji → Hiragana **Furigana** `<ruby>` + verb/adjective de-inflection (`食べなかった → 食べる`) + offline `JMdict` hover dictionary (JLPT N5–N1 badges).
-  - **Korean:** Official **Revised Romanization** `<ruby>` + particle/conjugation stemmer (`먹었어요 → 먹다`, `친구가 → 친구`) + offline `KengDic` hover dictionary (TOPIK 1–6 badges).
+- **Full Mandarin (`zh`), Japanese (`ja`), and Korean (`ko`) Immersion (SOTA Local Engines):**
+  - **Mandarin:** Tone-colored Pinyin ruby + offline `CC-CEDICT` (`121k` entries, HSK badges).
+  - **Japanese:** **Fugashi (MeCab) + UniDic-Lite** contextual Kanji → Hiragana **Furigana** `<ruby>` + deep verb/adjective lemmatization (`食べさせられなかった → 食べる`) + offline `JMdict` (`449k` entries, JLPT N5–N1 badges).
+  - **Korean:** **Kiwi (`kiwipiepy` C++)** morphological analyzer handling irregular conjugations (`걸었어요 → 걷다`, `몰랐어요 → 모르다`) + official **Revised Romanization** `<ruby>` + offline `KengDic` (`106k` entries, TOPIK 1–6 badges).
+  - **Empirically Verified (`pinyin-stream eval`):** **`100.0%`** Reading Accuracy, **`100.0%`** Lemma Recall, **`100.0%`** Def Hit Rate across our 65-case drama/anime benchmark at **`0.973ms` p99** — see [`docs/benchmarks/SCORECARD.md`](docs/benchmarks/SCORECARD.md).
 - **Rust + Tauri v2 Desktop Companion & 4-Step Guided Onboarding (`desktop-app/`):** Native menu-bar / system-tray app with live auto-verifying setup checklist, 1-click browser Native Host registration, AnkiConnect & NVIDIA GPU auto-detection, OS permission deep-links, styled macOS drag-and-drop `.dmg` art, and Windows NSIS `.exe` / Linux `.AppImage` bundling (plus web-based Guided Setup at `http://127.0.0.1:8766/setup`).
 - **Zero-Chrome Overlay + Corner Health Dot:** Clean caption-only box (no wasted header bar) paired with a quiet 8px status dot in the top-right corner of the player that expands on hover.
 - **Zero-Flicker Hover-to-Define (Offline CC-CEDICT):** Hover any Hanzi word to freeze and auto-pause playback and inspect Pinyin, tone colors, English glosses, and HSK badge—121,902 entries, 100% offline.
@@ -182,7 +183,9 @@ uv run ruff check . && uv run pyright && uv run pytest
 
 ## Documentation
 
-- [**Product Roadmap: Path A → Path C (`docs/ROADMAP_PATH_A_TO_C.md`)**](docs/ROADMAP_PATH_A_TO_C.md) — Zero-friction distribution checklist and the upcoming pluggable CJK Language Pack architecture (Japanese, Korean, Cantonese).
+- [**Website Case Study & STAR Analysis (`docs/WEBSITE_CASE_STUDY.md`)**](docs/WEBSITE_CASE_STUDY.md) — End-to-end engineering pivots, STAR narrative, and empirical `v3.0 → v3.1` CJK benchmark scorecard.
+- [**Empirical Benchmark Scorecard (`docs/benchmarks/SCORECARD.md`)**](docs/benchmarks/SCORECARD.md) — Reproducible `v3.0.0` vs. `v3.1.0` accuracy & p99 latency delta table (`pinyin-stream eval`).
+- [**Product Roadmap: Path A → Path C (`docs/ROADMAP_PATH_A_TO_C.md`)**](docs/ROADMAP_PATH_A_TO_C.md) — Zero-friction distribution checklist and pluggable CJK Language Pack architecture.
 - [**Store Submission Pack (`docs/STORE_LISTING.md`)**](docs/STORE_LISTING.md) — Mozilla AMO & Chrome Web Store listing copy, permission justifications, privacy policy, and reviewer steps.
 - [**Architecture Reference (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md) — Functional Core / Imperative Shell boundaries, VOD Lookahead planner, CTC clause segmenter, and privacy guarantees.
 - [**Case Study & Roadmap (`docs/CASE_STUDY_AND_ROADMAP.md`)**](docs/CASE_STUDY_AND_ROADMAP.md) — Engineering pivots behind `0ms` lookahead and single-clause chunking.

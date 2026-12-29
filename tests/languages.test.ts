@@ -113,6 +113,13 @@ describe("Pluggable LanguageAnnotator architecture", () => {
     expect(romanizeKorean("")).toBe("");
   });
 
+  it("applies Revised Romanization liquid assimilation across adjacent Hangul syllables", () => {
+    expect(romanizeKorean("몰랐어요")).toBe("mollasseoyo");
+    expect(romanizeKorean("빨라요")).toBe("ppallayo");
+    expect(romanizeKorean("신라")).toBe("silla");
+    expect(romanizeKorean("설날")).toBe("seollal");
+  });
+
   it("produces clean ASCII romanization for arbitrary Hangul syllable strings", () => {
     const hangulCharArb = fc
       .integer({ min: 0xac00, max: 0xd7a3 })

@@ -2,7 +2,11 @@ const HANGUL_BASE = 0xac00;
 const HANGUL_END = 0xd7a3;
 const MEDIAL_COUNT = 21;
 const FINAL_COUNT = 28;
+const INITIAL_NIEUN_INDEX = 2;
+const INITIAL_RIEUL_INDEX = 5;
 const SILENT_INITIAL_INDEX = 11;
+const FINAL_NIEUN_INDEX = 4;
+const FINAL_RIEUL_INDEX = 8;
 
 const INITIALS: readonly string[] = [
   "g",
@@ -194,6 +198,10 @@ export function romanizeKorean(text: string): string {
     return "";
   }
   const chars = Array.from(text);
+  const decomposed: ReadonlyArray<DecomposedHangul | null> = chars.map((ch) => {
+    const cp = ch.codePointAt(0);
+    return cp !== undefined ? decomposeHangulCodePoint(cp) : null;
+  });
   const out: string[] = [];
 
   for (let i = 0; i < chars.length; i += 1) {
@@ -201,24 +209,36 @@ export function romanizeKorean(text: string): string {
     if (ch === undefined) {
       continue;
     }
-    const cp = ch.codePointAt(0);
-    const parts = cp !== undefined ? decomposeHangulCodePoint(cp) : null;
+    const parts = decomposed[i] ?? null;
     if (parts === null) {
       out.push(COMPAT_JAMO_MAP[ch] ?? ch);
       continue;
     }
 
-    const nextCh = chars[i + 1];
-    const nextCp = nextCh !== undefined ? nextCh.codePointAt(0) : undefined;
-    const nextParts = nextCp !== undefined ? decomposeHangulCodePoint(nextCp) : null;
+    const prevParts = i > 0 ? (decomposed[i - 1] ?? null) : null;
+    const nextParts = decomposed[i + 1] ?? null;
+
+    const leadAssimilatesToLiquid =
+      prevParts !== null &&
+      ((prevParts.tailIdx === FINAL_RIEUL_INDEX &&
+        (parts.leadIdx === INITIAL_RIEUL_INDEX || parts.leadIdx === INITIAL_NIEUN_INDEX)) ||
+        (prevParts.tailIdx === FINAL_NIEUN_INDEX && parts.leadIdx === INITIAL_RIEUL_INDEX));
+
+    const tailAssimilatesToLiquid =
+      parts.tailIdx === FINAL_NIEUN_INDEX &&
+      nextParts !== null &&
+      nextParts.leadIdx === INITIAL_RIEUL_INDEX;
+
     const liaisesToVowel =
       parts.tailIdx > 0 && nextParts !== null && nextParts.leadIdx === SILENT_INITIAL_INDEX;
 
-    const lead = INITIALS[parts.leadIdx] ?? "";
+    const lead = leadAssimilatesToLiquid ? "l" : (INITIALS[parts.leadIdx] ?? "");
     const vowel = MEDIALS[parts.vowelIdx] ?? "";
-    const tail = liaisesToVowel
-      ? (FINALS_BEFORE_VOWEL[parts.tailIdx] ?? "")
-      : (FINALS[parts.tailIdx] ?? "");
+    const tail = tailAssimilatesToLiquid
+      ? "l"
+      : liaisesToVowel
+        ? (FINALS_BEFORE_VOWEL[parts.tailIdx] ?? "")
+        : (FINALS[parts.tailIdx] ?? "");
     out.push(`${lead}${vowel}${tail}`);
   }
 

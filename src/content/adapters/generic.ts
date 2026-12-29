@@ -182,7 +182,11 @@ export class GenericSiteAdapter implements SiteAdapter {
     }
     if (
       hostnameMatches(url.hostname, "bilibili.com") ||
+      hostnameMatches(url.hostname, "bilibili.tv") ||
       hostnameMatches(url.hostname, "vimeo.com") ||
+      hostnameMatches(url.hostname, "nicovideo.jp") ||
+      hostnameMatches(url.hostname, "dailymotion.com") ||
+      hostnameMatches(url.hostname, "tiktok.com") ||
       (hostnameMatches(url.hostname, "twitch.tv") && url.pathname.startsWith("/videos/"))
     ) {
       return url.href;

@@ -2,6 +2,22 @@
 
 All notable changes to **PinyinStream** are documented in this file.
 
+## [3.1.0] - 2026-12-29
+
+### Added
+- **Reproducible CJK NLP & ASR Eval Harness (`pinyin-stream eval`, `asr_sidecar/evals.py`):**
+  - 65-case Golden CJK Drama & Anime NLP Suite (`asr-sidecar/evals/golden_nlp_suite.json`) + private local ASR `CER`/`WER`/`RTF < 0.25` benchmark runner (`asr-sidecar/evals/private/`).
+  - Immutable `v3.0.0` baseline (`docs/benchmarks/v3.0.0_baseline.json`) and side-by-side Before → After scorecard (`docs/benchmarks/SCORECARD.md`).
+- **SOTA Morphological Analyzers (`fugashi[unidic-lite]` + `kiwipiepy`):**
+  - **Japanese (`ja`):** Upgraded from standalone `pykakasi` to **Fugashi (Cython MeCab) + UniDic-Lite** — Reading Accuracy `78.3% → 100.0%` (`+21.7 pp`), Lemma Recall `78.3% → 100.0%` (`+21.7 pp`), Def Hit Rate `73.9% → 100.0%` (`+26.1 pp`), p99 latency `1.206ms → 0.977ms` (`-19%`).
+  - **Korean (`ko`):** Upgraded from regex stemmer to **Kiwi (`kiwipiepy` C++)** with `kiwi.add_user_word()` glossary support + fixed Revised Romanization `ㄹ+ㄹ`/`ㄴ+ㄹ`/`ㄹ+ㄴ` liquid assimilation in both Python and TypeScript — Reading Accuracy `90.9% → 100.0%` (`+9.1 pp`), Lemma Recall `63.6% → 100.0%` (`+36.4 pp`), p99 latency `1.860ms → 0.646ms` (`-65%`).
+  - **Mandarin (`zh`):** Preserved modern everyday vocabulary (`手冲`) and spoken reading precedence (`便宜` → `pián yi`) — `95.0% → 100.0%` across all metrics.
+- **Optional OST Speech-Clarity Pre-Filter (`--audio-filter speech`):** Lightweight `ffmpeg` speech band-pass + dynamic normalization (`highpass=f=80,lowpass=f=7600,dynaudnorm`) for loud OST anime & dramas.
+- **Flagship Website STAR Case Study (`docs/WEBSITE_CASE_STUDY.md`):** Portfolio-ready STAR narrative with embedded empirical `v3.0 → v3.1` benchmarks.
+
+### Fixed
+- **Linux Desktop Installer CI (`.github/workflows/release-desktop.yml`):** Removed conflicting legacy `libappindicator3-dev` alongside `libayatana-appindicator3-dev` on Ubuntu runners so all 3 OS desktop installers (macOS `.dmg`, Windows `.exe`, Linux `.AppImage`/`.deb`) build and attach cleanly.
+
 ## [3.0.0] - 2026-12-29
 
 ### Added

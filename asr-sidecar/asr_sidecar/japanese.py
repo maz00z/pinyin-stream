@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gzip
+import importlib
 import json
 import re
 import threading
@@ -226,6 +227,11 @@ _FALLBACK_JA_ROWS: tuple[tuple[str, str, tuple[str, ...], int], ...] = (
     ("母", "はは", ("mother",), 5),
     ("子供", "こども", ("child", "children"), 5),
     ("大人", "おとな", ("adult",), 5),
+    ("一人", "ひとり", ("one person", "alone", "single"), 5),
+    ("上手", "じょうず", ("skillful", "proficient", "good at"), 5),
+    ("下手", "へた", ("unskillful", "poor", "awkward"), 5),
+    ("人気", "にんき", ("popularity", "popular", "public favor"), 4),
+    ("行う", "おこなう", ("to perform", "to do", "to conduct", "to carry out"), 4),
     ("おはよう", "おはよう", ("good morning",), 5),
     ("こんにちは", "こんにちは", ("hello", "good afternoon"), 5),
     ("こんばんは", "こんばんは", ("good evening",), 5),
@@ -253,6 +259,106 @@ _JLPT_LEVELS: dict[str, int] = {surface: level for surface, _, _, level in _FALL
 
 def contains_kanji(s: str) -> bool:
     return _KANJI_RE.search(s) is not None
+
+
+def kata_to_hira(text: str) -> str:
+    if not text:
+        return ""
+    out: list[str] = []
+    for ch in text:
+        cp = ord(ch)
+        if 0x30A1 <= cp <= 0x30F6:
+            out.append(chr(cp - 0x60))
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+@dataclass(frozen=True)
+class _FugashiToken:
+    surface: str
+    start_idx: int
+    end_idx: int
+    pos1: str
+    pos2: str
+    orth_base: str
+    lemma_base: str
+    kana: str
+    pron: str
+
+
+def _clean_unidic_field(value: Any) -> str:
+    if value is None:
+        return ""
+    text = str(value).strip()
+    return "" if text == "*" else text
+
+
+def _strip_unidic_lemma_suffix(lemma: str) -> str:
+    if not lemma:
+        return ""
+    dash = lemma.find("-")
+    return lemma[:dash] if dash > 0 else lemma
+
+
+def _group_fugashi_tokens(tokens: list[_FugashiToken]) -> list[list[_FugashiToken]]:
+    groups: list[list[_FugashiToken]] = []
+    n = len(tokens)
+    i = 0
+    while i < n:
+        head = tokens[i]
+        if head.pos1 not in ("動詞", "形容詞"):
+            groups.append([head])
+            i += 1
+            continue
+
+        group: list[_FugashiToken] = [head]
+        j = i + 1
+        while j < n and tokens[j].start_idx == group[-1].end_idx:
+            nxt = tokens[j]
+            if nxt.pos1 == "助動詞":
+                if nxt.orth_base == "だ":
+                    break
+                if nxt.orth_base == "です" and group[-1].orth_base not in (
+                    "ぬ",
+                    "ず",
+                    "ない",
+                    "ます",
+                ):
+                    break
+                group.append(nxt)
+                j += 1
+                continue
+            if (
+                nxt.pos1 == "形容詞"
+                and nxt.pos2 == "非自立可能"
+                and nxt.orth_base == "ない"
+            ):
+                group.append(nxt)
+                j += 1
+                continue
+            if (
+                nxt.pos1 == "助詞"
+                and nxt.pos2 == "接続助詞"
+                and nxt.lemma_base == "て"
+                and j + 1 < n
+            ):
+                after = tokens[j + 1]
+                if (
+                    after.start_idx == nxt.end_idx
+                    and after.pos1 == "動詞"
+                    and after.pos2 == "非自立可能"
+                    and after.orth_base in ("いる", "てる", "おる")
+                ):
+                    group.append(nxt)
+                    group.append(after)
+                    j += 2
+                    continue
+            break
+
+        groups.append(group)
+        i = j
+    return groups
 
 
 def _is_ja_char(ch: str) -> bool:
@@ -498,7 +604,10 @@ class JapaneseDictionary:
         self._auto_download = auto_download
         self._lock = threading.RLock()
         self._kakasi_lock = threading.Lock()
+        self._tagger_lock = threading.Lock()
         self._kakasi: Any = pykakasi.kakasi()
+        self._tagger: Any | None = None
+        self._tagger_init_attempted = False
         self._entries: dict[str, JapaneseEntry] = _build_fallback_entries()
         self._ready = False
         self._loading = False
@@ -518,6 +627,25 @@ class JapaneseDictionary:
         with self._lock:
             return len(self._entries)
 
+    def _ensure_tagger(self) -> Any | None:
+        with self._tagger_lock:
+            if not self._tagger_init_attempted:
+                self._tagger_init_attempted = True
+                try:
+                    fugashi_mod: Any = importlib.import_module("fugashi")
+                    self._tagger = fugashi_mod.Tagger()
+                except Exception:
+                    self._tagger = None
+            return self._tagger
+
+    @property
+    def backend_name(self) -> str:
+        return (
+            "fugashi-unidic+jmdict"
+            if self._ensure_tagger() is not None
+            else "pykakasi+jmdict-maxmatch"
+        )
+
     def _kakasi_convert(self, text: str) -> list[dict[str, str]]:
         with self._kakasi_lock:
             raw: Any = self._kakasi.convert(text)
@@ -528,6 +656,12 @@ class JapaneseDictionary:
         hira = "".join(item.get("hira", "") for item in items)
         hepburn = "".join(item.get("hepburn", "") for item in items)
         return hira, hepburn
+
+    def _hepburn_from_kana(self, kana: str) -> str:
+        if not kana:
+            return ""
+        items = self._kakasi_convert(kana)
+        return "".join(item.get("hepburn", "") for item in items)
 
     def _merge_entries(self, parsed: dict[str, JapaneseEntry], mark_ready: bool = True) -> int:
         fallback = _build_fallback_entries()
@@ -754,13 +888,196 @@ class JapaneseDictionary:
             )
         )
 
-    def segment_and_lookup(self, text: str) -> list[DictSegment]:
-        if not text:
-            return []
+    def _append_non_ja_span(
+        self,
+        text: str,
+        start: int,
+        end: int,
+        segments: list[DictSegment],
+    ) -> None:
+        idx = start
+        while idx < end:
+            ch = text[idx]
+            if ch.isascii() and ch.isalnum():
+                tok_end = idx + 1
+                while tok_end < end and text[tok_end].isascii() and text[tok_end].isalnum():
+                    tok_end += 1
+                token = text[idx:tok_end]
+                segments.append(
+                    DictSegment(
+                        text=token,
+                        simplified=token,
+                        traditional=token,
+                        pinyin="",
+                        definitions=[],
+                        hsk_level=None,
+                        start_idx=idx,
+                        end_idx=tok_end,
+                        reading="",
+                        romanization="",
+                        lemma=None,
+                        level_label=None,
+                    )
+                )
+                idx = tok_end
+            else:
+                segments.append(
+                    DictSegment(
+                        text=ch,
+                        simplified=ch,
+                        traditional=ch,
+                        pinyin="",
+                        definitions=[],
+                        hsk_level=None,
+                        start_idx=idx,
+                        end_idx=idx + 1,
+                        reading="",
+                        romanization="",
+                        lemma=None,
+                        level_label=None,
+                    )
+                )
+                idx += 1
 
-        with self._lock:
-            entries = self._entries
+    def _token_hira_reading(self, tok: _FugashiToken) -> str:
+        raw_kana = tok.kana or tok.pron
+        if raw_kana:
+            return kata_to_hira(raw_kana)
+        if contains_kanji(tok.surface):
+            hira, _ = self._reading_and_romaji(tok.surface)
+            return hira
+        return kata_to_hira(tok.surface)
 
+    def _segment_with_fugashi(
+        self,
+        text: str,
+        entries: dict[str, JapaneseEntry],
+        tagger: Any,
+    ) -> list[DictSegment] | None:
+        with self._tagger_lock:
+            raw_nodes: Any = tagger(text)
+
+        tokens: list[_FugashiToken] = []
+        cursor = 0
+        for node in raw_nodes:
+            surf = str(getattr(node, "surface", ""))
+            if not surf:
+                continue
+            pos = text.find(surf, cursor)
+            if pos == -1:
+                return None
+            feature: Any = getattr(node, "feature", None)
+            pos1 = _clean_unidic_field(getattr(feature, "pos1", ""))
+            pos2 = _clean_unidic_field(getattr(feature, "pos2", ""))
+            orth_base = _clean_unidic_field(getattr(feature, "orthBase", ""))
+            lemma_raw = _clean_unidic_field(getattr(feature, "lemma", ""))
+            lemma_base = _strip_unidic_lemma_suffix(lemma_raw)
+            kana = _clean_unidic_field(getattr(feature, "kana", ""))
+            pron = _clean_unidic_field(getattr(feature, "pron", ""))
+            tokens.append(
+                _FugashiToken(
+                    surface=surf,
+                    start_idx=pos,
+                    end_idx=pos + len(surf),
+                    pos1=pos1,
+                    pos2=pos2,
+                    orth_base=orth_base,
+                    lemma_base=lemma_base,
+                    kana=kana,
+                    pron=pron,
+                )
+            )
+            cursor = pos + len(surf)
+
+        groups = _group_fugashi_tokens(tokens)
+        segments: list[DictSegment] = []
+        emit_cursor = 0
+
+        for group in groups:
+            start_idx = group[0].start_idx
+            end_idx = group[-1].end_idx
+            if start_idx > emit_cursor:
+                self._append_non_ja_span(text, emit_cursor, start_idx, segments)
+
+            surface = text[start_idx:end_idx]
+            emit_cursor = end_idx
+
+            if not any(_is_ja_char(ch) for ch in surface):
+                self._append_non_ja_span(text, start_idx, end_idx, segments)
+                continue
+
+            head = group[0]
+            hira_reading = "".join(self._token_hira_reading(tok) for tok in group)
+            has_kanji = contains_kanji(surface)
+            reading = hira_reading if has_kanji else ""
+            romaji = self._hepburn_from_kana(hira_reading)
+
+            entry: JapaneseEntry | None = None
+            lemma: str | None = None
+
+            if len(group) == 1:
+                direct = entries.get(surface)
+                if direct is not None:
+                    entry = direct
+                    lemma = None
+                else:
+                    for cand in (head.orth_base, head.lemma_base):
+                        if cand and cand != surface:
+                            found = entries.get(cand)
+                            if found is not None:
+                                entry = found
+                                lemma = cand
+                                break
+                    if entry is None and head.orth_base and head.orth_base != surface:
+                        lemma = head.orth_base
+            else:
+                for cand in (head.orth_base, head.lemma_base, surface):
+                    if not cand:
+                        continue
+                    found = entries.get(cand)
+                    if found is not None:
+                        entry = found
+                        lemma = cand if cand != surface else None
+                        break
+                if entry is None:
+                    fallback_lemma = head.orth_base or head.lemma_base
+                    if fallback_lemma and fallback_lemma != surface:
+                        lemma = fallback_lemma
+
+            defs = list(entry.definitions[:4]) if entry is not None else []
+            jlpt = (
+                entry.jlpt
+                if entry is not None and entry.jlpt is not None
+                else _JLPT_LEVELS.get(lemma or surface)
+            )
+            level_label = f"JLPT N{jlpt}" if jlpt is not None else None
+            segments.append(
+                DictSegment(
+                    text=surface,
+                    simplified=surface,
+                    traditional=surface,
+                    pinyin=reading,
+                    definitions=defs,
+                    hsk_level=None,
+                    start_idx=start_idx,
+                    end_idx=end_idx,
+                    reading=reading,
+                    romanization=romaji,
+                    lemma=lemma,
+                    level_label=level_label,
+                )
+            )
+
+        if emit_cursor < len(text):
+            self._append_non_ja_span(text, emit_cursor, len(text), segments)
+
+        return segments
+
+    def _segment_with_maxmatch(
+        self,
+        text: str,
+        entries: dict[str, JapaneseEntry],
+    ) -> list[DictSegment]:
         segments: list[DictSegment] = []
         n = len(text)
         idx = 0
@@ -772,41 +1089,10 @@ class JapaneseDictionary:
                     end = idx + 1
                     while end < n and text[end].isascii() and text[end].isalnum():
                         end += 1
-                    token = text[idx:end]
-                    segments.append(
-                        DictSegment(
-                            text=token,
-                            simplified=token,
-                            traditional=token,
-                            pinyin="",
-                            definitions=[],
-                            hsk_level=None,
-                            start_idx=idx,
-                            end_idx=end,
-                            reading="",
-                            romanization="",
-                            lemma=None,
-                            level_label=None,
-                        )
-                    )
+                    self._append_non_ja_span(text, idx, end, segments)
                     idx = end
                 else:
-                    segments.append(
-                        DictSegment(
-                            text=ch,
-                            simplified=ch,
-                            traditional=ch,
-                            pinyin="",
-                            definitions=[],
-                            hsk_level=None,
-                            start_idx=idx,
-                            end_idx=idx + 1,
-                            reading="",
-                            romanization="",
-                            lemma=None,
-                            level_label=None,
-                        )
-                    )
+                    self._append_non_ja_span(text, idx, idx + 1, segments)
                     idx += 1
                 continue
 
@@ -829,3 +1115,18 @@ class JapaneseDictionary:
             self._emit_unmatched_run(text[run_start:idx], run_start, segments)
 
         return segments
+
+    def segment_and_lookup(self, text: str) -> list[DictSegment]:
+        if not text:
+            return []
+
+        with self._lock:
+            entries = self._entries
+
+        tagger = self._ensure_tagger()
+        if tagger is not None:
+            fugashi_segments = self._segment_with_fugashi(text, entries, tagger)
+            if fugashi_segments is not None:
+                return fugashi_segments
+
+        return self._segment_with_maxmatch(text, entries)

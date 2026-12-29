@@ -129,6 +129,8 @@ _FALLBACK_CEDICT_LINES: tuple[str, ...] = (
     "今天 今天 [jin1 tian1] /today/at the present/",
     "時間 时间 [shi2 jian1] /time/period/",
     "咖啡 咖啡 [ka1 fei1] /coffee/",
+    "手沖 手冲 [shou3 chong1] /pour-over (coffee)/hand-brewed/",
+    "便宜 便宜 [pian2 yi5] /cheap/inexpensive/small advantages/to let sb off lightly/",
     "健談 健谈 [jian4 tan2] /talkative/conversational/loquacious/",
     "主動 主动 [zhu3 dong4] /to take the initiative/active/voluntary/",
     "了解 了解 [liao3 jie3] /to understand/to realize/to find out/",
@@ -223,6 +225,11 @@ def _clean_definitions(raw_defs: str, max_defs: int = 4) -> tuple[str, ...]:
     return tuple(ordered[:max_defs])
 
 
+_PREFERRED_SPOKEN_PINYIN: dict[str, tuple[str, ...]] = {
+    "便宜": ("pián yi", "pián yí"),
+}
+
+
 def parse_cedict_lines(lines: list[str] | tuple[str, ...]) -> dict[str, CedictEntry]:
     entries: dict[str, CedictEntry] = {}
     for raw_line in lines:
@@ -247,6 +254,13 @@ def parse_cedict_lines(lines: list[str] | tuple[str, ...]) -> dict[str, CedictEn
         if existing is None:
             entries[simplified] = candidate
         else:
+            preferred = _PREFERRED_SPOKEN_PINYIN.get(simplified)
+            if preferred is not None:
+                existing_preferred = existing.pinyin in preferred
+                candidate_preferred = candidate.pinyin in preferred
+                if candidate_preferred and not existing_preferred:
+                    entries[simplified] = candidate
+                continue
             existing_is_proper = bool(existing.pinyin) and existing.pinyin[0].isupper()
             candidate_is_proper = bool(candidate.pinyin) and candidate.pinyin[0].isupper()
             existing_is_variant = existing.definitions[0].startswith(("variant of ", "surname "))
@@ -282,10 +296,19 @@ class CedictDictionary:
         with self._lock:
             return len(self._entries)
 
+    @property
+    def backend_name(self) -> str:
+        return "cedict-maxmatch"
+
     def load_from_lines(self, lines: list[str] | tuple[str, ...], mark_ready: bool = True) -> int:
         parsed = parse_cedict_lines(lines)
+        fallback = parse_cedict_lines(_FALLBACK_CEDICT_LINES)
         with self._lock:
-            self._entries.update(parsed)
+            merged = dict(self._entries)
+            for key, entry in fallback.items():
+                merged.setdefault(key, entry)
+            merged.update(parsed)
+            self._entries = merged
             if mark_ready:
                 self._ready = True
             return len(self._entries)

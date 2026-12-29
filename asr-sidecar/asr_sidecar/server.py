@@ -17,6 +17,7 @@ from .japanese import JapaneseDictionary
 from .korean import KoreanDictionary
 from .languages import list_language_packs
 from .lookahead import VodLookaheadEngine
+from .media import AudioFilterMode
 from .protocol import (
     CaptionEvent,
     ClipRequest,
@@ -70,6 +71,7 @@ class AsrWebSocketServer:
         whisper_model: str = "large-v3-turbo",
         live_mode: LiveModeChoice = "sensevoice",
         enable_live_audio: bool = False,
+        audio_filter: AudioFilterMode = "none",
         clips_dir: Path | None = None,
         anki_url: str = "http://127.0.0.1:8765",
         auto_download_dict: bool = True,
@@ -82,6 +84,7 @@ class AsrWebSocketServer:
         self._engine_name: EngineChoice = engine_name
         self._live_mode: LiveModeChoice = live_mode
         self._enable_live_audio: bool = enable_live_audio
+        self._audio_filter: AudioFilterMode = audio_filter
         self._live_audio_running: bool = False
         self._live_audio_lock = asyncio.Lock()
         self._clients: set[web.WebSocketResponse] = set()
@@ -122,6 +125,7 @@ class AsrWebSocketServer:
             on_status=self._handle_lookahead_status_threadsafe,
             engine_name=engine_name,
             whisper_model=whisper_model,
+            audio_filter=audio_filter,
         )
         self._dictionary = CedictDictionary(
             cedict_path=models_root / "cedict_ts.u8",
@@ -259,6 +263,7 @@ class AsrWebSocketServer:
                 "host": self._host,
                 "port": self._port,
                 "engine": self._engine_name,
+                "audio_filter": self._audio_filter,
                 "live_mode": self._live_mode,
                 "live_audio_enabled": self._enable_live_audio,
                 "dict_ready": self._dictionary.is_ready,
@@ -279,6 +284,7 @@ class AsrWebSocketServer:
                 "lookahead_cues_count": len(cues),
                 "dict_ready": self._dictionary.is_ready,
                 "engine": self._engine_name,
+                "audio_filter": self._audio_filter,
                 "live_mode": self._live_mode,
                 "live_audio_enabled": self._enable_live_audio,
                 "tab_audio_active": self._tab_audio.is_active,

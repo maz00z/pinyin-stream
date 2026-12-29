@@ -1,0 +1,2147 @@
+{
+  "version_tag": "v3.0.0-baseline",
+  "generated_at": "2026-12-29T10:58:40+00:00",
+  "suite_path": "C:\\Users\\mazen\\.gemini\\antigravity\\scratch\\kisskh-firefox-companion\\asr-sidecar\\evals\\golden_nlp_suite.json",
+  "total_cases": 65,
+  "languages": {
+    "zh": {
+      "language": "zh",
+      "backend_name": "cedict-maxmatch",
+      "dictionary_ready": true,
+      "dictionary_entries": 121902,
+      "total_cases": 20,
+      "reading_accuracy": 0.95,
+      "lemma_recall": 0.95,
+      "definition_hit_rate": 0.9,
+      "p50_ms": 0.0718,
+      "p99_ms": 0.1043,
+      "failure_samples": [
+        {
+          "case_id": "zh_01",
+          "language": "zh",
+          "category": "compound",
+          "sentence": "今天没时间喝手冲咖啡。",
+          "target_surface": "手冲",
+          "expected_readings": [
+            "shǒu chōng"
+          ],
+          "actual_reading": "shǒu chōng",
+          "reading_correct": true,
+          "expected_lemmas": [
+            "手冲"
+          ],
+          "actual_lemmas": [
+            "手",
+            "冲"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [
+            "hand",
+            "(formal) to hold",
+            "person engaged in certain types of work",
+            "person skilled in certain types of work"
+          ],
+          "latency_ms": 0.0829
+        },
+        {
+          "case_id": "zh_17",
+          "language": "zh",
+          "category": "polyphone_pian",
+          "sentence": "这家店的早餐既好吃又便宜。",
+          "target_surface": "便宜",
+          "expected_readings": [
+            "pián yi",
+            "pián yí"
+          ],
+          "actual_reading": "biàn yí",
+          "reading_correct": false,
+          "expected_lemmas": [
+            "便宜"
+          ],
+          "actual_lemmas": [
+            "便宜"
+          ],
+          "lemma_correct": true,
+          "definition_hit": false,
+          "actual_definitions": [
+            "convenient"
+          ],
+          "latency_ms": 0.0788
+        }
+      ]
+    },
+    "ja": {
+      "language": "ja",
+      "backend_name": "pykakasi+jmdict-maxmatch",
+      "dictionary_ready": true,
+      "dictionary_entries": 449079,
+      "total_cases": 23,
+      "reading_accuracy": 0.7826,
+      "lemma_recall": 0.7826,
+      "definition_hit_rate": 0.7391,
+      "p50_ms": 0.7736,
+      "p99_ms": 1.2064,
+      "failure_samples": [
+        {
+          "case_id": "ja_03",
+          "language": "ja",
+          "category": "contextual_kanji",
+          "sentence": "一人で悩まないでください。",
+          "target_surface": "一人",
+          "expected_readings": [
+            "ひとり"
+          ],
+          "actual_reading": "ひとりで",
+          "reading_correct": false,
+          "expected_lemmas": [
+            "一人"
+          ],
+          "actual_lemmas": [
+            "一人で"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [
+            "alone",
+            "by oneself",
+            "on one's own"
+          ],
+          "latency_ms": 0.5701
+        },
+        {
+          "case_id": "ja_06",
+          "language": "ja",
+          "category": "contextual_kanji",
+          "sentence": "私は歌が下手なんです。",
+          "target_surface": "下手",
+          "expected_readings": [
+            "へた"
+          ],
+          "actual_reading": "したて",
+          "reading_correct": false,
+          "expected_lemmas": [
+            "下手"
+          ],
+          "actual_lemmas": [
+            "下手"
+          ],
+          "lemma_correct": true,
+          "definition_hit": false,
+          "actual_definitions": [
+            "humble position",
+            "inferior",
+            "underarm grip on opponent's belt"
+          ],
+          "latency_ms": 0.6026
+        },
+        {
+          "case_id": "ja_13",
+          "language": "ja",
+          "category": "contextual_kanji",
+          "sentence": "この映画は若い人にすごく人気がある。",
+          "target_surface": "人気",
+          "expected_readings": [
+            "にんき"
+          ],
+          "actual_reading": "にんきがある",
+          "reading_correct": false,
+          "expected_lemmas": [
+            "人気"
+          ],
+          "actual_lemmas": [
+            "人気がある"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [
+            "to be popular"
+          ],
+          "latency_ms": 0.9243
+        },
+        {
+          "case_id": "ja_16",
+          "language": "ja",
+          "category": "conjugation_causative_passive_neg",
+          "sentence": "厳しい監督に何も食べさせられなかった。",
+          "target_surface": "食べさせられなかった",
+          "expected_readings": [
+            "たべさせられなかった"
+          ],
+          "actual_reading": "しょくべさせられなかった",
+          "reading_correct": false,
+          "expected_lemmas": [
+            "食べる"
+          ],
+          "actual_lemmas": [
+            "食",
+            "べ",
+            "さ",
+            "せられる"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [
+            "food",
+            "foodstuff",
+            "eating",
+            "appetite"
+          ],
+          "latency_ms": 1.0961
+        },
+        {
+          "case_id": "ja_17",
+          "language": "ja",
+          "category": "conjugation_desiderative_neg_past",
+          "sentence": "本当はあの場所に行きたくなかった。",
+          "target_surface": "行きたくなかった",
+          "expected_readings": [
+            "いきたくなかった"
+          ],
+          "actual_reading": "いきたくなかった",
+          "reading_correct": true,
+          "expected_lemmas": [
+            "行く"
+          ],
+          "actual_lemmas": [
+            "行き",
+            "たい"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [
+            "the way there",
+            "outbound leg",
+            "outbound trip",
+            "departing leg"
+          ],
+          "latency_ms": 0.8052
+        },
+        {
+          "case_id": "ja_21",
+          "language": "ja",
+          "category": "conjugation_i_adj_past",
+          "sentence": "この店のケーキは思っていたより高かった。",
+          "target_surface": "高かった",
+          "expected_readings": [
+            "たかかった"
+          ],
+          "actual_reading": "たかった",
+          "reading_correct": false,
+          "expected_lemmas": [
+            "高い"
+          ],
+          "actual_lemmas": [
+            "高い"
+          ],
+          "lemma_correct": true,
+          "definition_hit": true,
+          "actual_definitions": [
+            "high",
+            "tall",
+            "expensive"
+          ],
+          "latency_ms": 1.2375
+        },
+        {
+          "case_id": "ja_22",
+          "language": "ja",
+          "category": "conjugation_potential_neg_past",
+          "sentence": "人が多すぎて舞台が見られなかった。",
+          "target_surface": "見られなかった",
+          "expected_readings": [
+            "みられなかった"
+          ],
+          "actual_reading": "みられなかった",
+          "reading_correct": true,
+          "expected_lemmas": [
+            "見る"
+          ],
+          "actual_lemmas": [
+            "見られる"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [
+            "to be seen",
+            "to be in sight",
+            "to be able to see",
+            "to see"
+          ],
+          "latency_ms": 1.0663
+        }
+      ]
+    },
+    "ko": {
+      "language": "ko",
+      "backend_name": "regex-stemmer+kengdic",
+      "dictionary_ready": true,
+      "dictionary_entries": 106232,
+      "total_cases": 22,
+      "reading_accuracy": 0.9091,
+      "lemma_recall": 0.6364,
+      "definition_hit_rate": 0.6364,
+      "p50_ms": 0.1195,
+      "p99_ms": 1.8598,
+      "failure_samples": [
+        {
+          "case_id": "ko_07",
+          "language": "ko",
+          "category": "irregular_d",
+          "sentence": "밤늦게까지 한강을 따라 걸었어요.",
+          "target_surface": "걸었어요",
+          "expected_readings": [
+            "georeosseoyo"
+          ],
+          "actual_reading": "georeosseoyo",
+          "reading_correct": true,
+          "expected_lemmas": [
+            "걷다"
+          ],
+          "actual_lemmas": [
+            "걸다"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [
+            "hitch",
+            "go, lay down, exercise, use for",
+            "bet, stake, venture, wager",
+            "Hang up or  suspend"
+          ],
+          "latency_ms": 0.1388
+        },
+        {
+          "case_id": "ko_08",
+          "language": "ko",
+          "category": "irregular_d",
+          "sentence": "그 소식을 방금 들었어요.",
+          "target_surface": "들었어요",
+          "expected_readings": [
+            "deureosseoyo"
+          ],
+          "actual_reading": "deureosseoyo",
+          "reading_correct": true,
+          "expected_lemmas": [
+            "듣다"
+          ],
+          "actual_lemmas": [
+            "들다"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [
+            "to take in, to bring inside",
+            "to hold, carry",
+            "Means continuing the main verb's action ; to enter/go into ; to hold, to carry"
+          ],
+          "latency_ms": 0.1004
+        },
+        {
+          "case_id": "ko_12",
+          "language": "ko",
+          "category": "irregular_reu",
+          "sentence": "그런 줄은 정말 몰랐어요.",
+          "target_surface": "몰랐어요",
+          "expected_readings": [
+            "mollasseoyo"
+          ],
+          "actual_reading": "molrasseoyo",
+          "reading_correct": false,
+          "expected_lemmas": [
+            "모르다"
+          ],
+          "actual_lemmas": [
+            "몰랐어요"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [],
+          "latency_ms": 0.0974
+        },
+        {
+          "case_id": "ko_13",
+          "language": "ko",
+          "category": "irregular_reu",
+          "sentence": "시간이 너무 빨라요.",
+          "target_surface": "빨라요",
+          "expected_readings": [
+            "ppallayo"
+          ],
+          "actual_reading": "ppalrayo",
+          "reading_correct": false,
+          "expected_lemmas": [
+            "빠르다"
+          ],
+          "actual_lemmas": [
+            "빠르다"
+          ],
+          "lemma_correct": true,
+          "definition_hit": true,
+          "actual_definitions": [
+            "to be fast"
+          ],
+          "latency_ms": 0.087
+        },
+        {
+          "case_id": "ko_14",
+          "language": "ko",
+          "category": "irregular_s",
+          "sentence": "약 먹고 감기가 다 나았어요.",
+          "target_surface": "나았어요",
+          "expected_readings": [
+            "naasseoyo"
+          ],
+          "actual_reading": "naasseoyo",
+          "reading_correct": true,
+          "expected_lemmas": [
+            "낫다"
+          ],
+          "actual_lemmas": [
+            "나다"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [
+            "To be born",
+            "To come out, grow, spring up",
+            "after ..., used in sentences similar to how 면 is used, but the meaning is narrower, meaning only \"after .... doing the prior thing ...\""
+          ],
+          "latency_ms": 0.1243
+        },
+        {
+          "case_id": "ko_15",
+          "language": "ko",
+          "category": "irregular_h",
+          "sentence": "겨울 눈처럼 세상이 온통 하얘요.",
+          "target_surface": "하얘요",
+          "expected_readings": [
+            "hayaeyo"
+          ],
+          "actual_reading": "hayaeyo",
+          "reading_correct": true,
+          "expected_lemmas": [
+            "하얗다"
+          ],
+          "actual_lemmas": [
+            "하얘요"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [],
+          "latency_ms": 0.118
+        },
+        {
+          "case_id": "ko_18",
+          "language": "ko",
+          "category": "irregular_eu_drop",
+          "sentence": "오랜만에 손으로 편지를 썼어요.",
+          "target_surface": "썼어요",
+          "expected_readings": [
+            "sseosseoyo"
+          ],
+          "actual_reading": "sseosseoyo",
+          "reading_correct": true,
+          "expected_lemmas": [
+            "쓰다"
+          ],
+          "actual_lemmas": [
+            "써다"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [
+            "to cut food into pieces"
+          ],
+          "latency_ms": 0.1248
+        },
+        {
+          "case_id": "ko_20",
+          "language": "ko",
+          "category": "contraction_o",
+          "sentence": "기다리던 택배가 드디어 왔어요.",
+          "target_surface": "왔어요",
+          "expected_readings": [
+            "wasseoyo"
+          ],
+          "actual_reading": "wasseoyo",
+          "reading_correct": true,
+          "expected_lemmas": [
+            "오다"
+          ],
+          "actual_lemmas": [
+            "왔다"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [
+            "come, to have come, to be here now"
+          ],
+          "latency_ms": 0.1094
+        },
+        {
+          "case_id": "ko_22",
+          "language": "ko",
+          "category": "irregular_b_o",
+          "sentence": "어려울 때 형이 많이 도왔어요.",
+          "target_surface": "도왔어요",
+          "expected_readings": [
+            "dowasseoyo"
+          ],
+          "actual_reading": "dowasseoyo",
+          "reading_correct": true,
+          "expected_lemmas": [
+            "돕다"
+          ],
+          "actual_lemmas": [
+            "도왔어요"
+          ],
+          "lemma_correct": false,
+          "definition_hit": false,
+          "actual_definitions": [],
+          "latency_ms": 0.1191
+        }
+      ]
+    }
+  },
+  "results": [
+    {
+      "case_id": "zh_01",
+      "language": "zh",
+      "category": "compound",
+      "sentence": "今天没时间喝手冲咖啡。",
+      "target_surface": "手冲",
+      "expected_readings": [
+        "shǒu chōng"
+      ],
+      "actual_reading": "shǒu chōng",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "手冲"
+      ],
+      "actual_lemmas": [
+        "手",
+        "冲"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [
+        "hand",
+        "(formal) to hold",
+        "person engaged in certain types of work",
+        "person skilled in certain types of work"
+      ],
+      "latency_ms": 0.0829
+    },
+    {
+      "case_id": "zh_02",
+      "language": "zh",
+      "category": "drama_vocab",
+      "sentence": "今天没时间喝手冲咖啡。",
+      "target_surface": "时间",
+      "expected_readings": [
+        "shí jiān"
+      ],
+      "actual_reading": "shí jiān",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "时间"
+      ],
+      "actual_lemmas": [
+        "时间"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "(concept of) time",
+        "(duration of) time",
+        "(point in) time"
+      ],
+      "latency_ms": 0.0599
+    },
+    {
+      "case_id": "zh_03",
+      "language": "zh",
+      "category": "drama_vocab",
+      "sentence": "因为顾叔叔很健谈，大家都喜欢他。",
+      "target_surface": "健谈",
+      "expected_readings": [
+        "jiàn tán"
+      ],
+      "actual_reading": "jiàn tán",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "健谈"
+      ],
+      "actual_lemmas": [
+        "健谈"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "entertaining in conversation"
+      ],
+      "latency_ms": 0.0971
+    },
+    {
+      "case_id": "zh_04",
+      "language": "zh",
+      "category": "drama_vocab",
+      "sentence": "因为顾叔叔很健谈，大家都喜欢他。",
+      "target_surface": "叔叔",
+      "expected_readings": [
+        "shū shu"
+      ],
+      "actual_reading": "shū shu",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "叔叔"
+      ],
+      "actual_lemmas": [
+        "叔叔"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "father's younger brother; paternal uncle",
+        "form of address used by children for a male one generation older"
+      ],
+      "latency_ms": 0.0721
+    },
+    {
+      "case_id": "zh_05",
+      "language": "zh",
+      "category": "polyphone_hang",
+      "sentence": "那位银行行长刚到办公室。",
+      "target_surface": "行长",
+      "expected_readings": [
+        "háng zhǎng"
+      ],
+      "actual_reading": "háng zhǎng",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "行长"
+      ],
+      "actual_lemmas": [
+        "行长"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "bank president"
+      ],
+      "latency_ms": 0.0701
+    },
+    {
+      "case_id": "zh_06",
+      "language": "zh",
+      "category": "polyphone_hang",
+      "sentence": "那位银行行长刚到办公室。",
+      "target_surface": "银行",
+      "expected_readings": [
+        "yín háng"
+      ],
+      "actual_reading": "yín háng",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "银行"
+      ],
+      "actual_lemmas": [
+        "银行"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "bank",
+        "CL:家[jia1],個|个[ge4]"
+      ],
+      "latency_ms": 0.052
+    },
+    {
+      "case_id": "zh_07",
+      "language": "zh",
+      "category": "polyphone_zhang",
+      "sentence": "不知不觉我们都长大了。",
+      "target_surface": "长大",
+      "expected_readings": [
+        "zhǎng dà"
+      ],
+      "actual_reading": "zhǎng dà",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "长大"
+      ],
+      "actual_lemmas": [
+        "长大"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to grow up"
+      ],
+      "latency_ms": 0.0464
+    },
+    {
+      "case_id": "zh_08",
+      "language": "zh",
+      "category": "polyphone_chang",
+      "sentence": "这条路看起来很长，我们慢慢走。",
+      "target_surface": "长",
+      "expected_readings": [
+        "cháng"
+      ],
+      "actual_reading": "cháng",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "长"
+      ],
+      "actual_lemmas": [
+        "长"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "long",
+        "(bound form) length",
+        "(bound form) strong point; forte",
+        "(bound form) to be good at"
+      ],
+      "latency_ms": 0.0853
+    },
+    {
+      "case_id": "zh_09",
+      "language": "zh",
+      "category": "polyphone_le",
+      "sentence": "听着这首快乐的音乐，心情变好了。",
+      "target_surface": "快乐",
+      "expected_readings": [
+        "kuài lè"
+      ],
+      "actual_reading": "kuài lè",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "快乐"
+      ],
+      "actual_lemmas": [
+        "快乐"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "happy; joyful"
+      ],
+      "latency_ms": 0.106
+    },
+    {
+      "case_id": "zh_10",
+      "language": "zh",
+      "category": "polyphone_yue",
+      "sentence": "听着这首快乐的音乐，心情变好了。",
+      "target_surface": "音乐",
+      "expected_readings": [
+        "yīn yuè"
+      ],
+      "actual_reading": "yīn yuè",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "音乐"
+      ],
+      "actual_lemmas": [
+        "音乐"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "music",
+        "CL:張|张[zhang1],曲[qu3],段[duan4]"
+      ],
+      "latency_ms": 0.0833
+    },
+    {
+      "case_id": "zh_11",
+      "language": "zh",
+      "category": "polyphone_chong",
+      "sentence": "明天我们重新出发吧。",
+      "target_surface": "重新",
+      "expected_readings": [
+        "chóng xīn"
+      ],
+      "actual_reading": "chóng xīn",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "重新"
+      ],
+      "actual_lemmas": [
+        "重新"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "again; once more; re-"
+      ],
+      "latency_ms": 0.0486
+    },
+    {
+      "case_id": "zh_12",
+      "language": "zh",
+      "category": "polyphone_zhong",
+      "sentence": "这件事对我来说非常重要。",
+      "target_surface": "重要",
+      "expected_readings": [
+        "zhòng yào"
+      ],
+      "actual_reading": "zhòng yào",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "重要"
+      ],
+      "actual_lemmas": [
+        "重要"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "important; significant; major"
+      ],
+      "latency_ms": 0.0549
+    },
+    {
+      "case_id": "zh_13",
+      "language": "zh",
+      "category": "polyphone_jue",
+      "sentence": "我觉得你刚才说得很有道理。",
+      "target_surface": "觉得",
+      "expected_readings": [
+        "jué de"
+      ],
+      "actual_reading": "jué de",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "觉得"
+      ],
+      "actual_lemmas": [
+        "觉得"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to think that ...; to feel that ...",
+        "to feel (uncomfortable etc)"
+      ],
+      "latency_ms": 0.0716
+    },
+    {
+      "case_id": "zh_14",
+      "language": "zh",
+      "category": "polyphone_jiao",
+      "sentence": "昨晚太晚睡觉，今天有点困。",
+      "target_surface": "睡觉",
+      "expected_readings": [
+        "shuì jiào"
+      ],
+      "actual_reading": "shuì jiào",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "睡觉"
+      ],
+      "actual_lemmas": [
+        "睡觉"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to go to bed",
+        "to sleep"
+      ],
+      "latency_ms": 0.0687
+    },
+    {
+      "case_id": "zh_15",
+      "language": "zh",
+      "category": "drama_phrase",
+      "sentence": "对不起，我不是故意迟到的。",
+      "target_surface": "对不起",
+      "expected_readings": [
+        "duì bu qǐ",
+        "duì bù qǐ"
+      ],
+      "actual_reading": "duì bu qǐ",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "对不起"
+      ],
+      "actual_lemmas": [
+        "对不起"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "I'm sorry; excuse me; I beg your pardon",
+        "to let (sb) down; to disappoint"
+      ],
+      "latency_ms": 0.0596
+    },
+    {
+      "case_id": "zh_16",
+      "language": "zh",
+      "category": "compound",
+      "sentence": "下周的运动会你报了什么项目？",
+      "target_surface": "运动会",
+      "expected_readings": [
+        "yùn dòng huì"
+      ],
+      "actual_reading": "yùn dòng huì",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "运动会"
+      ],
+      "actual_lemmas": [
+        "运动会"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "sports meet; athletic meet"
+      ],
+      "latency_ms": 0.0725
+    },
+    {
+      "case_id": "zh_17",
+      "language": "zh",
+      "category": "polyphone_pian",
+      "sentence": "这家店的早餐既好吃又便宜。",
+      "target_surface": "便宜",
+      "expected_readings": [
+        "pián yi",
+        "pián yí"
+      ],
+      "actual_reading": "biàn yí",
+      "reading_correct": false,
+      "expected_lemmas": [
+        "便宜"
+      ],
+      "actual_lemmas": [
+        "便宜"
+      ],
+      "lemma_correct": true,
+      "definition_hit": false,
+      "actual_definitions": [
+        "convenient"
+      ],
+      "latency_ms": 0.0788
+    },
+    {
+      "case_id": "zh_18",
+      "language": "zh",
+      "category": "polyphone_bian",
+      "sentence": "地铁站就在附近，出行非常方便。",
+      "target_surface": "方便",
+      "expected_readings": [
+        "fāng biàn"
+      ],
+      "actual_reading": "fāng biàn",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "方便"
+      ],
+      "actual_lemmas": [
+        "方便"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "convenient; suitable",
+        "to facilitate; to make things easy",
+        "having money to spare",
+        "(euphemism) to relieve oneself"
+      ],
+      "latency_ms": 0.0667
+    },
+    {
+      "case_id": "zh_19",
+      "language": "zh",
+      "category": "polyphone_liao",
+      "sentence": "其实我一直很想了解你的想法。",
+      "target_surface": "了解",
+      "expected_readings": [
+        "liǎo jiě"
+      ],
+      "actual_reading": "liǎo jiě",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "了解"
+      ],
+      "actual_lemmas": [
+        "了解"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to understand; to know about",
+        "to learn about; to find out"
+      ],
+      "latency_ms": 0.0762
+    },
+    {
+      "case_id": "zh_20",
+      "language": "zh",
+      "category": "polyphone_huan",
+      "sentence": "借你的书我明天一定还给你。",
+      "target_surface": "还给",
+      "expected_readings": [
+        "huán gěi"
+      ],
+      "actual_reading": "huán gěi",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "还给",
+        "还"
+      ],
+      "actual_lemmas": [
+        "还给"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to return sth to sb"
+      ],
+      "latency_ms": 0.0791
+    },
+    {
+      "case_id": "ja_01",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "今日は本当にありがとう。",
+      "target_surface": "今日",
+      "expected_readings": [
+        "きょう"
+      ],
+      "actual_reading": "きょう",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "今日"
+      ],
+      "actual_lemmas": [
+        "今日"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "today",
+        "this day"
+      ],
+      "latency_ms": 0.5008
+    },
+    {
+      "case_id": "ja_02",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "明日の朝、駅で会おう。",
+      "target_surface": "明日",
+      "expected_readings": [
+        "あした",
+        "あす"
+      ],
+      "actual_reading": "あした",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "明日"
+      ],
+      "actual_lemmas": [
+        "明日"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "tomorrow"
+      ],
+      "latency_ms": 0.4614
+    },
+    {
+      "case_id": "ja_03",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "一人で悩まないでください。",
+      "target_surface": "一人",
+      "expected_readings": [
+        "ひとり"
+      ],
+      "actual_reading": "ひとりで",
+      "reading_correct": false,
+      "expected_lemmas": [
+        "一人"
+      ],
+      "actual_lemmas": [
+        "一人で"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [
+        "alone",
+        "by oneself",
+        "on one's own"
+      ],
+      "latency_ms": 0.5701
+    },
+    {
+      "case_id": "ja_04",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "もう大人なんだから大丈夫だよ。",
+      "target_surface": "大人",
+      "expected_readings": [
+        "おとな"
+      ],
+      "actual_reading": "おとな",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "大人"
+      ],
+      "actual_lemmas": [
+        "大人"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "adult"
+      ],
+      "latency_ms": 0.7254
+    },
+    {
+      "case_id": "ja_05",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "彼は料理がとても上手ですね。",
+      "target_surface": "上手",
+      "expected_readings": [
+        "じょうず"
+      ],
+      "actual_reading": "じょうず",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "上手"
+      ],
+      "actual_lemmas": [
+        "上手"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "skillful",
+        "skilled",
+        "proficient",
+        "good (at)"
+      ],
+      "latency_ms": 0.8096
+    },
+    {
+      "case_id": "ja_06",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "私は歌が下手なんです。",
+      "target_surface": "下手",
+      "expected_readings": [
+        "へた"
+      ],
+      "actual_reading": "したて",
+      "reading_correct": false,
+      "expected_lemmas": [
+        "下手"
+      ],
+      "actual_lemmas": [
+        "下手"
+      ],
+      "lemma_correct": true,
+      "definition_hit": false,
+      "actual_definitions": [
+        "humble position",
+        "inferior",
+        "underarm grip on opponent's belt"
+      ],
+      "latency_ms": 0.6026
+    },
+    {
+      "case_id": "ja_07",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "大切な友達を裏切りたくない。",
+      "target_surface": "友達",
+      "expected_readings": [
+        "ともだち"
+      ],
+      "actual_reading": "ともだち",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "友達"
+      ],
+      "actual_lemmas": [
+        "友達"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "friend",
+        "companion"
+      ],
+      "latency_ms": 0.8087
+    },
+    {
+      "case_id": "ja_08",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "本当のことを教えてほしい。",
+      "target_surface": "本当",
+      "expected_readings": [
+        "ほんとう"
+      ],
+      "actual_reading": "ほんとう",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "本当"
+      ],
+      "actual_lemmas": [
+        "本当"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "truth",
+        "reality",
+        "really"
+      ],
+      "latency_ms": 0.6991
+    },
+    {
+      "case_id": "ja_09",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "心配しなくても大丈夫だよ。",
+      "target_surface": "大丈夫",
+      "expected_readings": [
+        "だいじょうぶ"
+      ],
+      "actual_reading": "だいじょうぶ",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "大丈夫"
+      ],
+      "actual_lemmas": [
+        "大丈夫"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "safe",
+        "all right",
+        "okay"
+      ],
+      "latency_ms": 0.501
+    },
+    {
+      "case_id": "ja_10",
+      "language": "ja",
+      "category": "contextual_kanji_homograph",
+      "sentence": "明日の午後、大事な会議を行う予定です。",
+      "target_surface": "行う",
+      "expected_readings": [
+        "おこなう"
+      ],
+      "actual_reading": "おこなう",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "行う"
+      ],
+      "actual_lemmas": [
+        "行う"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to perform",
+        "to do",
+        "to conduct oneself",
+        "to carry out"
+      ],
+      "latency_ms": 0.9177
+    },
+    {
+      "case_id": "ja_11",
+      "language": "ja",
+      "category": "contextual_kanji_homograph",
+      "sentence": "これから図書館に行くつもりだ。",
+      "target_surface": "行く",
+      "expected_readings": [
+        "いく",
+        "ゆく"
+      ],
+      "actual_reading": "いく",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "行く"
+      ],
+      "actual_lemmas": [
+        "行く"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to go",
+        "to move toward"
+      ],
+      "latency_ms": 0.5948
+    },
+    {
+      "case_id": "ja_12",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "海外の市場で新しい製品が売れている。",
+      "target_surface": "市場",
+      "expected_readings": [
+        "しじょう",
+        "いちば"
+      ],
+      "actual_reading": "いちば",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "市場"
+      ],
+      "actual_lemmas": [
+        "市場"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "(town) market",
+        "(street) market",
+        "marketplace"
+      ],
+      "latency_ms": 1.0327
+    },
+    {
+      "case_id": "ja_13",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "この映画は若い人にすごく人気がある。",
+      "target_surface": "人気",
+      "expected_readings": [
+        "にんき"
+      ],
+      "actual_reading": "にんきがある",
+      "reading_correct": false,
+      "expected_lemmas": [
+        "人気"
+      ],
+      "actual_lemmas": [
+        "人気がある"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [
+        "to be popular"
+      ],
+      "latency_ms": 0.9243
+    },
+    {
+      "case_id": "ja_14",
+      "language": "ja",
+      "category": "contextual_kanji",
+      "sentence": "今の気持ちを正直に伝えてみよう。",
+      "target_surface": "気持ち",
+      "expected_readings": [
+        "きもち"
+      ],
+      "actual_reading": "きもち",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "気持ち"
+      ],
+      "actual_lemmas": [
+        "気持ち"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "feeling",
+        "sensation",
+        "mood"
+      ],
+      "latency_ms": 0.9073
+    },
+    {
+      "case_id": "ja_15",
+      "language": "ja",
+      "category": "conjugation_neg_past",
+      "sentence": "忙しくて朝ごはんを食べなかった。",
+      "target_surface": "食べなかった",
+      "expected_readings": [
+        "たべなかった"
+      ],
+      "actual_reading": "たべなかった",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "食べる"
+      ],
+      "actual_lemmas": [
+        "食べる"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to eat"
+      ],
+      "latency_ms": 0.7021
+    },
+    {
+      "case_id": "ja_16",
+      "language": "ja",
+      "category": "conjugation_causative_passive_neg",
+      "sentence": "厳しい監督に何も食べさせられなかった。",
+      "target_surface": "食べさせられなかった",
+      "expected_readings": [
+        "たべさせられなかった"
+      ],
+      "actual_reading": "しょくべさせられなかった",
+      "reading_correct": false,
+      "expected_lemmas": [
+        "食べる"
+      ],
+      "actual_lemmas": [
+        "食",
+        "べ",
+        "さ",
+        "せられる"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [
+        "food",
+        "foodstuff",
+        "eating",
+        "appetite"
+      ],
+      "latency_ms": 1.0961
+    },
+    {
+      "case_id": "ja_17",
+      "language": "ja",
+      "category": "conjugation_desiderative_neg_past",
+      "sentence": "本当はあの場所に行きたくなかった。",
+      "target_surface": "行きたくなかった",
+      "expected_readings": [
+        "いきたくなかった"
+      ],
+      "actual_reading": "いきたくなかった",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "行く"
+      ],
+      "actual_lemmas": [
+        "行き",
+        "たい"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [
+        "the way there",
+        "outbound leg",
+        "outbound trip",
+        "departing leg"
+      ],
+      "latency_ms": 0.8052
+    },
+    {
+      "case_id": "ja_18",
+      "language": "ja",
+      "category": "conjugation_progressive_neg_past",
+      "sentence": "あの時、彼は何も話していなかった。",
+      "target_surface": "話していなかった",
+      "expected_readings": [
+        "はなしていなかった"
+      ],
+      "actual_reading": "はなしていなかった",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "話す"
+      ],
+      "actual_lemmas": [
+        "話す",
+        "いない"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to talk",
+        "to speak",
+        "to converse"
+      ],
+      "latency_ms": 0.7027
+    },
+    {
+      "case_id": "ja_19",
+      "language": "ja",
+      "category": "conjugation_progressive_polite",
+      "sentence": "みんなカフェでコーヒーを飲んでいます。",
+      "target_surface": "飲んでいます",
+      "expected_readings": [
+        "のんでいます"
+      ],
+      "actual_reading": "のんでいます",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "飲む"
+      ],
+      "actual_lemmas": [
+        "飲む"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to drink",
+        "to swallow"
+      ],
+      "latency_ms": 0.7736
+    },
+    {
+      "case_id": "ja_20",
+      "language": "ja",
+      "category": "conjugation_polite_neg_past",
+      "sentence": "難しすぎて全然分かりませんでした。",
+      "target_surface": "分かりませんでした",
+      "expected_readings": [
+        "わかりませんでした"
+      ],
+      "actual_reading": "わかりませんでした",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "分かる"
+      ],
+      "actual_lemmas": [
+        "分かる"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to understand",
+        "to comprehend",
+        "to know"
+      ],
+      "latency_ms": 0.7988
+    },
+    {
+      "case_id": "ja_21",
+      "language": "ja",
+      "category": "conjugation_i_adj_past",
+      "sentence": "この店のケーキは思っていたより高かった。",
+      "target_surface": "高かった",
+      "expected_readings": [
+        "たかかった"
+      ],
+      "actual_reading": "たかった",
+      "reading_correct": false,
+      "expected_lemmas": [
+        "高い"
+      ],
+      "actual_lemmas": [
+        "高い"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "high",
+        "tall",
+        "expensive"
+      ],
+      "latency_ms": 1.2375
+    },
+    {
+      "case_id": "ja_22",
+      "language": "ja",
+      "category": "conjugation_potential_neg_past",
+      "sentence": "人が多すぎて舞台が見られなかった。",
+      "target_surface": "見られなかった",
+      "expected_readings": [
+        "みられなかった"
+      ],
+      "actual_reading": "みられなかった",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "見る"
+      ],
+      "actual_lemmas": [
+        "見られる"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [
+        "to be seen",
+        "to be in sight",
+        "to be able to see",
+        "to see"
+      ],
+      "latency_ms": 1.0663
+    },
+    {
+      "case_id": "ja_23",
+      "language": "ja",
+      "category": "conjugation_suru_verb",
+      "sentence": "また必ず会うと約束したんだ。",
+      "target_surface": "約束した",
+      "expected_readings": [
+        "やくそくした"
+      ],
+      "actual_reading": "やくそくした",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "約束",
+        "約束する"
+      ],
+      "actual_lemmas": [
+        "約束"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "promise",
+        "agreement",
+        "appointment"
+      ],
+      "latency_ms": 0.7238
+    },
+    {
+      "case_id": "ko_01",
+      "language": "ko",
+      "category": "particle_strip",
+      "sentence": "친구가 오늘 도시락을 먹었어요.",
+      "target_surface": "친구가",
+      "expected_readings": [
+        "chinguga"
+      ],
+      "actual_reading": "chinguga",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "친구"
+      ],
+      "actual_lemmas": [
+        "친구"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "friend"
+      ],
+      "latency_ms": 0.16
+    },
+    {
+      "case_id": "ko_02",
+      "language": "ko",
+      "category": "polite_past",
+      "sentence": "친구가 오늘 도시락을 먹었어요.",
+      "target_surface": "먹었어요",
+      "expected_readings": [
+        "meogeosseoyo"
+      ],
+      "actual_reading": "meogeosseoyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "먹다"
+      ],
+      "actual_lemmas": [
+        "먹다"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to eat",
+        "to have a meal"
+      ],
+      "latency_ms": 0.1246
+    },
+    {
+      "case_id": "ko_03",
+      "language": "ko",
+      "category": "polite_past_vowel",
+      "sentence": "오늘 카페에서 커피를 마셨어요.",
+      "target_surface": "마셨어요",
+      "expected_readings": [
+        "masyeosseoyo"
+      ],
+      "actual_reading": "masyeosseoyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "마시다"
+      ],
+      "actual_lemmas": [
+        "마시다"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to drink"
+      ],
+      "latency_ms": 0.12
+    },
+    {
+      "case_id": "ko_04",
+      "language": "ko",
+      "category": "hada_polite",
+      "sentence": "너를 정말 사랑해요.",
+      "target_surface": "사랑해요",
+      "expected_readings": [
+        "saranghaeyo"
+      ],
+      "actual_reading": "saranghaeyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "사랑하다"
+      ],
+      "actual_lemmas": [
+        "사랑하다"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to love"
+      ],
+      "latency_ms": 0.0816
+    },
+    {
+      "case_id": "ko_05",
+      "language": "ko",
+      "category": "particle_locative",
+      "sentence": "어제 학교에서 선생님을 만났어요.",
+      "target_surface": "학교에서",
+      "expected_readings": [
+        "hakgyoeseo"
+      ],
+      "actual_reading": "hakgyoeseo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "학교"
+      ],
+      "actual_lemmas": [
+        "학교"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "school"
+      ],
+      "latency_ms": 0.1149
+    },
+    {
+      "case_id": "ko_06",
+      "language": "ko",
+      "category": "polite_present",
+      "sentence": "너무 걱정하지 마세요, 괜찮아요.",
+      "target_surface": "괜찮아요",
+      "expected_readings": [
+        "gwaenchanayo"
+      ],
+      "actual_reading": "gwaenchanayo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "괜찮다"
+      ],
+      "actual_lemmas": [
+        "괜찮다"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to be okay",
+        "to be fine",
+        "all right"
+      ],
+      "latency_ms": 0.1266
+    },
+    {
+      "case_id": "ko_07",
+      "language": "ko",
+      "category": "irregular_d",
+      "sentence": "밤늦게까지 한강을 따라 걸었어요.",
+      "target_surface": "걸었어요",
+      "expected_readings": [
+        "georeosseoyo"
+      ],
+      "actual_reading": "georeosseoyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "걷다"
+      ],
+      "actual_lemmas": [
+        "걸다"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [
+        "hitch",
+        "go, lay down, exercise, use for",
+        "bet, stake, venture, wager",
+        "Hang up or  suspend"
+      ],
+      "latency_ms": 0.1388
+    },
+    {
+      "case_id": "ko_08",
+      "language": "ko",
+      "category": "irregular_d",
+      "sentence": "그 소식을 방금 들었어요.",
+      "target_surface": "들었어요",
+      "expected_readings": [
+        "deureosseoyo"
+      ],
+      "actual_reading": "deureosseoyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "듣다"
+      ],
+      "actual_lemmas": [
+        "들다"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [
+        "to take in, to bring inside",
+        "to hold, carry",
+        "Means continuing the main verb's action ; to enter/go into ; to hold, to carry"
+      ],
+      "latency_ms": 0.1004
+    },
+    {
+      "case_id": "ko_09",
+      "language": "ko",
+      "category": "irregular_b",
+      "sentence": "날씨가 너무 추워서 집에 있었어요.",
+      "target_surface": "추워서",
+      "expected_readings": [
+        "chuwoseo"
+      ],
+      "actual_reading": "chuwoseo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "춥다"
+      ],
+      "actual_lemmas": [
+        "춥다"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "To be cold"
+      ],
+      "latency_ms": 0.1454
+    },
+    {
+      "case_id": "ko_10",
+      "language": "ko",
+      "category": "irregular_b",
+      "sentence": "이번 시험 문제는 생각보다 어려워요.",
+      "target_surface": "어려워요",
+      "expected_readings": [
+        "eoryeowoyo"
+      ],
+      "actual_reading": "eoryeowoyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "어렵다"
+      ],
+      "actual_lemmas": [
+        "어렵다"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to be difficult"
+      ],
+      "latency_ms": 2.3116
+    },
+    {
+      "case_id": "ko_11",
+      "language": "ko",
+      "category": "irregular_b_aux",
+      "sentence": "잠깐만 저 좀 도와주세요.",
+      "target_surface": "도와주세요",
+      "expected_readings": [
+        "dowajuseyo"
+      ],
+      "actual_reading": "dowajuseyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "돕다",
+        "도와주다"
+      ],
+      "actual_lemmas": [
+        "도와주다"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to help"
+      ],
+      "latency_ms": 0.1157
+    },
+    {
+      "case_id": "ko_12",
+      "language": "ko",
+      "category": "irregular_reu",
+      "sentence": "그런 줄은 정말 몰랐어요.",
+      "target_surface": "몰랐어요",
+      "expected_readings": [
+        "mollasseoyo"
+      ],
+      "actual_reading": "molrasseoyo",
+      "reading_correct": false,
+      "expected_lemmas": [
+        "모르다"
+      ],
+      "actual_lemmas": [
+        "몰랐어요"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [],
+      "latency_ms": 0.0974
+    },
+    {
+      "case_id": "ko_13",
+      "language": "ko",
+      "category": "irregular_reu",
+      "sentence": "시간이 너무 빨라요.",
+      "target_surface": "빨라요",
+      "expected_readings": [
+        "ppallayo"
+      ],
+      "actual_reading": "ppalrayo",
+      "reading_correct": false,
+      "expected_lemmas": [
+        "빠르다"
+      ],
+      "actual_lemmas": [
+        "빠르다"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to be fast"
+      ],
+      "latency_ms": 0.087
+    },
+    {
+      "case_id": "ko_14",
+      "language": "ko",
+      "category": "irregular_s",
+      "sentence": "약 먹고 감기가 다 나았어요.",
+      "target_surface": "나았어요",
+      "expected_readings": [
+        "naasseoyo"
+      ],
+      "actual_reading": "naasseoyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "낫다"
+      ],
+      "actual_lemmas": [
+        "나다"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [
+        "To be born",
+        "To come out, grow, spring up",
+        "after ..., used in sentences similar to how 면 is used, but the meaning is narrower, meaning only \"after .... doing the prior thing ...\""
+      ],
+      "latency_ms": 0.1243
+    },
+    {
+      "case_id": "ko_15",
+      "language": "ko",
+      "category": "irregular_h",
+      "sentence": "겨울 눈처럼 세상이 온통 하얘요.",
+      "target_surface": "하얘요",
+      "expected_readings": [
+        "hayaeyo"
+      ],
+      "actual_reading": "hayaeyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "하얗다"
+      ],
+      "actual_lemmas": [
+        "하얘요"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [],
+      "latency_ms": 0.118
+    },
+    {
+      "case_id": "ko_16",
+      "language": "ko",
+      "category": "hada_past",
+      "sentence": "그날 너와 함께해서 정말 행복했어요.",
+      "target_surface": "행복했어요",
+      "expected_readings": [
+        "haengbokhaesseoyo"
+      ],
+      "actual_reading": "haengbokhaesseoyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "행복하다"
+      ],
+      "actual_lemmas": [
+        "행복하다"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to be happy"
+      ],
+      "latency_ms": 0.1299
+    },
+    {
+      "case_id": "ko_17",
+      "language": "ko",
+      "category": "irregular_eu_drop",
+      "sentence": "오늘 입은 옷이 정말 예뻐요.",
+      "target_surface": "예뻐요",
+      "expected_readings": [
+        "yeppeoyo"
+      ],
+      "actual_reading": "yeppeoyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "예쁘다"
+      ],
+      "actual_lemmas": [
+        "예쁘다"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to be pretty",
+        "beautiful"
+      ],
+      "latency_ms": 0.1167
+    },
+    {
+      "case_id": "ko_18",
+      "language": "ko",
+      "category": "irregular_eu_drop",
+      "sentence": "오랜만에 손으로 편지를 썼어요.",
+      "target_surface": "썼어요",
+      "expected_readings": [
+        "sseosseoyo"
+      ],
+      "actual_reading": "sseosseoyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "쓰다"
+      ],
+      "actual_lemmas": [
+        "써다"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [
+        "to cut food into pieces"
+      ],
+      "latency_ms": 0.1248
+    },
+    {
+      "case_id": "ko_19",
+      "language": "ko",
+      "category": "contraction_ga",
+      "sentence": "아침 일찍 공항에 갔어요.",
+      "target_surface": "갔어요",
+      "expected_readings": [
+        "gasseoyo"
+      ],
+      "actual_reading": "gasseoyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "가다"
+      ],
+      "actual_lemmas": [
+        "가다"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to go"
+      ],
+      "latency_ms": 0.0929
+    },
+    {
+      "case_id": "ko_20",
+      "language": "ko",
+      "category": "contraction_o",
+      "sentence": "기다리던 택배가 드디어 왔어요.",
+      "target_surface": "왔어요",
+      "expected_readings": [
+        "wasseoyo"
+      ],
+      "actual_reading": "wasseoyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "오다"
+      ],
+      "actual_lemmas": [
+        "왔다"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [
+        "come, to have come, to be here now"
+      ],
+      "latency_ms": 0.1094
+    },
+    {
+      "case_id": "ko_21",
+      "language": "ko",
+      "category": "contraction_bo",
+      "sentence": "주말에 친구와 영화를 봤어요.",
+      "target_surface": "봤어요",
+      "expected_readings": [
+        "bwasseoyo"
+      ],
+      "actual_reading": "bwasseoyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "보다"
+      ],
+      "actual_lemmas": [
+        "보다"
+      ],
+      "lemma_correct": true,
+      "definition_hit": true,
+      "actual_definitions": [
+        "to see",
+        "to look",
+        "to watch"
+      ],
+      "latency_ms": 0.1216
+    },
+    {
+      "case_id": "ko_22",
+      "language": "ko",
+      "category": "irregular_b_o",
+      "sentence": "어려울 때 형이 많이 도왔어요.",
+      "target_surface": "도왔어요",
+      "expected_readings": [
+        "dowasseoyo"
+      ],
+      "actual_reading": "dowasseoyo",
+      "reading_correct": true,
+      "expected_lemmas": [
+        "돕다"
+      ],
+      "actual_lemmas": [
+        "도왔어요"
+      ],
+      "lemma_correct": false,
+      "definition_hit": false,
+      "actual_definitions": [],
+      "latency_ms": 0.1191
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "name": "pinyin-stream",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Cross-browser (Firefox & Chromium MV3) local Mandarin immersion extension with SenseVoice ASR, tone-colored Pinyin, CC-CEDICT hover dictionary, karaoke spotlight, and Drama Vault / Anki clipping.",
   "private": true,
   "type": "module",
