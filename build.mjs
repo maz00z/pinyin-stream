@@ -52,6 +52,7 @@ await build({
     background: resolve(root, "src/background/index.ts"),
     content: resolve(root, "src/content/index.ts"),
     popup: resolve(root, "src/popup/index.ts"),
+    setup: resolve(root, "src/setup/index.ts"),
     "early-inject": resolve(root, "src/content/early-inject.ts"),
     "hls-hook": resolve(root, "src/page/hls-hook.ts")
   },
@@ -67,7 +68,7 @@ const rawManifest = JSON.parse(readFileSync(resolve(root, "public/manifest.json"
 const finalManifest = target === "chrome" ? buildChromeManifest(rawManifest) : rawManifest;
 writeFileSync(resolve(distDir, "manifest.json"), `${JSON.stringify(finalManifest, null, 2)}\n`);
 
-for (const asset of ["content.css", "popup.html", "popup.css"]) {
+for (const asset of ["content.css", "popup.html", "popup.css", "setup.html", "setup.css"]) {
   cpSync(resolve(root, "public", asset), resolve(distDir, asset));
 }
 cpSync(resolve(root, "public/icons"), resolve(distDir, "icons"), { recursive: true });

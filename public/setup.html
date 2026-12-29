@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PinyinStream — Guided Setup</title>
+    <link rel="stylesheet" href="setup.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="header">
+        <div class="header-main">
+          <h1>PinyinStream Setup</h1>
+          <p class="lead">
+            Connect the local companion once for 0ms AI captions, offline CJK dictionaries, and 1-key Anki clipping.
+          </p>
+        </div>
+        <div class="status-indicator" id="engine-status-pill">
+          <span class="dot" id="engine-status-dot"></span>
+          <span id="engine-status-label">Checking local engine…</span>
+        </div>
+      </header>
+
+      <div class="notice" id="no-install-note">
+        YouTube and Netflix Chinese subtitles and local <code>.srt</code> files already work in your browser with zero setup.
+      </div>
+
+      <ol class="steps" aria-label="Guided setup steps">
+        <li class="step" id="step-engine">
+          <span class="step-index" id="badge-engine">1</span>
+          <div class="step-body">
+            <div class="step-head">
+              <span class="step-title">Install &amp; start the local companion</span>
+              <span class="step-state" id="state-engine">Waiting</span>
+            </div>
+            <p class="step-detail" id="detail-engine">
+              Download the free desktop app for macOS, Windows, or Linux. Once open, this page detects it automatically.
+            </p>
+            <div class="step-actions">
+              <a
+                class="btn btn-primary"
+                id="btn-download-app"
+                href="https://github.com/maz00z/pinyin-stream/releases/latest"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Download desktop app
+              </a>
+              <button type="button" class="btn" id="btn-check-now">Check again</button>
+            </div>
+            <details class="dev-details">
+              <summary>Developer / CLI install</summary>
+              <p class="dev-hint">
+                Prefer the terminal? Run once with <code>uv</code> (models and dictionaries download automatically):
+              </p>
+              <div class="code-row">
+                <code class="cli-code" id="cli-launch-cmd">uvx --from "git+https://github.com/maz00z/pinyin-stream#subdirectory=asr-sidecar" pinyin-stream</code>
+                <button type="button" class="btn btn-compact" id="btn-copy-cli">Copy</button>
+              </div>
+            </details>
+          </div>
+        </li>
+
+        <li class="step" id="step-native-host">
+          <span class="step-index" id="badge-native-host">2</span>
+          <div class="step-body">
+            <div class="step-head">
+              <span class="step-title">Enable automatic browser startup</span>
+              <span class="step-state" id="state-native-host">Pending</span>
+            </div>
+            <p class="step-detail" id="detail-native-host">
+              Registers the browser native host so the companion starts quietly whenever you watch.
+            </p>
+            <div class="step-actions" id="native-host-actions">
+              <button type="button" class="btn" id="btn-register-host" disabled>
+                Register browser
+              </button>
+              <span class="inline-msg" id="register-msg"></span>
+            </div>
+          </div>
+        </li>
+
+        <li class="step" id="step-extension">
+          <span class="step-index" id="badge-extension">3</span>
+          <div class="step-body">
+            <div class="step-head">
+              <span class="step-title">Open a video tab to verify</span>
+              <span class="step-state" id="state-extension">Waiting</span>
+            </div>
+            <p class="step-detail" id="detail-extension">
+              Play any video on YouTube, Netflix, Kisskh, Bilibili, Viki, or iQIYI — this step turns green as soon as the extension connects.
+            </p>
+          </div>
+        </li>
+
+        <li class="step" id="step-anki">
+          <span class="step-index" id="badge-anki">4</span>
+          <div class="step-body">
+            <div class="step-head">
+              <span class="step-title">Connect AnkiConnect</span>
+              <span class="tag">Optional</span>
+              <span class="step-state" id="state-anki">Not detected</span>
+            </div>
+            <p class="step-detail" id="detail-anki">
+              Open Anki with the AnkiConnect add-on (<kbd>2055492159</kbd>) to send audio + screenshot flashcards with <kbd>S</kbd>.
+            </p>
+          </div>
+        </li>
+      </ol>
+
+      <footer class="system-footer">
+        <div class="telemetry-line" id="telemetry-line">
+          Checking 127.0.0.1:8766 · auto-refreshes every 2s
+        </div>
+        <div class="server-row">
+          <label for="input-server-url" class="server-label">Companion URL</label>
+          <input
+            type="url"
+            id="input-server-url"
+            class="text-input"
+            value="http://127.0.0.1:8766"
+            placeholder="http://127.0.0.1:8766"
+          />
+          <button type="button" class="btn btn-compact" id="btn-save-url">Save</button>
+        </div>
+      </footer>
+    </main>
+
+    <script src="setup.js"></script>
+  </body>
+</html>

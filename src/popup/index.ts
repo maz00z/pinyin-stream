@@ -12,9 +12,6 @@ import {
 import { webext } from "../core/webext";
 import { loadSettings, saveSettings } from "../content/storage";
 
-const SIDECAR_LAUNCH_CMD =
-  'uvx --from "git+https://github.com/maz00z/pinyin-stream#subdirectory=asr-sidecar" pinyin-stream';
-
 interface PopupElements {
   readonly statusDot: HTMLElement;
   readonly statusText: HTMLElement;
@@ -23,7 +20,7 @@ interface PopupElements {
   readonly enableSiteHint: HTMLElement;
   readonly btnEnableSite: HTMLButtonElement;
   readonly sidecarSetupCard: HTMLElement;
-  readonly btnCopyLaunchCmd: HTMLButtonElement;
+  readonly btnSetupFromCard: HTMLButtonElement;
   readonly btnReconnectSidecar: HTMLButtonElement;
   readonly metricsPanel: HTMLElement;
   readonly metricEpisode: HTMLElement;
@@ -91,7 +88,7 @@ function getElements(): PopupElements {
     enableSiteHint: requireElement("enable-site-hint", HTMLElement),
     btnEnableSite: requireElement("btn-enable-site", HTMLButtonElement),
     sidecarSetupCard: requireElement("sidecar-setup-card", HTMLElement),
-    btnCopyLaunchCmd: requireElement("btn-copy-launch-cmd", HTMLButtonElement),
+    btnSetupFromCard: requireElement("btn-setup-from-card", HTMLButtonElement),
     btnReconnectSidecar: requireElement("btn-reconnect-sidecar", HTMLButtonElement),
     metricsPanel: requireElement("metrics-panel", HTMLElement),
     metricEpisode: requireElement("metric-episode", HTMLElement),
@@ -337,7 +334,8 @@ function renderDiagnostics(
       el.liveAsrHint.textContent = `Connected: ${diag.liveAsr.modelName ?? "SenseVoice"}${lat}`;
     }
   } else {
-    el.liveAsrHint.textContent = diag.liveAsr.lastError ?? "Offline — start start-asr.ps1 (port 8766)";
+    el.liveAsrHint.textContent =
+      diag.liveAsr.lastError ?? "Offline — open Guided setup to install";
   }
 
   el.metricEpisode.textContent =
@@ -376,7 +374,7 @@ function renderDiagnostics(
   } else {
     el.subStatus.textContent = diag.liveAsr.connected
       ? "Live ASR ready — play video for Mandarin + Pinyin"
-      : "Run start-asr.ps1 (port 8766) or drop a native .srt";
+      : "Open Guided setup for 0ms AI captions, or load an .srt file";
   }
 
   el.btnClearSrt.hidden = diag.subtitles.customCuesCount === 0;
@@ -529,12 +527,11 @@ async function initPopup(): Promise<void> {
     })();
   });
 
-  el.btnCopyLaunchCmd.addEventListener("click", () => {
-    void (async () => {
-      await navigator.clipboard.writeText(SIDECAR_LAUNCH_CMD);
-      showFeedback("Copied launch command");
-    })();
-  });
+  const openGuidedSetup = (): void => {
+    void webext.tabs.create({ url: webext.runtime.getURL("setup.html") });
+  };
+
+  el.btnSetupFromCard.addEventListener("click", openGuidedSetup);
 
   el.btnReconnectSidecar.addEventListener("click", () => {
     void (async () => {
@@ -738,12 +735,7 @@ async function initPopup(): Promise<void> {
     })();
   });
 
-  el.btnOpenSetup.addEventListener("click", () => {
-    void (async () => {
-      const { httpBaseUrl } = normalizeSidecarUrls(currentSettings.sidecarUrl);
-      await webext.tabs.create({ url: `${httpBaseUrl}/setup` });
-    })();
-  });
+  el.btnOpenSetup.addEventListener("click", openGuidedSetup);
 
   el.btnCopyDebug.addEventListener("click", () => {
     void (async () => {
