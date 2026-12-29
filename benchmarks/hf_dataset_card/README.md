@@ -29,8 +29,8 @@ A **copyright-clean, fully reproducible** CJK ASR evaluation dataset and result 
 
 - **Repository:** [`maz00z/pinyin-stream`](https://github.com/maz00z/pinyin-stream)
 - **Full Technical Report:** [`docs/RESEARCH_REPORT.md`](https://github.com/maz00z/pinyin-stream/blob/main/docs/RESEARCH_REPORT.md)
-- **Records:** `11,880` paired ASR inference runs (`0` failures) across `360` deduplicated held-out utterances (`120` per language)
-- **Total Cloud Compute Cost:** **\$0.75** (`$0.7484` across `99` Modal workers, `40.8 hours` of audio processed)
+- **Records:** **`22,680` paired ASR inference runs across 9 distinct models (`0` failures)** — `11,880` (`cjk_asr_v1`) + `2,880` (`v2` CPU: `V2-A` VAD retest, `V2-B` `Paraformer-zh int8`, `V2-C` `MUSAN vocals=Y`) + `7,920` (`v2` GPU: `Qwen3-ASR-0.6B/1.7B`, `FireRedASR-AED-L`, `nvidia/parakeet-tdt_ctc-0.6b-ja`, `nvidia/nemotron-3.5-asr-streaming-0.6b`)
+- **Total Cloud Compute Cost:** **`$3.21`** (`$0.7484` `v1` + `$0.1139` `v2` CPU + `$2.3461` `v2` GPU on Modal)
 - **License:** **CC-BY-4.0** (inherits CC-BY-4.0 from Google FLEURS and OpenSLR-17 MUSAN; zero copyrighted film/drama media)
 
 ---
@@ -70,6 +70,13 @@ $$\alpha = \sqrt{\frac{P_s}{P_m \cdot 10^{r/10}}}, \qquad x_{\text{raw}} = s + \
 
 - **Mandarin (`zh`) reversal:** CPU `SenseVoiceSmall-int8` beats A10G `Whisper large-v3-turbo` across all SNRs (`7.05%` vs `8.10%` Clean; `10.03%` vs `12.86%` at `+5 dB`; `14.94%` vs `20.15%` at `0 dB`; `27.68%` vs `36.16%` at `-5 dB`).
 - **Negative filter result:** FFmpeg `bandpass+dynaudnorm` (`speech`) yields null pooled gain (`+0.03 pp` at `+5 dB`, `p=0.794`) and significantly hurts Japanese (`+0.35` to `+0.47 pp`, `p < 0.05`).
+- **`v2` 9-model SOTA & closure (`+10,800` runs, `$2.46`):**
+  - `Qwen3-ASR-1.7B`: `#1` ZH heavy music (`17.17%` at `-5 dB`, **`-18.99 pp`** vs `Whisper large-v3-turbo`) & `#1` KO across all 6 SNRs (`4.89% → 14.98%`).
+  - `nvidia/parakeet-tdt_ctc-0.6b-ja`: **`p50 RTF 0.0043`** (`~230×` real time) & `#1` JA at `0/-5 dB` (`7.28%` / `13.32%`).
+  - `nvidia/nemotron-3.5-asr-streaming-0.6b` (causal streaming): `+5.85` to `+17.30 pp` worse than `Whisper large-v3-turbo` across all langs/SNRs.
+  - `V2-A` relaxed `v3.3.0` Silero VAD (`12.0s` / `0.30`): **`-1.51 pp`** Clean, **`-5.16 pp`** `+5 dB`, **`-7.50 pp`** `0 dB` (`p < 0.0001`).
+  - `V2-C` vocal music (`MUSAN vocals=Y`): **`+7.74 pp`** pooled at `0 dB` (`+12.74 pp` ZH at `0 dB`, `+0.52 pp` insertion bump).
+  - Archive files: `v2_gpu_models.jsonl.gz`, `v2_vad_retest.jsonl.gz`, `v2_paraformer_zh.jsonl.gz`, `v2_vocal_music.jsonl.gz`, `v2_gpu_summary.json`, `v2_local_summary.json`, `v2_gpu_environment.json`.
 
 ---
 

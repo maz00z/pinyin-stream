@@ -1,7 +1,7 @@
 # Can Local ASR Keep Up? Measuring CJK Speech Recognition Under Music Interference, VAD Chopping, and Subtitle Deadlines
 
-**PinyinStream Empirical Technical Report (`v3.3.0`)**  
-**Date:** December 29, 2026 · **Codebase:** [`maz00z/pinyin-stream`](https://github.com/maz00z/pinyin-stream) · **Pinned Benchmark Run:** `cjk_asr_v1` (base commit `476ba59`)  
+**PinyinStream Empirical Technical Report (`v3.3.1` — 9-Model `v2` Expansion)**  
+**Date:** December 29, 2026 · **Codebase:** [`maz00z/pinyin-stream`](https://github.com/maz00z/pinyin-stream) · **Pinned Benchmark Runs:** `cjk_asr_v1` (11,880 runs, `$0.75`) + `cjk_asr_v2` (2,880 CPU + 7,920 GPU = 10,800 runs, `$2.46`) = **`22,680` total runs (`0` failures, `$3.21` total compute)**  
 **Licenses:** Code MIT · Benchmark Datasets & Artifacts CC-BY-4.0 (zero copyrighted media)
 
 ---
@@ -191,7 +191,80 @@ Every empirical finding directly changed production defaults in `asr-sidecar/asr
 | **`120s` lookahead wasted `88.0%` audio under seeks** | `LOOKAHEAD_HORIZON_SEC=120.0`, fixed `20s`/`15s` sliver guard | Reduced default `LOOKAHEAD_HORIZON_SEC=60.0` (lowest continuous RTF `0.0677`, `100.0%` deadline hits, `1.13s` TTFC) and scaled sliver guards (`min(20.0, horizon*0.5)`, `min(15.0, horizon*0.5)`) so shorter horizons (`30s`, `15s`) work cleanly. |
 | **CPU `SenseVoiceSmall-int8` beats A10G Whisper on ZH; flips on JA/KO** | Undifferentiated model guidance | Documented evidence-backed routing: `SenseVoiceSmall-int8` (CPU) as primary Mandarin default; `faster-whisper large-v3-turbo` (CUDA GPU) recommended for Japanese and Korean. |
 
-> **Honest Note on Validation Closure:** The `v3.3.0` VAD update (`12.0s` / `threshold=0.30`) is a direct closed-loop fix motivated by Experiment 3, verified by unit/integration tests; re-running the full 11,880-row Modal sweep with the relaxed VAD parameters is queued as a follow-up check rather than extrapolated here.
+> **Validation Closure (`v3.3.1`):** Both gaps flagged in `v3.3.0` are now **closed and empirically verified** in Section 6A below: (1) re-running the `1,080`-row Silero VAD sweep with `v3.3.0`'s relaxed defaults (`12.0s` / `threshold=0.30`) recovers **`-5.16 pp`** at `+5 dB` and **`-7.50 pp`** at `0 dB` (`p < 0.0001`), and (2) evaluating **`8` MUSAN `vocals=Y` vocal-music tracks** (`1,080` rows) quantifies the real-OST vocal penalty (`+7.74 pp` pooled at `0 dB`, `+12.74 pp` ZH at `0 dB`).
+
+---
+
+## 6A. Benchmark `v2` Expansion: 9-Model SOTA Sweep, Closed-Loop VAD Recovery & Vocal Music Stress (`+10,800` Runs; `22,680` Total)
+
+To test whether newer 2025–2026 open-weight speech models change our conclusions—and to close the two empirical gaps left open in `v3.3.0`—we executed **`10,800` additional paired evaluations** (`2,880` CPU runs on Modal `4 vCPU` for **`$0.1139`** + `7,920` GPU runs on Modal `A10G`/`L40S` for **`$2.3461`**; **`0` failures**). Combined with `cjk_asr_v1`, the complete archive spans **`22,680` controlled CJK ASR evaluations across 9 distinct models (`$3.21` cumulative compute)** in [`v2_local_summary.json`](benchmarks/results/v2_local_summary.json), [`v2_gpu_summary.json`](benchmarks/results/v2_gpu_summary.json), and [`v2_gpu_environment.json`](benchmarks/results/v2_gpu_environment.json).
+
+### 6A.1 9-Model SOTA Comparison (`7,920` GPU Runs + `720` CPU `Paraformer-zh` Runs)
+
+![9-Model SOTA CJK ASR Comparison Under Background Music](benchmarks/assets/v2_sota_model_comparison.png)
+*Figure 6. Corpus CER (%) across active-speech signal-to-music ratios (`Clean` to `-5 dB`) comparing the `v1` baseline models against five new `v2` GPU SOTA models (`Qwen3-ASR-1.7B`, `Qwen3-ASR-0.6B`, `FireRedASR-AED-L`, `nvidia/parakeet-tdt_ctc-0.6b-ja`, and causal-streaming `nvidia/nemotron-3.5-asr-streaming-0.6b`).*
+
+| Lang | Model (Runtime) | Clean | +20 dB | +10 dB | +5 dB | 0 dB | -5 dB | avg p50 Inf RTF |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **ZH** | **`Qwen3-ASR-1.7B`** (A10G `bf16`) | **6.55%** | 7.34% | 7.43% | 8.19% | **10.31%** | **17.17%** | `0.0638` |
+| **ZH** | **`Qwen3-ASR-0.6B`** (A10G `bf16`) | 6.96% | **7.15%** | **7.34%** | **7.98%** | 11.03% | 20.15% | `0.0619` |
+| **ZH** | **`FireRedASR-AED-L`** (A10G `bf16`) | 8.93% | 8.55% | 9.08% | 10.27% | 13.91% | 21.37% | `0.0525` |
+| **ZH** | `SenseVoiceSmall-int8` (CPU 4T) | 7.05% | 7.38% | 8.27% | 10.03% | 14.94% | 27.68% | `0.0395` |
+| **ZH** | `Whisper large-v3-turbo` (A10G) | 8.10% | 8.29% | 10.24% | 12.86% | 20.15% | 36.16% | `0.0188` |
+| **ZH** | `Paraformer-zh int8` (CPU 4T) | 9.96% | 10.31% | 12.27% | 15.65% | 25.56% | 46.78% | `0.0293` |
+| **ZH** | `Nemotron-3.5-Streaming-0.6B` (L40S) | 20.49% | 19.89% | 21.68% | 25.18% | 32.04% | 46.26% | `0.0425` |
+| **JA** | **`Qwen3-ASR-1.7B`** (L40S `bf16`) | **4.83%** | **4.92%** | **5.52%** | **5.92%** | 7.60% | 16.35% | `0.0455` |
+| **JA** | **`Parakeet-TDT-CTC-0.6B-JA`** (L40S) | 5.44% | 5.73% | 5.60% | 6.08% | **7.28%** | **13.32%** | **`0.0043`** |
+| **JA** | `Whisper large-v3-turbo` (A10G) | 5.05% | 5.14% | 5.40% | 6.25% | 8.97% | 21.92% | `0.0155` |
+| **JA** | `SenseVoiceSmall-int8` (CPU 4T) | 7.66% | 7.88% | 8.59% | 9.73% | 12.63% | 21.47% | `0.0357` |
+| **JA** | `Qwen3-ASR-0.6B` (L40S `bf16`) | 8.74% | 8.74% | 9.72% | 10.67% | 14.01% | 24.39% | `0.0435` |
+| **JA** | `Nemotron-3.5-Streaming-0.6B` (L40S) | 14.34% | 14.51% | 15.71% | 17.65% | 24.32% | 39.22% | `0.0328` |
+| **KO** | **`Qwen3-ASR-1.7B`** (L40S `bf16`) | **4.89%** | **4.96%** | **5.15%** | **5.66%** | **8.04%** | **14.98%** | `0.0499` |
+| **KO** | `Whisper large-v3-turbo` (A10G) | 4.98% | 5.08% | 5.51% | 6.55% | 10.32% | 22.71% | `0.0146` |
+| **KO** | `Qwen3-ASR-0.6B` (A10G `bf16`) | 6.16% | 5.96% | 6.32% | 7.31% | 10.56% | 20.33% | `0.0827` |
+| **KO** | `SenseVoiceSmall-int8` (CPU 4T) | 8.39% | 8.57% | 9.17% | 10.80% | 15.08% | 24.58% | `0.0362` |
+| **KO** | `Nemotron-3.5-Streaming-0.6B` (L40S) | 10.83% | 11.19% | 12.22% | 13.95% | 19.58% | 35.50% | `0.0332` |
+
+**Key `v2` Model Findings (10,000-resample paired bootstrap vs `Whisper large-v3-turbo`):**
+- **`Qwen3-ASR-1.7B` dominates heavy music across ZH & KO:** `#1` in Mandarin under heavy music (`10.31%` at `0 dB`, **`-9.84 pp`**, `p < 0.0001`; `17.17%` at `-5 dB`, **`-18.99 pp`**, `95% CI [-22.54, -15.61]`, `p < 0.0001`) and `#1` in Korean across **all 6 SNRs** (`4.89%` Clean → `14.98%` at `-5 dB`, **`-7.74 pp`**, `p < 0.0001`).
+- **`Qwen3-ASR-0.6B` is the best sub-1B Mandarin model under music:** Beats `Whisper large-v3-turbo` at every Mandarin SNR (`-1.14 pp` Clean, `-4.88 pp` `+5 dB`, `-9.12 pp` `0 dB`, **`-16.01 pp`** `-5 dB`, `p < 0.0001`).
+- **`nvidia/parakeet-tdt_ctc-0.6b-ja` is a speed-and-robustness outlier on Japanese:** Runs at **`p50 RTF = 0.0043`** (`~230×` real time on L40S, `114.2 s` total wall time for `720` runs / `2.68 h` audio) while ranking **`#1` JA at `0 dB` (`7.28%`, `-1.69 pp`) and `-5 dB` (`13.32%`, `-8.59 pp`, `p < 0.0001`)**.
+- **`FireRedASR-AED-L` vs. `Paraformer-zh int8`:** On Mandarin heavy noise, `FireRedASR-AED-L` cuts CER by **`-14.79 pp`** vs `Whisper large-v3-turbo` at `-5 dB` (`21.37%` vs `36.16%`, `p < 0.0001`). On CPU (`V2-B`), `Paraformer-zh int8` is faster (`p50 RTF 0.0265–0.0313` vs `0.0351–0.0444`, `1.18×–1.56×` faster inference RTF) but loses significantly to `SenseVoiceSmall-int8` across **every single SNR** (`+2.91 pp` Clean → `+10.62 pp` `0 dB` → `+19.10 pp` `-5 dB`, all `p < 0.0001`).
+- **Honest negative finding — causal streaming `nvidia/nemotron-3.5-asr-streaming-0.6b`:** Even after stripping trailing `<zh-CN>`/`<ja-JP>`/`<ko-KR>` locale tags, causal streaming severely trails bidirectional/non-streaming baselines across every language and SNR (`20.49%–46.26%` ZH, `14.34%–39.22%` JA, `10.83%–35.50%` KO; `+5.85` to `+17.30 pp` worse than `Whisper large-v3-turbo`, all `p < 0.0001`; `3` ZH and `4` JA empty outputs at `-5 dB`). This empirically justifies **PinyinStream's speculative VOD lookahead architecture** (which preserves full bidirectional utterance context) over causal chunk-by-chunk streaming.
+
+### 6A.2 Closed-Loop `v3.3.0` Silero VAD Recovery (`V2-A`, `1,080` Runs)
+
+Re-running the exact `1,080`-row `SenseVoiceSmall-int8` Silero VAD sweep with `v3.3.0`'s relaxed defaults (`threshold=0.30`, `min_silence_duration=0.35s`, `max_speech_duration=12.0s`) confirms a large, statistically significant recovery across every language and SNR (all `p < 0.0001`):
+
+![Closed-Loop v3.3.0 Silero VAD Recovery](benchmarks/assets/v2_vad_recovery.png)
+*Figure 7. Paired recovery moving from `v3.2.1` (`4.0s` / `0.45`) to `v3.3.0` (`12.0s` / `0.30`) Silero VAD vs. oracle reference utterance boundaries (`n = 120`/lang, `360` pooled).*
+
+| Scope | SNR | `v3.2.1` 4s VAD | `v3.3.0` 12s VAD | Paired Δ CER (`95% CI`, `p < 0.0001`) | Retained Audio | Empty (`v3.2.1 → v3.3.0`) |
+|---|---|---:|---:|---|---:|---:|
+| **Pooled CJK (`360`)** | **Clean** | 11.47% | **9.96%** | **`-1.51 pp`** `[-1.93, -1.11]` | `63.2% → 67.4%` | `0 → 0` |
+| **Pooled CJK (`360`)** | **+5 dB** | 19.67% | **14.51%** | **`-5.16 pp`** `[-6.19, -4.21]` | `64.2% → 72.7%` | `6 → 0` |
+| **Pooled CJK (`360`)** | **0 dB** | 31.23% | **23.73%** | **`-7.50 pp`** `[-8.61, -6.46]` | `60.3% → 70.6%` | `23 → 1` |
+| **ZH (`120`)** | 0 dB | 30.01% | **23.08%** | **`-6.93 pp`** `[-8.91, -5.10]` | `61.9% → 72.0%` | `2 → 0` |
+| **JA (`120`)** | 0 dB | 26.16% | **19.70%** | **`-6.46 pp`** `[-8.15, -4.80]` | `64.4% → 74.9%` | `6 → 0` |
+| **KO (`120`)** | 0 dB | 37.58% | **28.55%** | **`-9.04 pp`** `[-10.98, -7.17]` | `54.5% → 64.8%` | `15 → 1` |
+
+### 6A.3 Vocal-Music Stress Slice (`V2-C`, `MUSAN vocals=Y`, `1,080` Runs)
+
+To quantify how singing background vocals (common in drama OSTs) degrade ASR relative to instrumental tracks (`vocals=N`), we ran `SenseVoiceSmall-int8` across `8` deterministic OpenSLR-17 MUSAN `music/fma` tracks labeled `vocals=Y` (`+10, +5, 0 dB`):
+
+![Vocal Music vs Instrumental Music Stress Test](benchmarks/assets/v2_vocal_vs_instrumental.png)
+*Figure 8. Vocal music (`MUSAN vocals=Y`) vs. instrumental music (`vocals=N`) on `SenseVoiceSmall-int8` across `ZH`, `JA`, `KO`, and Pooled CJK (`n = 360`).*
+
+| Scope | SNR | Instrumental (`vocals=N`) | Vocal (`vocals=Y`) | Paired Δ CER (`95% CI`) | Δ Sub / Del / Ins (`pp`) |
+|---|---|---:|---:|---|---|
+| **Pooled (`360`)** | **+10 dB** | 8.72% | **9.47%** | **`+0.76 pp`** `[+0.42, +1.10]` (`p < 0.0001`) | `+0.60 / +0.13 / +0.03` |
+| **Pooled (`360`)** | **+5 dB** | 10.19% | **12.05%** | **`+1.86 pp`** `[+1.24, +2.51]` (`p < 0.0001`) | `+1.40 / +0.38 / +0.09` |
+| **Pooled (`360`)** | **0 dB** | 14.10% | **21.83%** | **`+7.74 pp`** `[+6.21, +9.40]` (`p < 0.0001`) | **`+4.52 / +2.70 / +0.52`** |
+| **ZH (`120`)** | 0 dB | 14.94% | **27.68%** | **`+12.74 pp`** `[+8.86, +17.13]` (`p < 0.0001`) | `+5.69 / +6.26 / +0.79` |
+| **JA (`120`)** | 0 dB | 12.63% | **18.80%** | **`+6.17 pp`** `[+4.28, +8.08]` (`p < 0.0001`) | `+4.61 / +1.36 / +0.21` |
+| **KO (`120`)** | 0 dB | 15.08% | **20.91%** | **`+5.84 pp`** `[+3.44, +8.64]` (`p < 0.0001`) | `+3.58 / +1.59 / +0.67` |
+
+Vocal background tracks amplify errors sharply below `+5 dB` (`+7.74 pp` pooled at `0 dB`, peaking at **`+12.74 pp`** on Mandarin) and drive a **`+0.52 pp` pooled insertion-rate bump** (`1.05% → 1.56%`, `+0.79 pp` ZH, `+0.67 pp` KO) as singing lyrics bleed into speech hypotheses.
 
 ---
 
@@ -199,7 +272,8 @@ Every empirical finding directly changed production defaults in `asr-sidecar/asr
 
 A full technical analysis appears in [`docs/benchmarks/LIMITATIONS.md`](benchmarks/LIMITATIONS.md). Key constraints readers should weigh before generalizing these numbers:
 1. **Read Speech vs. Authentic Drama Dialogue:** Google FLEURS consists of clean, studio-read Wikipedia sentences. Real dramas feature whispered/shouted speech, rapid overlapping speakers, laughter, slang, and reverberant rooms, which will yield higher absolute CERs than reported here.
-2. **Linear Instrumental Mixing vs. Vocal OSTs:** MUSAN `music/fma` tracks are strictly instrumental (`vocals=N`) and linearly mixed at constant per-utterance SNR. Drama soundtracks often contain singing vocals (which trigger false ASR insertions and confuse VAD far more than instruments) and dynamic side-chain ducking.
+2. **Linear Mixing vs. Dynamic Studio Ducking (Vocal OSTs Now Tested):** While `v2` (`V2-C`) directly measured `8` vocal-music tracks (`MUSAN vocals=Y`, `+7.74 pp` pooled at `0 dB`), mixtures still use fixed linear active-speech RMS SNR rather than dynamic side-chain compression/ducking or multi-language drama OST vocals (e.g., Mandarin/Japanese/Korean ballad singing).
+3. **Causal Streaming vs. Non-Streaming Asymmetry:** `nvidia/nemotron-3.5-asr-streaming-0.6b` is a causal streaming architecture evaluated utterance-by-utterance without future right context (even after stripping trailing `<zh-CN>`/`<ja-JP>`/`<ko-KR>` locale tags), so its CER gap relative to non-streaming models reflects architectural lookahead constraints as much as acoustic capacity.
 3. **Sample Size (`n = 120`/lang ASR; `n = 50`/lang NLP):** Wide enough to resolve `1–2 pp` ASR deltas via paired bootstrapping on `16,360` pooled characters, but `n = 50`/lang in NLP has ~`±8–10 pp` binomial width on rare categories and cannot prove small client-vs-server Mandarin Pinyin gaps.
 4. **Hardware Asymmetry & Single-Pass Decoding:** `SenseVoiceSmall-int8` ran on 4 CPU threads while Whisper models ran on NVIDIA A10G (`int8_float16`, greedy `beam_size=1`); RTF comparisons reflect practical deployment footprints (CPU-only laptop vs. cloud/discrete GPU) rather than iso-hardware FLOPs, and beam search (`beam_size=5`) was not swept.
 5. **No External Learner User Study Yet:** Our lookahead and NLP benchmarks measure system-level accuracy and deadlines, not human vocabulary retention or comprehension (an IRB-clean learner study protocol is drafted in [`docs/USER_STUDY_PROTOCOL.md`](USER_STUDY_PROTOCOL.md)).

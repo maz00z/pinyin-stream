@@ -15,15 +15,16 @@ PinyinStream enhances native Chinese subtitles on **YouTube and Netflix** direct
 
 ---
 
-## Empirical Findings: CJK Speech Recognition Under Music Interference (`11,880` Runs)
+## Empirical Findings: 9-Model CJK Speech Recognition Under Music Interference (`22,680` Runs)
 
-Clean read-speech leaderboards hide how open-weight CJK ASR pipelines behave under drama soundtracks. Across **11,880 controlled runs** on Google FLEURS (`360` test utterances) × OpenSLR-17 MUSAN (`8` instrumental `vocals=N` tracks) across 6 SNRs (`$0.75` Modal compute, 10,000-resample paired bootstrap CIs, `0` failed decodes):
+Clean read-speech leaderboards hide how open-weight CJK ASR pipelines behave under drama soundtracks. Across **22,680 controlled runs across 9 distinct models** (`11,880` `v1` + `2,880` `v2` CPU + `7,920` `v2` GPU = `$3.21` cumulative Modal compute, `0` failed decodes, 10,000-resample paired bootstrap CIs) on Google FLEURS (`360` test utterances) × OpenSLR-17 MUSAN (`8` instrumental `vocals=N` + `8` vocal `vocals=Y` tracks):
 
-![CJK Corpus CER Across Background Music SNRs](docs/benchmarks/assets/cer_vs_snr.png)
+![9-Model SOTA CJK Corpus CER Across Background Music SNRs](docs/benchmarks/assets/v2_sota_model_comparison.png)
 
-- **CPU `SenseVoiceSmall-int8` beats GPU A10G `Whisper large-v3-turbo` on Mandarin across all noisy SNRs:** `-2.83 pp` at `+5 dB` (`10.03%` vs `12.86%`), `-5.22 pp` at `0 dB` (`14.94%` vs `20.15%`), and `-8.48 pp` at `-5 dB` (`27.68%` vs `36.16%`, all `p <= 0.0002`), while `Whisper large-v3-turbo` leads on Japanese and Korean from Clean through `0 dB`.
-- **Naive `ffmpeg` speech filtering (`bandpass + dynaudnorm`) does not improve noisy CJK ASR:** Pooled delta at `+5 dB` is null (`+0.03 pp`, 95% CI `[-0.16, +0.23]`, `p = 0.794`) and significantly degrades Japanese (`+0.35` to `+0.47 pp`, `p < 0.05`); default stays `audio_filter="none"`.
-- **Aggressive `4.0s` Silero VAD was the largest error bottleneck under music:** Production `4.0s`-capped VAD (`threshold=0.45`) added **`+9.48 pp`** CER at `+5 dB` and **`+17.13 pp`** at `0 dB` (`23/360` empty dropouts), driving `v3.3.0`'s softened VAD (`threshold=0.30`, `max_speech_duration=12.0s`) alongside our `60s` lookahead horizon (`100.0%` deadline hit rate, `0.068` pipeline RTF, `402.6 MB` peak RSS on an AMD Ryzen 5 2600).
+- **`Qwen3-ASR-1.7B` & `Parakeet-TDT-CTC-0.6B-JA` lead heavy music:** `Qwen3-ASR-1.7B` ranks **`#1` on Mandarin under heavy music** (`17.17%` vs `36.16%` `Whisper large-v3-turbo` at `-5 dB`, **`-18.99 pp`**) and **`#1` on Korean across all 6 SNRs** (`4.89% → 14.98%`). `Qwen3-ASR-0.6B` is the best sub-1B Mandarin model (`-16.01 pp` vs `turbo` at `-5 dB`). On Japanese, `nvidia/parakeet-tdt_ctc-0.6b-ja` runs at **`p50 RTF 0.0043` (`~230×` real time)** and ranks **`#1` at `0 / -5 dB`** (`7.28%` / `13.32%`).
+- **On CPU-only laptops, `SenseVoiceSmall-int8` beats both `Paraformer-zh int8` and GPU `Whisper large-v3-turbo` on Mandarin:** `-2.83 pp` vs `turbo` at `+5 dB` (`10.03%` vs `12.86%`), `-5.22 pp` at `0 dB`, and `-8.48 pp` at `-5 dB` (all `p <= 0.0002`), and beats faster CPU `Paraformer-zh int8` at every SNR (`-2.91` to `-19.10 pp`).
+- **Closed-loop Silero VAD fix & vocal-music stress:** Pre-`v3.3.0` `4.0s` VAD (`0.45`) added **`+9.48 pp`** (`+5 dB`) and **`+17.13 pp`** (`0 dB`). Re-testing `v3.3.0`'s relaxed VAD (`12.0s` / `0.30`) recovers **`-5.16 pp`** at `+5 dB` and **`-7.50 pp`** at `0 dB` (`p < 0.0001`, dropouts `23 → 1`). Vocal OST-style music (`MUSAN vocals=Y`) adds **`+7.74 pp`** pooled at `0 dB` (`+12.74 pp` ZH, `+0.52 pp` insertion bump).
+- **Honest negative results:** FFmpeg `bandpass + dynaudnorm` gave null pooled gain (`+0.03 pp`, `p = 0.794`) and hurt Japanese (`+0.35` to `+0.47 pp`, `p < 0.05`); causal streaming `nvidia/nemotron-3.5-asr-streaming-0.6b` trailed non-streaming models by `+5.85` to `+17.30 pp` — empirically justifying PinyinStream's **`60s` speculative VOD lookahead** (`100.0%` deadline hit rate, `0.068` pipeline RTF, `402.6 MB` peak RSS on an AMD Ryzen 5 2600).
 
 Reproduce every number and plot from pinned CC-BY-4.0 datasets: **[`benchmarks/README.md`](benchmarks/README.md)** · Full writeup: **[`docs/RESEARCH_REPORT.md`](docs/RESEARCH_REPORT.md)** · Typeset PDF: **[`docs/benchmarks/PinyinStream_Research_Brief_v3.3.pdf`](docs/benchmarks/PinyinStream_Research_Brief_v3.3.pdf)**.
 
@@ -207,7 +208,7 @@ To offload transcription from a thin laptop to a desktop GPU over a private LAN 
 
 ## Documentation & Research Artifacts
 
-- [**Empirical Research Report (`docs/RESEARCH_REPORT.md`)**](docs/RESEARCH_REPORT.md) — Complete `v3.3.0` writeup covering the 11,880-run music-interference ASR benchmark, local Ryzen 5 2600 lookahead sweep, and 150-sentence uncontaminated NLP factorial.
+- [**Empirical Research Report (`docs/RESEARCH_REPORT.md`)**](docs/RESEARCH_REPORT.md) — Complete `v3.3.1` writeup covering the **22,680-run, 9-model** music-interference ASR benchmark (`$3.21` compute), closed-loop VAD recovery, vocal-music stress test, local Ryzen 5 2600 lookahead sweep, and 150-sentence uncontaminated NLP factorial.
 - [**Research Brief PDF (`docs/benchmarks/PinyinStream_Research_Brief_v3.3.pdf`)**](docs/benchmarks/PinyinStream_Research_Brief_v3.3.pdf) — Compiled Typst research brief with publication plots and statistical tables.
 - [**Master Benchmark Scorecard (`docs/benchmarks/SCORECARD.md`)**](docs/benchmarks/SCORECARD.md) — Central index of all scorecards, charts, JSON artifacts, methodology, and limitations.
 - [**1-Command Benchmark Reproduction (`benchmarks/README.md`)**](benchmarks/README.md) — Reproducible Modal + local analysis commands from pinned CC-BY-4.0 FLEURS and MUSAN datasets.

@@ -1,14 +1,14 @@
-# PinyinStream `v3.3.0` Launch & Distribution Drafts
+# PinyinStream `v3.3.1` Launch & Distribution Drafts
 
-> **Distribution Principle (`publishing-playbook.md` §5):** Lead with the **empirical findings and negative results**, never generic app hype. Every number below is verified against `docs/benchmarks/results/{asr_summary,lookahead_results,nlp_ablation}.json`. Explicitly invite critiques, methodological challenges, and PRs adding new ASR models.
+> **Distribution Principle (`publishing-playbook.md` §5):** Lead with the **empirical findings and negative results**, never generic app hype. Every number below is verified against `docs/benchmarks/results/{asr_summary,v2_local_summary,v2_gpu_summary,lookahead_results,nlp_ablation}.json` (`22,680` runs across 9 distinct models, `0` failures, **`$3.21`** cumulative Modal compute). Explicitly invite critiques, methodological challenges, and PRs adding new ASR models.
 
 ---
 
 ## 1. Hacker News (`Show HN`)
 
 ### Title Options (pick one; under 80 chars)
-- **Primary:** `Show HN: Benchmarking CJK ASR under music interference, VAD chopping, and CPU deadlines`
-- **Alt (punchier):** `Show HN: 4s Silero VAD hurt CJK ASR by +17 pp (11,880-run open benchmark for $0.75)`
+- **Primary:** `Show HN: 22,680-run CJK ASR benchmark under music, VAD, and CPU deadlines ($3.21)`
+- **Alt (punchier):** `Show HN: Qwen3-ASR beats Whisper by -19 pp under music; 4s VAD hurt by +17 pp`
 
 ### First Comment (Maker Note)
 > Hey HN — I'm the author of [PinyinStream](https://github.com/maz00z/pinyin-stream), an open-source browser companion for East Asian video immersion (extension-only for captioned YouTube/Netflix, plus an optional local ASR sidecar for uncaptioned VODs).
@@ -22,7 +22,9 @@
 > 3. **Honest negative result — FFmpeg `bandpass + dynaudnorm` didn't help.** Pooled CJK delta was null (+0.03 pp at +5 dB, `p=0.794`), `bandpass` hurt Clean speech (+0.26 pp, `p=0.003`), and `speech` significantly worsened Japanese (+0.35 to +0.47 pp, `p<0.05`) by clipping high-frequency sibilants and pumping music during pauses.
 > 4. **Speculative lookahead hit 100.0% of subtitle deadlines on a 2018 Ryzen 5 2600 at 402.6 MB RSS**, but our old 120s horizon wasted 88.0% of transcribed audio under frequent seeking (vs 62.5% at 30s and 80.0% at 60s).
 >
-> Full write-up, raw `asr_results.jsonl.gz` (11,880 rows), 10k paired bootstrap CIs, limitations (read speech + instrumental-only music, not vocal OSTs), and 1-command reproduction:
+> **Update (`v2` expansion — `22,680` total runs across 9 models, `$3.21` compute):** We added `10,800` more runs covering `Qwen3-ASR-1.7B` (`#1` ZH heavy music, **`-18.99 pp`** vs `Whisper large-v3-turbo` at `-5 dB`, and `#1` KO across all 6 SNRs), `Qwen3-ASR-0.6B` (best sub-1B ZH under music, `-16.01 pp` vs `turbo` at `-5 dB`), `nvidia/parakeet-tdt_ctc-0.6b-ja` (**`0.0043` p50 RTF = `~230×` real time** & `#1` JA at `0/-5 dB`), `FireRedASR-AED-L` (`-14.79 pp` vs `turbo` at `-5 dB` ZH), `Paraformer-zh int8` (faster CPU but loses to `SenseVoiceSmall-int8` across every SNR), and causal streaming `nvidia/nemotron-3.5-asr-streaming-0.6b` (`+5.85` to `+17.30 pp` worse, empirically justifying our speculative lookahead over causal streaming). We also **re-tested `v3.3.0`'s relaxed 12.0s/0.30 VAD** (**`-5.16 pp`** at `+5 dB`, **`-7.50 pp`** at `0 dB`, `p < 0.0001`, dropouts `23 → 1`) and **vocal music (`MUSAN vocals=Y`)** (**`+7.74 pp`** pooled at `0 dB`, `+12.74 pp` ZH, `+0.52 pp` insertions).
+
+> Full write-up, raw JSONL.gz archives (`22,680` rows), 10k paired bootstrap CIs, limitations, and 1-command reproduction:
 > - Report: `https://github.com/maz00z/pinyin-stream/blob/main/docs/RESEARCH_REPORT.md`
 > - Benchmarks & repro: `https://github.com/maz00z/pinyin-stream/tree/main/benchmarks`
 >

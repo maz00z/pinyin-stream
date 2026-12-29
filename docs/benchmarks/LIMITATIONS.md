@@ -1,6 +1,6 @@
-# Scientific Limitations & Threats to Validity (`v3.3.0`)
+# Scientific Limitations & Threats to Validity (`v3.3.1`)
 
-Every empirical benchmark trades ecological realism against licensing hygiene, experimental control, and budget. This document records the exact boundaries of what our `v3.3.0` benchmark suite (`11,880` ASR runs, consumer lookahead suite, and `N = 150` 2×2 NLP factorial ablation) **does** and **does not** prove.
+Every empirical benchmark trades ecological realism against licensing hygiene, experimental control, and budget. This document records the exact boundaries of what our `v3.3.1` benchmark suite (`22,680` ASR runs across 9 distinct models, consumer lookahead suite, and `N = 150` 2×2 NLP factorial ablation) **does** and **does not** prove.
 
 ---
 
@@ -8,12 +8,12 @@ Every empirical benchmark trades ecological realism against licensing hygiene, e
 
 1. **Read Speech (FLEURS) vs. Authentic Drama / Entertainment Dialogue:**  
    Google FLEURS (Conneau et al., 2022) consists of prompted, studio-recorded Wikipedia sentences read cleanly by a single speaker. Authentic CJK dramas, variety shows, and anime feature spontaneous emotional prosody (whispering, crying, shouting), overlapping multi-speaker turns, dialectal/colloquial expressions, room reverberation, and rapid speaking rates. Absolute CERs on real entertainment audio will be materially higher than our FLEURS baselines; our numbers measure *relative model/filter/VAD sensitivity to calibrated music masking*, not absolute drama accuracy.
-2. **Instrumental Linear Mixing (MUSAN) vs. Real Vocal OSTs & Studio Mixes:**  
-   We strictly filtered OpenSLR-17 MUSAN `music/fma` (Snyder, Chen, & Povey, 2015) to `vocals=N` instrumental tracks and combined them linearly at fixed active-speech RMS SNR (`x = s + αm`). Real TV/film mixes include **vocal theme songs / insert ballads** (which induce far stronger hallucinated insertions and Silero VAD false positives than instrumental tracks), dynamic side-chain compression/ducking, sound effects (explosions, rain, footsteps), and lossy AAC/Opus streaming compression.
-3. **Only Eight Instrumental Music Tracks:**  
-   While the 8 selected FMA tracks span blues, jazz, rock/folk, and pop/electronica with broad spectral mid-band ratios (`0.016–0.816`) and dynamic CVs (`0.174–0.733`), they do not capture orchestral C-drama guzheng/erhu scores, K-drama ballad arrangements, or J-anime synth-rock mixes.
-4. **Post-Fix VAD Parameters Not Yet Re-Swept on Modal:**  
-   Experiment 3 proved that pre-`v3.3.0` Silero VAD (`threshold=0.45`, `max_speech_duration=4.0s`) caused a `+9.48 pp` (`+5 dB`) to `+17.13 pp` (`0 dB`) CER penalty. In `v3.3.0`, we relaxed production VAD defaults in `lookahead.py` to `threshold=0.30`, `min_silence_duration=0.35s`, and `max_speech_duration=12.0s`. While unit-tested locally, we have **not yet re-run** the 1,080-row Modal VAD sweep under the new parameters and therefore do not claim a measured post-fix CER reduction until that validation run executes.
+2. **Linear Mixing vs. Dynamic Studio Ducking (Vocal Music Now Tested in `v2`):**  
+   In `v1`, we filtered OpenSLR-17 MUSAN `music/fma` to `vocals=N` instrumental tracks; in `v2` (`V2-C`), we **resolved** that blind spot by adding `8` `vocals=Y` singing tracks (`1,080` runs, quantifying **`+7.74 pp`** pooled at `0 dB`, **`+12.74 pp`** ZH at `0 dB`, and **`+0.52 pp`** insertion-rate bump). Remaining gaps: real TV/film mixes also use dynamic side-chain compression/ducking, sound effects, CJK-language OST vocals (MUSAN FMA vocals are predominantly English), and lossy AAC/Opus streaming compression.
+3. **Eight Tracks Per Music Subset:**  
+   Both the `8` instrumental (`vocals=N`) and `8` vocal (`vocals=Y`) FMA tracks span diverse genres and spectral ratios, but do not exhaust orchestral C-drama guzheng/erhu scores, K-drama ballad arrangements, or J-anime synth-rock mixes.
+4. **Post-Fix `12.0s` Silero VAD — Resolved & Verified in `v2` (`V2-A`):**  
+   Previously listed as pending, the relaxed `v3.3.0` Silero VAD (`threshold=0.30`, `min_silence_duration=0.35s`, `max_speech_duration=12.0s`) has now been **re-swept across all `1,080` paired rows on Modal** (`v2_vad_retest.jsonl.gz`), recovering **`-1.51 pp`** Clean, **`-5.16 pp`** at `+5 dB`, and **`-7.50 pp`** at `0 dB` (all `p < 0.0001`; empty dropouts cut `23 → 1`). Remaining gap vs. oracle utterance boundaries is still `+4.32 pp` at `+5 dB` and `+9.63 pp` at `0 dB`, leaving headroom for music-aware VAD or longer contextual windowing.
 
 ---
 
@@ -25,7 +25,9 @@ Every empirical benchmark trades ecological realism against licensing hygiene, e
    `SenseVoiceSmall-int8` ran on `4` virtual CPU threads (Modal Linux CPU workers) while both `faster-whisper` models ran on NVIDIA A10G GPUs (`24 GB` VRAM). RTF values therefore measure **practical deployment footprints** (zero-GPU laptop CPU vs. discrete/cloud GPU), not iso-hardware algorithmic FLOPs. Furthermore, local consumer lookahead was benchmarked on a single CPU (`AMD Ryzen 5 2600`, Windows 10) and has not been profiled across Apple Silicon, low-power laptop ultrabooks, or 6 GB consumer GPUs.
 7. **ASR Sample Size (`n = 120` Utterances per Language):**  
    While `360` paired utterances (`16,360` reference characters) yield tight paired bootstrap CIs (`±0.2–0.3 pp` on filter ablations, `±1.0–1.5 pp` on model deltas), per-language subgroups (`n = 120`) remain underpowered to detect subtle `< 0.5 pp` differences — for example, Mandarin `bandpass` at `0 dB` (`-0.43 pp`, `p = 0.0704`) or Clean Mandarin `Whisper large-v3-turbo` vs `SenseVoiceSmall-int8` (`+1.05 pp`, `p = 0.0886`).
-8. **FFmpeg Filter Parameter Parity Note:**  
+8. **Causal Streaming vs. Non-Streaming Model Asymmetry (`Nemotron-3.5-Streaming`):**  
+   `nvidia/nemotron-3.5-asr-streaming-0.6b` is a causal streaming model evaluated utterance-by-utterance without future acoustic right context (even after stripping trailing `<zh-CN>`/`<ja-JP>`/`<ko-KR>` locale tags), so its large CER gap relative to non-streaming baselines (`+5.85` to `+17.30 pp`) reflects causal lookahead limits as well as acoustic capacity.
+9. **FFmpeg Filter Parameter Parity Note:**  
    The Modal benchmark evaluated `dynaudnorm=f=150:g=15:p=0.9` (matching `evals.py`), whereas `media.py` omits `:p=0.9` (`dynaudnorm=f=150:g=15`, defaulting to `p=0.95` in FFmpeg). Both are disabled by default (`audio_filter="none"`).
 
 ---

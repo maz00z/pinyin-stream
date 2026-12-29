@@ -2,6 +2,22 @@
 
 All notable changes to **PinyinStream** are documented in this file.
 
+## [3.3.1] - 2026-12-29
+
+### Benchmark `v2` Expansion: 9 Models, `22,680` Total Evaluations (`$3.21` Cumulative Compute, `0` Failures)
+- **Modal GPU SOTA Sweep (`7,920` runs, `$2.3461`, `docs/benchmarks/results/v2_gpu_summary.json`):**
+  - Evaluated `Qwen/Qwen3-ASR-1.7B`, `Qwen/Qwen3-ASR-0.6B`, `FireRedTeam/FireRedASR-AED-L`, `nvidia/parakeet-tdt_ctc-0.6b-ja`, and causal streaming `nvidia/nemotron-3.5-asr-streaming-0.6b` across all 6 active-speech music SNRs (`Clean` to `-5 dB`).
+  - **`Qwen3-ASR-1.7B`:** `#1` Mandarin under heavy music (`10.31%` at `0 dB`, `-9.84 pp`; `17.17%` at `-5 dB`, **`-18.99 pp`** vs `Whisper large-v3-turbo`, `p < 0.0001`) and `#1` Korean across all 6 SNRs (`4.89%` Clean → `14.98%` `-5 dB`).
+  - **`Qwen3-ASR-0.6B`:** Best sub-1B Mandarin model under music (`-16.01 pp` vs `Whisper large-v3-turbo` at `-5 dB`, `p < 0.0001`).
+  - **`nvidia/parakeet-tdt_ctc-0.6b-ja`:** Fastest model evaluated (**`p50 RTF 0.0043`**, `~230×` real time on L40S) and `#1` Japanese at `0 dB` (`7.28%`) and `-5 dB` (`13.32%`, `-8.59 pp` vs `turbo`, `p < 0.0001`).
+  - **`FireRedASR-AED-L`:** Strong Mandarin heavy-noise resilience (`21.37%` at `-5 dB`, `-14.79 pp` vs `turbo`, `p < 0.0001`).
+  - **Honest negative finding on causal streaming (`nvidia/nemotron-3.5-asr-streaming-0.6b`):** Even after stripping trailing `<zh-CN>`/`<ja-JP>`/`<ko-KR>` locale tags, causal streaming trailed `Whisper large-v3-turbo` by `+5.85` to `+17.30 pp` across all languages and SNRs (`p < 0.0001`) — empirically justifying PinyinStream's speculative VOD lookahead over causal streaming.
+- **Modal CPU `v2` Suite (`2,880` runs, `$0.1139`, `docs/benchmarks/results/v2_local_summary.json`):**
+  - **`V2-A` Closed-Loop `v3.3.0` Silero VAD Recovery (`1,080` runs):** Verified relaxed defaults (`threshold=0.30`, `min_silence=0.35s`, `max_speech=12.0s`) recover **`-1.51 pp`** Clean, **`-5.16 pp`** at `+5 dB`, and **`-7.50 pp`** at `0 dB` (all `p < 0.0001`; empty dropouts cut `23 → 1`).
+  - **`V2-B` `Paraformer-zh int8` (`720` runs):** Faster CPU inference (`p50 RTF 0.0265–0.0313` vs `0.0351–0.0444`, `1.18×–1.56×`) but significantly less accurate than `SenseVoiceSmall-int8` across every SNR (`+2.91 pp` Clean → `+10.62 pp` `0 dB` → `+19.10 pp` `-5 dB`, all `p < 0.0001`).
+  - **`V2-C` Vocal-Music Stress Slice (`MUSAN vocals=Y`, `1,080` runs):** Singing background tracks add **`+0.76 pp`** (`+10 dB`), **`+1.86 pp`** (`+5 dB`), and **`+7.74 pp`** pooled at `0 dB` (`+12.74 pp` ZH at `0 dB`, `p < 0.0001`) with a **`+0.52 pp`** pooled insertion-rate bump.
+- **Publication Assets Consolidated:** Added `v2_sota_model_comparison.png`, `v2_vad_recovery.png`, and `v2_vocal_vs_instrumental.png` across [`docs/RESEARCH_REPORT.md`](docs/RESEARCH_REPORT.md), recompiled [`docs/benchmarks/PinyinStream_Research_Brief_v3.3.pdf`](docs/benchmarks/PinyinStream_Research_Brief_v3.3.pdf), [`docs/benchmarks/ASR_SCORECARD.md`](docs/benchmarks/ASR_SCORECARD.md), [`docs/benchmarks/SCORECARD.md`](docs/benchmarks/SCORECARD.md), [`docs/benchmarks/LIMITATIONS.md`](docs/benchmarks/LIMITATIONS.md), [`README.md`](README.md), [`docs/WEBSITE_CASE_STUDY.md`](docs/WEBSITE_CASE_STUDY.md), [`benchmarks/hf_dataset_card/README.md`](benchmarks/hf_dataset_card/README.md), [`paper/workshop_draft.tex`](paper/workshop_draft.tex), and [`docs/LAUNCH_DRAFTS.md`](docs/LAUNCH_DRAFTS.md).
+
 ## [3.3.0] - 2026-12-29
 
 ### Empirical Benchmarks & Statistical Verification

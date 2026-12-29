@@ -34,7 +34,7 @@
       #set text(size: 7.6pt, fill: muted)
       #grid(
         columns: (1fr, auto),
-        [maz-studio Research Brief · PinyinStream v3.3.0 · Status: #status],
+        [maz-studio Research Brief · PinyinStream v3.3.1 · Status: #status],
         [#counter(page).display("1 / 1", both: true)],
       )
     ],
@@ -115,12 +115,12 @@
 
 #show: research-brief.with(
   title: "Can Local ASR Keep Up? CJK Speech Recognition Under Music Interference, VAD Chopping, and Subtitle Deadlines",
-  short-title: "PinyinStream v3.3.0 · CJK ASR Under Music, VAD & Subtitle Deadlines",
-  domain: "Applied Speech & NLP Systems · PinyinStream v3.3.0",
-  status: "Shipped · Verified",
+  short-title: "PinyinStream v3.3.1 · 9-Model CJK ASR Under Music, VAD & Deadlines",
+  domain: "Applied Speech & NLP Systems · PinyinStream v3.3.1",
+  status: "Shipped · 22,680 Runs",
   date: "2026-12-29",
   abstract: [
-    Across *11,880 paired CJK ASR evaluations* on copyright-clean public audio (Google FLEURS + OpenSLR-17 MUSAN instrumental tracks; *\$0.75* Modal compute), a *consumer-CPU lookahead benchmark* (2018 AMD Ryzen 5 2600, 4 threads), and an *uncontaminated 2×2 CJK NLP factorial ablation* ($N = 150$, 0% fallback overlap), we quantify what actually breaks local video subtitling. Four empirical findings directly reshaped `v3.3.0`: *(1)* our legacy 4.0s Silero VAD caused a *+9.48 pp* (`+5 dB`) to *+17.13 pp* (`0 dB`) CER catastrophe—larger than model choice or filtering; *(2)* CPU 4-thread `SenseVoiceSmall-int8` beats A10G GPU `Whisper large-v3-turbo` on Mandarin across *all* SNRs (*−2.83 pp* at `+5 dB`, *−5.22 pp* at `0 dB`, *−8.48 pp* at `−5 dB`), while flipping on Japanese and Korean; *(3)* FFmpeg `bandpass + dynaudnorm` delivered a null pooled effect (*+0.03 pp*, $p = 0.794$) and significantly degraded Japanese (*+0.35–0.47 pp\**); and *(4)* speculative lookahead hits *100.0%* of caption deadlines at *402.6 MB* peak RSS, while exposing *88.0%* wasted audio under seeks at `120s` vs *80.0%* at `60s` and *62.5%* at `30s`.
+    Across *22,680 paired CJK ASR evaluations across 9 distinct models* (`11,880` `v1` + `2,880` `v2` CPU + `7,920` `v2` GPU; *\$3.21* cumulative Modal compute, `0` failures) on copyright-clean public audio (Google FLEURS + OpenSLR-17 MUSAN instrumental & vocal tracks), a *consumer-CPU lookahead benchmark* (2018 AMD Ryzen 5 2600), and an *uncontaminated 2×2 CJK NLP factorial* ($N = 150$), we measure what breaks local video subtitling. *(1)* Pre-`v3.3.0` 4.0s Silero VAD caused *+9.48 pp* (`+5 dB`) to *+17.13 pp* (`0 dB`) CER loss; `v3.3.0`'s relaxed 12.0s/0.30 VAD recovers *−5.16 pp* (`+5 dB`) and *−7.50 pp* (`0 dB`, $p < 0.0001$). *(2)* On `v2` SOTA models, `Qwen3-ASR-1.7B` leads Mandarin heavy music (*−18.99 pp* vs `Whisper large-v3-turbo` at `−5 dB`) and Korean at all 6 SNRs, while `Parakeet-TDT-CTC-0.6B-JA` runs at *p50 RTF 0.0043* (~230× RT) and leads Japanese at `0/−5 dB`. *(3)* Causal streaming `Nemotron-3.5-Streaming` trails by *+5.85 to +17.30 pp*, justifying speculative lookahead. *(4)* FFmpeg `bandpass+dynaudnorm` is null pooled (*+0.03 pp*, $p=0.794$) and hurts Japanese; vocal music (`MUSAN vocals=Y`) adds *+7.74 pp* pooled at `0 dB` (*+12.74 pp* ZH).
   ],
   kill-criterion: [
     *Pre-registered rejection rules:* (a) Reject FFmpeg pre-filtering as default if pooled Δ CER ≥ 0 pp or any language degrades significantly ($p < 0.05$) — *TRIGGERED: `audio_filter="none"` retained*. (b) Reject 4.0s Silero VAD if deletion penalty exceeds +3 pp at +5 dB — *TRIGGERED (+9.48 pp): relaxed to 12.0s / threshold 0.30 in `v3.3.0`*. (c) Reject 120s lookahead if seek waste > 80% with zero deadline benefit over 60s — *TRIGGERED (88.0%): default lowered to 60s*.
@@ -261,13 +261,60 @@ Using a new `N = 150` held-out suite (`50` ZH, `50` JA, `50` KO) with *programma
   #text(size: 7.3pt, fill: muted)[*Table 4.* 2×2 NLP factorial accuracy and calibrated latency (3,000 timed lookups). *Mandarin client/server audit (`n=50`):* browser `pinyin-pro` v3.29.5 vs server `CC-CEDICT` achieved *86.0%* exact (`43/50`) and *90.0%* toneless (`45/50`) agreement, with `96.0%` vs `92.0%` ground-truth reading accuracy (`+4.0 pp [-6.0, +14.0]`).]
 ]
 
-= 5. Closed-Loop `v3.3.0` Fixes, Limitations & Disclosure
+= 5. `v2` Expansion: 9-Model SOTA Sweep, VAD Recovery & Vocal Music (+10,800 Runs)
 
-- *Shipped in `v3.3.0` (`lookahead.py`):* `VAD_THRESHOLD` `0.45 → 0.30`, `VAD_MIN_SILENCE_DURATION_SEC` `0.22 → 0.35`, `VAD_MAX_SPEECH_DURATION_SEC` `4.0 → 12.0`; `LOOKAHEAD_HORIZON_SEC` `120.0 → 60.0` with horizon-scaled sliver guards; `audio_filter="none"` confirmed default; language-specific routing (`SenseVoiceSmall-int8` for ZH CPU; `Whisper large-v3-turbo` recommended on GPU for JA/KO).
-- *Key Limitations:* FLEURS is clean studio read speech (not spontaneous overlapping drama dialogue); MUSAN tracks are strictly instrumental (`vocals=N`, excluding vocal OST ballads); Whisper ran single-pass greedy (`beam_size=1`); CPU vs A10G reflects practical deployment footprints rather than iso-hardware FLOPs; post-fix `12.0s` VAD is queued for Modal re-sweep; NLP held-out sample is `n=50`/language with no external human learner study yet.
+To test 2025–2026 open-weight speech models and close both `v3.3.0` validation gaps, we executed *2,880 Modal CPU runs (\$0.1139)* and *7,920 Modal GPU runs (\$2.3461)* — bringing the archive to *22,680 total runs across 9 distinct models (\$3.21 cumulative, 0 failures)*.
+
+#block(breakable: false)[
+  #align(center)[#image("assets/v2_sota_model_comparison.png", width: 98%)]
+  #v(-4pt)
+  #text(size: 7.3pt, fill: muted)[*Figure 6.* Corpus CER (%) across active-speech music SNRs (`Clean` to `−5 dB`) comparing `v1` baselines against five `v2` GPU models (`Qwen3-ASR-1.7B`, `Qwen3-ASR-0.6B`, `FireRedASR-AED-L`, `Parakeet-TDT-CTC-0.6B-JA`, and causal streaming `Nemotron-3.5-Streaming-0.6B`).]
+]
+
+#v(2pt)
+#block(breakable: false)[
+  #styled-table(
+    columns: (0.7fr, 1.85fr, auto, auto, auto, auto, auto, auto, auto),
+    align: (left, left, right, right, right, right, right, right, right),
+    header: ("Lang", "Model (Runtime)", "Clean", "+20 dB", "+10 dB", "+5 dB", "0 dB", "−5 dB", "p50 RTF"),
+    [*ZH*], [`Qwen3-ASR-1.7B` (A10G `bf16`)], [*6.55%*], [7.34%], [7.43%], [8.19%], [*10.31%*], [*17.17%*], [`0.0638`],
+    [*ZH*], [`Qwen3-ASR-0.6B` (A10G `bf16`)], [6.96%], [*7.15%*], [*7.34%*], [*7.98%*], [11.03%], [20.15%], [`0.0619`],
+    [*ZH*], [`FireRedASR-AED-L` (A10G `bf16`)], [8.93%], [8.55%], [9.08%], [10.27%], [13.91%], [21.37%], [`0.0525`],
+    [*ZH*], [`Paraformer-zh int8` (CPU 4T)], [9.96%], [10.31%], [12.27%], [15.65%], [25.56%], [46.78%], [`0.0293`],
+    [*ZH*], [`Nemotron-3.5-Stream-0.6B` (L40S)], [20.49%], [19.89%], [21.68%], [25.18%], [32.04%], [46.26%], [`0.0425`],
+    [*JA*], [`Qwen3-ASR-1.7B` (L40S `bf16`)], [*4.83%*], [*4.92%*], [*5.52%*], [*5.92%*], [7.60%], [16.35%], [`0.0455`],
+    [*JA*], [`Parakeet-TDT-CTC-0.6B-JA` (L40S)], [5.44%], [5.73%], [5.60%], [6.08%], [*7.28%*], [*13.32%*], [*`0.0043`*],
+    [*JA*], [`Nemotron-3.5-Stream-0.6B` (L40S)], [14.34%], [14.51%], [15.71%], [17.65%], [24.32%], [39.22%], [`0.0328`],
+    [*KO*], [`Qwen3-ASR-1.7B` (L40S `bf16`)], [*4.89%*], [*4.96%*], [*5.15%*], [*5.66%*], [*8.04%*], [*14.98%*], [`0.0499`],
+    [*KO*], [`Qwen3-ASR-0.6B` (A10G `bf16`)], [6.16%], [5.96%], [6.32%], [7.31%], [10.56%], [20.33%], [`0.0827`],
+    [*KO*], [`Nemotron-3.5-Stream-0.6B` (L40S)], [10.83%], [11.19%], [12.22%], [13.95%], [19.58%], [35.50%], [`0.0332`],
+  )
+  #v(-3pt)
+  #text(size: 7.2pt, fill: muted)[*Table 5.* `v2` Corpus CER (%) and mean per-SNR `p50` inference RTF (reference bounds). `Qwen3-ASR-1.7B` cuts ZH `−5 dB` by *−18.99 pp* vs `Whisper large-v3-turbo` ($p<0.0001$). Causal streaming `Nemotron-3.5-Streaming` trails `turbo` by *+5.85 to +17.30 pp* even after stripping locale tags—empirically justifying speculative VOD lookahead. `Paraformer-zh int8` is 1.18–1.56× faster than `SenseVoiceSmall-int8` on CPU but loses across every SNR (*+2.91 to +19.10 pp*, $p<0.0001$).]
+]
+
+#v(1pt)
+#block(breakable: false)[
+  #align(center)[#image("assets/v2_vad_recovery.png", width: 73%)]
+  #v(-4pt)
+  #text(size: 7.0pt, fill: muted)[*Figure 7.* Closed-loop `v3.3.0` Silero VAD recovery (`12.0s/0.30` vs `4.0s/0.45`, `1,080` rows). Pooled Δ: *−1.51 pp* Clean, *−5.16 pp* `+5 dB`, *−7.50 pp* `0 dB` (all $p<0.0001$; empty dropouts `23 → 1`).]
+]
+
+#v(1pt)
+#block(breakable: false)[
+  #align(center)[#image("assets/v2_vocal_vs_instrumental.png", width: 75%)]
+  #v(-4pt)
+  #text(size: 7.0pt, fill: muted)[*Figure 8.* Vocal music (`MUSAN vocals=Y`) vs instrumental (`vocals=N`, `1,080` rows). Pooled Δ: *+0.76 pp* (`+10 dB`), *+1.86 pp* (`+5 dB`), *+7.74 pp* (`0 dB`; *+12.74 pp* ZH, *+0.52 pp* insertion bump).]
+]
+
+#v(3pt)
+= 6. Closed-Loop `v3.3.1` Fixes, Limitations & Disclosure
+
+- *Shipped & Verified (`lookahead.py`):* `VAD_THRESHOLD` `0.45 → 0.30`, `VAD_MIN_SILENCE_DURATION_SEC` `0.22 → 0.35`, `VAD_MAX_SPEECH_DURATION_SEC` `4.0 → 12.0` (verified in `V2-A`); `LOOKAHEAD_HORIZON_SEC` `120.0 → 60.0` with horizon-scaled sliver guards; `audio_filter="none"` confirmed default; language-aware routing notes (`SenseVoiceSmall-int8` zero-GPU ZH default; `Qwen3-ASR-1.7B` / `Parakeet-TDT-CTC-0.6B-JA` for GPU heavy music).
+- *Remaining Limitations:* FLEURS is clean studio read speech (not spontaneous overlapping drama dialogue); linear constant-SNR mixing omits dynamic studio ducking and CJK-language OST vocals (MUSAN `vocals=Y` is predominantly English); `Nemotron-3.5-Streaming` is causal without future right context; Whisper ran greedy `beam_size=1`; NLP held-out sample is `n=50`/language with no external human learner study yet.
 - *AI-Assisted Disclosure:* AI coding and writing assistants were used for implementation scaffolding, test generation, and prose editing. All experimental design, data splits, statistical analyses, citations, and final claims were independently verified by the author.
 
-= 6. Verified Primary-Source References
+= 7. Verified Primary-Source References
 
 #set text(size: 7.6pt)
 #set par(leading: 0.46em, spacing: 0.38em)

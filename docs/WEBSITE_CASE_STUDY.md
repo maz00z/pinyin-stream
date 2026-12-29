@@ -12,7 +12,7 @@
 | **Stack** | TypeScript (Firefox & Chromium MV3) · Python (`uv`, Pyright strict, Pydantic v2, `sherpa-onnx`, `fugashi`, `kiwipiepy`, WAL SQLite) · Rust (Tauri v2 desktop companion) |
 | **Primary Target** | Mandarin (`zh`) browser video immersion, with experimental Japanese (`ja`) and Korean (`ko`) packs |
 | **Inference Cost & Privacy** | `$0` inference APIs (100% local CPU or optional CUDA GPU), zero telemetry, external `.srt` search OFF by default |
-| **ASR Evaluation Scope** | `11,880` paired runs across 360 Google FLEURS utterances × 8 MUSAN instrumental tracks × 6 SNRs (`$0.75` Modal compute, `0` failed decodes) |
+| **ASR Evaluation Scope** | **`22,680` paired runs across 9 distinct models** (`11,880` `v1` + `2,880` `v2` CPU + `7,920` `v2` GPU; `$3.21` cumulative Modal compute, `0` failed decodes) |
 | **Local Lookahead Profile** | `100.0%` caption deadline hit rate, `0.000s` p95 lateness, `0.068` pipeline RTF, `402.6 MB` peak RSS at `60s` horizon on an AMD Ryzen 5 2600 (4 CPU threads) |
 | **Uncontaminated NLP Profile** | `150` held-out sentences (`0` fallback overlap): `91.3%` gloss coverage, `96.7%` reading match, `0.521 ms` p50 / `1.400 ms` p99 |
 | **External User Validation** | `docs/USER_STUDY_PROTOCOL.md` (20-tester activation & 7-day retention protocol) ready to run; **not yet executed** |
@@ -132,6 +132,16 @@ Three empirical results directly shaped production architecture:
 2. **Honest negative result — FFmpeg `bandpass + dynaudnorm` does not improve noisy CJK ASR:** In `v3.1.0`, I added `--audio-filter speech` (`highpass=f=80,lowpass=f=7600,dynaudnorm=f=150:g=15:p=0.9`) assuming speech band-pass and dynamic normalization would help under drama music. Across `5,760` paired evaluations on `SenseVoiceSmall-int8`, `speech` yielded a **null pooled effect** at `+5 dB` (**`+0.03 pp`**, 95% CI `[-0.16, +0.23]`, `p = 0.794`) and **statistically significantly degraded Japanese** across noisy SNRs (`+0.35 pp` at `+10 dB`, `p = 0.036`; `+0.35 pp` at `+5 dB`, `p = 0.033`; `+0.47 pp` at `0 dB`, `p = 0.012`). `bandpass` alone also hurt pooled Clean speech (`+0.26 pp`, `p = 0.0034`). Default remains `audio_filter="none"`.
 3. **Biggest surprise — production `4.0s` Silero VAD was the largest error source under music:** Running exact production `lookahead.py` Silero VAD (`threshold=0.45`, `max_speech_duration=4.0s`, dropping `<0.18s` segments) before `SenseVoiceSmall-int8` degraded pooled CJK CER by **`+3.70 pp`** on Clean (`7.76% → 11.47%`), **`+9.48 pp`** at `+5 dB` (`10.19% → 19.67%`, deletions `3.7% → 10.9%`), and **`+17.13 pp`** at `0 dB` (`14.10% → 31.23%`, deletions `4.8% → 20.8%`, `23/360` empty dropouts; Mandarin `+15.08 pp`, Korean `+22.51 pp`). The `4.0s` cap and `0.45` threshold were chopping active speech under music beds. That finding drove our `v3.3.0` Silero VAD softening (`threshold=0.30`, `max_speech_duration=12.0s`).
 
+### `v2` Expansion: 9-Model SOTA Sweep, Closed-Loop VAD Recovery & Vocal Music Stress (`+10,800` Runs)
+
+Following `v1`, I ran **`10,800` additional paired runs** (`2,880` CPU `$0.1139` + `7,920` GPU `$2.3461`; **`22,680` cumulative runs across 9 models, `$3.21` total compute, `0` failures**):
+- **`Qwen3-ASR-1.7B` & `Parakeet-TDT-CTC-0.6B-JA`:** `Qwen3-ASR-1.7B` led Mandarin under heavy music (`17.17%` vs `36.16%` `Whisper large-v3-turbo` at `-5 dB`, **`-18.99 pp*`**) and Korean across all 6 SNRs (`4.89% → 14.98%`). `Parakeet-TDT-CTC-0.6B-JA` hit **`p50 RTF 0.0043` (`~230×` real time)** and `#1` JA at `0/-5 dB` (`7.28%` / `13.32%`). `Qwen3-ASR-0.6B` led sub-1B Mandarin under music (`-16.01 pp*` vs `turbo` at `-5 dB`), and `FireRedASR-AED-L` cut ZH `-5 dB` by `-14.79 pp*`. On CPU, `Paraformer-zh int8` ran `1.18×–1.56×` faster than `SenseVoiceSmall-int8` but lost across every SNR (`+2.91` to `+19.10 pp*`).
+- **Causal streaming negative result (`Nemotron-3.5-Streaming-0.6B`):** Even after stripping `<zh-CN>`/`<ja-JP>`/`<ko-KR>` tags, causal streaming trailed non-streaming baselines by `+5.85` to `+17.30 pp*`, empirically validating speculative VOD lookahead over causal streaming.
+- **Closed-loop VAD recovery (`V2-A`):** Re-testing `v3.3.0`'s relaxed Silero VAD (`12.0s` / `0.30`) recovered **`-1.51 pp*`** Clean, **`-5.16 pp*`** `+5 dB`, and **`-7.50 pp*`** `0 dB` (all `p < 0.0001`; dropouts `23 → 1`).
+- **Vocal-music stress (`V2-C`, `MUSAN vocals=Y`):** Singing background vocals added **`+7.74 pp*`** pooled at `0 dB` (`+12.74 pp*` ZH at `0 dB`) and a **`+0.52 pp`** insertion-rate bump.
+
+![9-Model SOTA CJK ASR Comparison](benchmarks/assets/v2_sota_model_comparison.png)
+
 ---
 
 ## R — Result: Verified Evidence & Honest Open Gaps
@@ -152,8 +162,7 @@ Three empirical results directly shaped production architecture:
 ### Honest Open Gaps
 
 - **External learner study not yet executed:** The pre-registered 20-tester unassisted activation and 7-day retention protocol ([`docs/USER_STUDY_PROTOCOL.md`](USER_STUDY_PROTOCOL.md)) and 10-video cross-browser QA matrix ([`docs/COMPATIBILITY_SUITE.md`](COMPATIBILITY_SUITE.md)) are complete and ready to run, but external user data has not yet been collected. No external adoption, star, or retention metrics are claimed here.
-- **Controlled synthetic music vs. live broadcast mixes:** FLEURS × MUSAN instrumental mixtures isolate speech-to-music SNR cleanly, but real dramas also include vocal OSTs, overlapping dialogue, room reverberation, and whispered speech ([`docs/benchmarks/LIMITATIONS.md`](benchmarks/LIMITATIONS.md)).
-- **Post-fix VAD re-benchmark pending:** Softened Silero VAD defaults (`threshold=0.30`, `max_speech_duration=12.0s`) shipped in `v3.3.0` based on Experiment 3; a follow-up Modal sweep is queued to quantify the exact recovered CER across SNRs.
+- **Linear mixing vs. studio ducking (vocal music now quantified):** `v2` (`V2-C`) directly measured `8` vocal-music tracks (`MUSAN vocals=Y`, `+7.74 pp` pooled at `0 dB`), and `V2-A` verified the post-fix `12.0s` Silero VAD recovery (`-5.16 pp` at `+5 dB`, `-7.50 pp` at `0 dB`, `p < 0.0001`). Real dramas also include dynamic ducking, CJK-language OST vocals, overlapping dialogue, and room reverberation ([`docs/benchmarks/LIMITATIONS.md`](benchmarks/LIMITATIONS.md)).
 - **Store review & OS signing:** Public Mozilla AMO / Chrome Web Store listing review and OS code-signing (Windows SmartScreen / macOS notarization) remain open distribution steps.
 
 ---

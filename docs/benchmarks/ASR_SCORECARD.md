@@ -1,7 +1,9 @@
-# PinyinStream `v3.3.0` ASR, Filter, VAD & Lookahead Scorecard
+# PinyinStream `v3.3.1` ASR, Filter, VAD & Lookahead Scorecard
 
-> **Run ID:** `cjk_asr_v1` · **Merged:** `2026-12-29T13:18:43+00:00` · **Valid Records:** `11,880 / 11,880` (`0` failures)  
-> **Sources:** [`results/asr_summary.json`](results/asr_summary.json), [`results/lookahead_results.json`](results/lookahead_results.json), [`environment.json`](environment.json)  
+> **Combined Runs:** `cjk_asr_v1` (`11,880` runs, `$0.7484`) + `cjk_asr_v2` CPU (`2,880` runs, `$0.1139`) + `cjk_asr_v2` GPU (`7,920` runs, `$2.3461`) = **`22,680` valid records across 9 distinct models (`0` failures, `$3.2084` / `~$3.21` cumulative Modal compute)**  
+> **Sources:** [`results/asr_summary.json`](results/asr_summary.json), [`results/v2_local_summary.json`](results/v2_local_summary.json), [`results/v2_gpu_summary.json`](results/v2_gpu_summary.json), [`results/v2_gpu_environment.json`](results/v2_gpu_environment.json), [`results/lookahead_results.json`](results/lookahead_results.json), [`environment.json`](environment.json)  
+> **New `v2` Charts:** [`v2_sota_model_comparison.png`](assets/v2_sota_model_comparison.png) · [`v2_vad_recovery.png`](assets/v2_vad_recovery.png) · [`v2_vocal_vs_instrumental.png`](assets/v2_vocal_vs_instrumental.png)  
+> **New `v2` Archives:** [`v2_gpu_models.jsonl.gz`](results/v2_gpu_models.jsonl.gz) · [`v2_vad_retest.jsonl.gz`](results/v2_vad_retest.jsonl.gz) · [`v2_paraformer_zh.jsonl.gz`](results/v2_paraformer_zh.jsonl.gz) · [`v2_vocal_music.jsonl.gz`](results/v2_vocal_music.jsonl.gz)  
 > **Statistics:** Unicode `NFKC` + OpenCC `t2s` (`zh`) + punctuation/symbol strip; `10,000`-resample paired bootstrap 95% CIs (`seed=42`, paired by `utterance_id`).
 
 ---
@@ -115,3 +117,56 @@ Timeline: `609.14 s` Mandarin FLEURS (`50` utterances, `87.91%` speech density);
 | **`30s`** | 29 | 342.0 | `1.140×` | 1.329 | **100.0%** (`90/90`) | `0.0749` | `0.0657` | 395.55 | `1.240` / `2.048` | `0.0060` | **62.5%** (`175/280 s`) |
 | **`60s`** *(v3.3.0 default)* | 18 | 325.5 | `1.085×` | 1.134 | **100.0%** (`88/88`) | **`0.0677`** | **`0.0624`** | 401.00 | `1.417` / `1.713` | `0.0117` | **80.0%** (`420/525 s`) |
 | **`120s`** *(legacy)* | 16 | 322.5 | `1.075×` | 1.548 | **100.0%** (`86/86`) | `0.0729` | `0.0678` | 401.86 | `1.329` / `1.805` | `0.0132` | **88.0%** (`770/875 s`) |
+
+---
+
+## 6. `v2` Expansion: 9-Model SOTA Sweep, VAD Recovery & Vocal Music Stress (`+10,800` Runs)
+
+### 6.1 Cumulative Compute Cost (`22,680` Runs Total)
+
+| Phase | Compute Target | Rows | Failures | Estimated Cost (`USD`) |
+|---|---|---:|---:|---:|
+| **`v1` (`cjk_asr_v1`)** | 99 Modal workers (CPU 4T + A10G) | 11,880 | 0 | `$0.7484` |
+| **`v2` CPU (`pinyinstream-v2-cpu-bench`)** | 24 Modal `4 vCPU` shards (`V2-A`/`V2-B`/`V2-C`) | 2,880 | 0 | `$0.1139` |
+| **`v2` GPU (`pinyinstream-cjk-asr-v2-sota`)** | 11 Modal GPU shards (`A10G` / `L40S`, `bf16`) | 7,920 | 0 | `$2.3461` |
+| **Grand Total (9 Distinct Models)** | **Modal Cloud** | **22,680** | **0** | **`$3.2084` (`~$3.21`)** |
+
+### 6.2 `v2` 9-Model Corpus CER (%) Across All 6 SNRs (Reference Bounds)
+
+| Lang | Model (Runtime) | Clean | +20 dB | +10 dB | +5 dB | 0 dB | -5 dB | avg p50 Inf RTF |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **ZH** | `Qwen3-ASR-1.7B` (A10G `bf16`) | **6.55%** | 7.34% | 7.43% | 8.19% | **10.31%** | **17.17%** | `0.0638` |
+| **ZH** | `Qwen3-ASR-0.6B` (A10G `bf16`) | 6.96% | **7.15%** | **7.34%** | **7.98%** | 11.03% | 20.15% | `0.0619` |
+| **ZH** | `FireRedASR-AED-L` (A10G `bf16`) | 8.93% | 8.55% | 9.08% | 10.27% | 13.91% | 21.37% | `0.0525` |
+| **ZH** | `SenseVoiceSmall-int8` (CPU 4T) | 7.05% | 7.38% | 8.27% | 10.03% | 14.94% | 27.68% | `0.0395` |
+| **ZH** | `Whisper large-v3-turbo` (A10G) | 8.10% | 8.29% | 10.24% | 12.86% | 20.15% | 36.16% | `0.0188` |
+| **ZH** | `Paraformer-zh int8` (CPU 4T) | 9.96% | 10.31% | 12.27% | 15.65% | 25.56% | 46.78% | `0.0293` |
+| **ZH** | `Nemotron-3.5-Streaming-0.6B` (L40S) | 20.49% | 19.89% | 21.68% | 25.18% | 32.04% | 46.26% | `0.0425` |
+| **JA** | `Qwen3-ASR-1.7B` (L40S `bf16`) | **4.83%** | **4.92%** | **5.52%** | **5.92%** | 7.60% | 16.35% | `0.0455` |
+| **JA** | `Parakeet-TDT-CTC-0.6B-JA` (L40S) | 5.44% | 5.73% | 5.60% | 6.08% | **7.28%** | **13.32%** | **`0.0043`** |
+| **JA** | `Whisper large-v3-turbo` (A10G) | 5.05% | 5.14% | 5.40% | 6.25% | 8.97% | 21.92% | `0.0155` |
+| **JA** | `SenseVoiceSmall-int8` (CPU 4T) | 7.66% | 7.88% | 8.59% | 9.73% | 12.63% | 21.47% | `0.0357` |
+| **JA** | `Qwen3-ASR-0.6B` (L40S `bf16`) | 8.74% | 8.74% | 9.72% | 10.67% | 14.01% | 24.39% | `0.0435` |
+| **JA** | `Nemotron-3.5-Streaming-0.6B` (L40S) | 14.34% | 14.51% | 15.71% | 17.65% | 24.32% | 39.22% | `0.0328` |
+| **KO** | `Qwen3-ASR-1.7B` (L40S `bf16`) | **4.89%** | **4.96%** | **5.15%** | **5.66%** | **8.04%** | **14.98%** | `0.0499` |
+| **KO** | `Whisper large-v3-turbo` (A10G) | 4.98% | 5.08% | 5.51% | 6.55% | 10.32% | 22.71% | `0.0146` |
+| **KO** | `Qwen3-ASR-0.6B` (A10G `bf16`) | 6.16% | 5.96% | 6.32% | 7.31% | 10.56% | 20.33% | `0.0827` |
+| **KO** | `SenseVoiceSmall-int8` (CPU 4T) | 8.39% | 8.57% | 9.17% | 10.80% | 15.08% | 24.58% | `0.0362` |
+| **KO** | `Nemotron-3.5-Streaming-0.6B` (L40S) | 10.83% | 11.19% | 12.22% | 13.95% | 19.58% | 35.50% | `0.0332` |
+
+### 6.3 `V2-A`: Closed-Loop `v3.3.0` Silero VAD Recovery (`1,080` Runs)
+
+| Scope | SNR | `v3.2.1` (4s/0.45) | `v3.3.0` (12s/0.30) | Δ CER (`95% CI`, `p < 0.0001`) | Retained | Empty |
+|---|---|---:|---:|---|---:|---:|
+| **Pooled (`360`)** | Clean | 11.47% | **9.96%** | **`-1.51 pp`** `[-1.93, -1.11]` | `63.2% → 67.4%` | `0 → 0` |
+| **Pooled (`360`)** | +5 dB | 19.67% | **14.51%** | **`-5.16 pp`** `[-6.19, -4.21]` | `64.2% → 72.7%` | `6 → 0` |
+| **Pooled (`360`)** | 0 dB | 31.23% | **23.73%** | **`-7.50 pp`** `[-8.61, -6.46]` | `60.3% → 70.6%` | `23 → 1` |
+
+### 6.4 `V2-C`: Vocal Music (`MUSAN vocals=Y`) vs Instrumental (`vocals=N`) (`1,080` Runs)
+
+| Scope | SNR | Instrumental | Vocal (`vocals=Y`) | Δ CER (`95% CI`, `p < 0.0001`) | Δ Ins (`pp`) |
+|---|---|---:|---:|---|---:|
+| **Pooled (`360`)** | +10 dB | 8.72% | 9.47% | **`+0.76 pp`** `[+0.42, +1.10]` | `+0.03 pp` |
+| **Pooled (`360`)** | +5 dB | 10.19% | 12.05% | **`+1.86 pp`** `[+1.24, +2.51]` | `+0.09 pp` |
+| **Pooled (`360`)** | 0 dB | 14.10% | 21.83% | **`+7.74 pp`** `[+6.21, +9.40]` | **`+0.52 pp`** |
+| **ZH (`120`)** | 0 dB | 14.94% | 27.68% | **`+12.74 pp`** `[+8.86, +17.13]` | `+0.79 pp` |
