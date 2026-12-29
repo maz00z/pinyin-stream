@@ -410,6 +410,27 @@ function renderDiagnostics(
 }
 
 async function initPopup(): Promise<void> {
+  const tabButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".tab-btn[data-tab]"));
+  const tabPanels = Array.from(document.querySelectorAll<HTMLElement>(".tab-panel[data-panel]"));
+  const activateTab = (tabName: string): void => {
+    for (const btn of tabButtons) {
+      const active = btn.dataset["tab"] === tabName;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", String(active));
+    }
+    for (const panel of tabPanels) {
+      panel.hidden = panel.dataset["panel"] !== tabName;
+    }
+  };
+  for (const btn of tabButtons) {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset["tab"];
+      if (target) {
+        activateTab(target);
+      }
+    });
+  }
+
   const el = getElements();
   let latestDiagnostics: DiagnosticsSnapshot | null = null;
   let currentSettings: UserSettings = DEFAULT_SETTINGS;
