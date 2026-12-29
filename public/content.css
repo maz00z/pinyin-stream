@@ -49,6 +49,16 @@ html.kkx-theater.kkx-hide-sidebar app-drama .kkx-sidebar-col {
   display: none !important;
 }
 
+html.kkx-hide-netflix-captions .player-timedtext {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+html.kkx-hide-yt-captions .ytp-caption-window-container {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
 .kkx-header-btn {
   display: inline-flex;
   align-items: center;

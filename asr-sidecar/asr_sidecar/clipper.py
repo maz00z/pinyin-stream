@@ -4,7 +4,6 @@ import base64
 import html
 import json
 import re
-import shutil
 import sqlite3
 import subprocess
 import threading
@@ -18,11 +17,16 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from .media import (
+    DEFAULT_USER_AGENT,
+    build_ffmpeg_header_args,
+    ffmpeg_source_label,
+    resolve_audio_stream,
+    resolve_ffmpeg_binary,
+)
 from .protocol import ClipRecord, ClipRequest, ClipResponse
 
-USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:149.0) Gecko/20100101 Firefox/149.0"
-)
+USER_AGENT = DEFAULT_USER_AGENT
 _DATA_URL_RE = re.compile(
     r"^data:image/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$",
     re.IGNORECASE,
@@ -223,16 +227,20 @@ class SceneClipper:
     ) -> bool:
         if not (video_url.startswith("http://") or video_url.startswith("https://")):
             return False
-        ffmpeg_bin = shutil.which("ffmpeg")
-        if ffmpeg_bin is None:
+        ffmpeg_bin = resolve_ffmpeg_binary()
+        if ffmpeg_bin == "ffmpeg" and ffmpeg_source_label() == "missing":
+            return False
+
+        try:
+            resolved = resolve_audio_stream(video_url, page_origin=page_origin)
+        except Exception:
             return False
 
         clip_start = max(0.0, start_sec - 0.15)
         clip_end = max(clip_start + 0.4, end_sec + 0.15)
         clip_dur = clip_end - clip_start
 
-        origin = page_origin.rstrip("/") or "https://kisskh.co"
-        headers = f"Referer: {origin}/\r\nOrigin: {origin}\r\n"
+        header_args = build_ffmpeg_header_args(resolved.http_headers)
         cmd = [
             ffmpeg_bin,
             "-hide_banner",
@@ -244,16 +252,13 @@ class SceneClipper:
             "1",
             "-reconnect_delay_max",
             "2",
-            "-headers",
-            headers,
-            "-user_agent",
-            USER_AGENT,
+            *header_args,
             "-ss",
             f"{clip_start:.3f}",
             "-t",
             f"{clip_dur:.3f}",
             "-i",
-            video_url,
+            resolved.audio_url,
             "-vn",
             "-ac",
             "1",

@@ -16,7 +16,9 @@ from aiohttp import web
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+import asr_sidecar.doctor as doctor_module
 import asr_sidecar.engine as engine_module
+import asr_sidecar.media as media_module
 from asr_sidecar.audio import pcm16_bytes_to_mono_16k
 from asr_sidecar.clipper import SceneClipper
 from asr_sidecar.dictionary import (
@@ -24,6 +26,7 @@ from asr_sidecar.dictionary import (
     numbered_pinyin_to_marked,
     parse_cedict_lines,
 )
+from asr_sidecar.doctor import format_doctor_report, run_doctor
 from asr_sidecar.engine import EngineConfig, LiveMandarinEngine
 from asr_sidecar.glossary import (
     apply_glossary,
@@ -38,6 +41,15 @@ from asr_sidecar.lookahead import (
     merge_timed_cues,
     plan_next_chunk,
 )
+from asr_sidecar.media import (
+    build_ffmpeg_header_args,
+    clear_audio_stream_cache,
+    ffmpeg_source_label,
+    is_resolvable_watch_url,
+    resolve_audio_stream,
+    resolve_ffmpeg_binary,
+)
+from asr_sidecar.models import SENSEVOICE_DIR_NAME
 from asr_sidecar.native_host import (
     handle_native_command,
     read_native_message,
@@ -812,3 +824,231 @@ def test_server_branding_and_lan_host_binding(tmp_path: Path) -> None:
             await runner.cleanup()
 
     asyncio.run(scenario())
+
+
+def test_is_resolvable_watch_url_classification() -> None:
+    watch_urls = [
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "https://m.youtube.com/watch?v=abc123&t=42s",
+        "https://www.youtube.com/shorts/xyz789",
+        "https://youtu.be/dQw4w9WgXcQ?si=test",
+        "https://www.bilibili.com/video/BV1xx411c7mD/",
+        "https://www.bilibili.com/bangumi/play/ep123456",
+        "https://vimeo.com/123456789",
+        "https://player.vimeo.com/video/123456789",
+        "https://www.twitch.tv/videos/9876543210",
+    ]
+    for url in watch_urls:
+        assert is_resolvable_watch_url(url) is True, url
+
+    direct_urls = [
+        "https://cdn.example.com/episodes/ep01.mp4",
+        "https://hls.example.com/stream/master.m3u8?token=abc",
+        "https://media.example.com/clip.webm",
+        "https://media.example.com/movie.mkv",
+        "https://dash.example.com/manifest.mpd",
+        "https://pub-1234567890abcdef.r2.dev/drama/ep01.mp4",
+        "https://pub-1234567890abcdef.r2.dev/drama/ep01",
+        "https://www.youtube.com/",
+        "https://vimeo.com/",
+        "not-a-url",
+        "",
+    ]
+    for url in direct_urls:
+        assert is_resolvable_watch_url(url) is False, url
+
+
+def test_resolve_ffmpeg_binary_system_and_imageio_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_bin = resolve_ffmpeg_binary()
+    assert isinstance(real_bin, str) and len(real_bin) > 0
+
+    def _which_system(_name: str) -> str:
+        return "/usr/bin/ffmpeg"
+
+    def _which_none(_name: str) -> None:
+        return None
+
+    monkeypatch.setattr(media_module.shutil, "which", _which_system)
+    assert resolve_ffmpeg_binary() == "/usr/bin/ffmpeg"
+    assert ffmpeg_source_label() == "system PATH"
+
+    monkeypatch.setattr(media_module.shutil, "which", _which_none)
+
+    class _FakeImageioFfmpeg:
+        @staticmethod
+        def get_ffmpeg_exe() -> str:
+            return "/bundled/imageio/ffmpeg"
+
+    orig_import = media_module.importlib.import_module
+
+    def _fake_import_bundled(name: str) -> Any:
+        if name == "imageio_ffmpeg":
+            return _FakeImageioFfmpeg
+        return orig_import(name)
+
+    monkeypatch.setattr(media_module.importlib, "import_module", _fake_import_bundled)
+    assert resolve_ffmpeg_binary() == "/bundled/imageio/ffmpeg"
+    assert ffmpeg_source_label() == "bundled imageio-ffmpeg"
+
+    def _fake_import_missing(name: str) -> Any:
+        if name == "imageio_ffmpeg":
+            raise ImportError("no imageio_ffmpeg")
+        return orig_import(name)
+
+    monkeypatch.setattr(media_module.importlib, "import_module", _fake_import_missing)
+    assert resolve_ffmpeg_binary() == "ffmpeg"
+    assert ffmpeg_source_label() == "missing"
+
+
+def test_resolve_audio_stream_caching_and_headers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_audio_stream_cache()
+
+    direct = resolve_audio_stream(
+        "https://pub-abc.r2.dev/ep01.mp4",
+        page_origin="https://kisskh.co",
+    )
+    assert direct.resolved_from_watch_url is False
+    assert direct.audio_url == "https://pub-abc.r2.dev/ep01.mp4"
+    assert direct.http_headers["Referer"] == "https://kisskh.co/"
+    assert direct.http_headers["Origin"] == "https://kisskh.co"
+
+    extract_calls: list[str] = []
+
+    class _FakeYoutubeDL:
+        def __init__(self, opts: dict[str, Any]) -> None:
+            self.opts = opts
+
+        def __enter__(self) -> _FakeYoutubeDL:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def extract_info(self, url: str, download: bool = False) -> dict[str, Any]:
+            assert download is False
+            extract_calls.append(url)
+            if "broken" in url:
+                raise ValueError("video unavailable")
+            return {
+                "url": "https://rr1---sn-test.googlevideo.com/videoplayback?id=1",
+                "title": "Mandarin Drama Clip",
+                "http_headers": {
+                    "User-Agent": "TestAgent/1.0",
+                    "Referer": "https://www.youtube.com/",
+                    "Accept": "*/*",
+                },
+            }
+
+    class _FakeYtDlpModule:
+        YoutubeDL = _FakeYoutubeDL
+
+    orig_import = media_module.importlib.import_module
+
+    def _fake_import_ytdlp(name: str) -> Any:
+        if name == "yt_dlp":
+            return _FakeYtDlpModule
+        return orig_import(name)
+
+    monkeypatch.setattr(media_module.importlib, "import_module", _fake_import_ytdlp)
+
+    watch_url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    resolving_events: list[str] = []
+    first = resolve_audio_stream(
+        watch_url,
+        page_origin="https://www.youtube.com",
+        on_resolving=lambda: resolving_events.append("resolving"),
+    )
+    second = resolve_audio_stream(
+        watch_url,
+        page_origin="https://www.youtube.com",
+        on_resolving=lambda: resolving_events.append("resolving"),
+    )
+
+    assert len(extract_calls) == 1
+    assert resolving_events == ["resolving"]
+    assert first.resolved_from_watch_url is True
+    assert first.audio_url == "https://rr1---sn-test.googlevideo.com/videoplayback?id=1"
+    assert first.title == "Mandarin Drama Clip"
+    assert first.http_headers["User-Agent"] == "TestAgent/1.0"
+    assert first.http_headers["Referer"] == "https://www.youtube.com/"
+    assert second == first
+
+    header_args = build_ffmpeg_header_args(first.http_headers)
+    assert "-user_agent" in header_args
+    assert "TestAgent/1.0" in header_args
+    assert "-headers" in header_args
+    headers_idx = header_args.index("-headers")
+    assert "Referer: https://www.youtube.com/\r\n" in header_args[headers_idx + 1]
+
+    with pytest.raises(RuntimeError, match="yt-dlp failed"):
+        resolve_audio_stream("https://www.youtube.com/watch?v=broken")
+
+    clear_audio_stream_cache()
+
+
+def test_doctor_diagnostics_and_report_formatting(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        unused_sidecar_port = sock.getsockname()[1]
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        unused_anki_port = sock.getsockname()[1]
+
+    models_root = tmp_path / "models"
+    sv_dir = models_root / SENSEVOICE_DIR_NAME
+    sv_dir.mkdir(parents=True, exist_ok=True)
+    (sv_dir / "model.int8.onnx").write_bytes(b"stub")
+    (sv_dir / "tokens.txt").write_text("a\n", encoding="utf-8")
+    (models_root / "silero_vad.onnx").write_bytes(b"stub")
+    (models_root / "cedict_ts.u8").write_text("你 你 [ni3] /you/\n", encoding="utf-8")
+
+    report = run_doctor(
+        models_root=models_root,
+        port=unused_sidecar_port,
+        anki_url=f"http://127.0.0.1:{unused_anki_port}",
+    )
+    assert report["ok"] is True
+    assert report["python"]["ok"] is True
+    assert report["ffmpeg"]["ok"] is True
+    assert report["yt_dlp"]["ok"] is True
+    assert report["models"]["ok"] is True
+    assert report["cedict"]["ok"] is True
+    assert report["sidecar_port"]["port"] == unused_sidecar_port
+    assert report["sidecar_port"]["listening"] is False
+    assert report["anki_connect"]["reachable"] is False
+
+    formatted = format_doctor_report(report)
+    assert "pinyin-stream doctor" in formatted
+    assert "Python" in formatted
+    assert "ffmpeg" in formatted
+    assert "yt-dlp" in formatted
+    assert "ASR Models" in formatted
+    assert "CC-CEDICT" in formatted
+    assert "Live WASAPI" in formatted
+    assert "Sidecar Port" in formatted
+    assert "AnkiConnect" in formatted
+    assert "Core runtime ready." in formatted
+
+    def _always_listening(_host: str, _port: int) -> bool:
+        return True
+
+    monkeypatch.setattr(doctor_module, "is_port_listening", _always_listening)
+    running_report = run_doctor(
+        models_root=tmp_path / "empty_models",
+        port=unused_sidecar_port,
+        anki_url=f"http://127.0.0.1:{unused_anki_port}",
+    )
+    assert running_report["sidecar_port"]["listening"] is True
+    assert running_report["models"]["ok"] is False
+    assert running_report["cedict"]["ok"] is False
+    running_text = format_doctor_report(running_report)
+    assert "already running" in running_text
+    assert "SenseVoice=missing" in running_text

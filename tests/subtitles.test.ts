@@ -255,4 +255,49 @@ describe("Mandarin subtitle parser and pinyin annotator", () => {
       vi.useRealTimers();
     }
   });
+
+  it("renders domZhCaption with activeSource dom_caption and respects source priority", () => {
+    const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="host"><video></video></div></body></html>`);
+    const { document } = dom.window;
+    const host = document.getElementById("host");
+    const video = document.querySelector("video");
+    if (!host || !video) {
+      throw new Error("Expected fixture host and video elements");
+    }
+    Object.defineProperty(video, "currentTime", { value: 25.0, writable: true });
+
+    const overlay = new MandarinSubtitleOverlay();
+    overlay.mergeLookaheadCues("ep-dom", 0, 60, 60, [
+      { startSec: 20.0, endSec: 30.0, text: "来自预转录" }
+    ]);
+
+    const baseConfig = {
+      enabled: true,
+      mode: "pinyin_hanzi" as const,
+      toneColors: true,
+      offsetSec: 0,
+      liveAsrEnabled: true,
+      liveAudioFallbackEnabled: false,
+      hoverPauseEnabled: false,
+      hoverDictEnabled: false,
+      karaokeEnabled: false
+    };
+
+    overlay.render(document, video, { ...baseConfig, domZhCaption: "你好世界" }, host);
+    const status = overlay.getStatus(video, true, false);
+    expect(status.activeSource).toBe("dom_caption");
+
+    const overlayEl = host.querySelector<HTMLElement>("#kkx-sub-overlay");
+    expect(overlayEl?.hidden).toBe(false);
+    const rubies = host.querySelectorAll<HTMLElement>("ruby.kkx-sub-ruby");
+    expect(rubies).toHaveLength(4);
+    expect(rubies[0]?.dataset["hanzi"]).toBe("你");
+
+    overlay.render(document, video, { ...baseConfig, domZhCaption: null }, host);
+    expect(overlay.getStatus(video, true, false).activeSource).toBe("lookahead");
+
+    overlay.loadSubtitleFile("manual.srt", "1\n00:00:20,000 --> 00:00:30,000\n手动字幕\n");
+    overlay.render(document, video, { ...baseConfig, domZhCaption: "你好世界" }, host);
+    expect(overlay.getStatus(video, true, false).activeSource).toBe("custom_srt");
+  });
 });

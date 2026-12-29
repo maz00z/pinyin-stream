@@ -2,6 +2,18 @@
 
 All notable changes to **PinyinStream** are documented in this file.
 
+## [2.2.0] - 2026-12-29
+
+### Added
+- **Universal Streaming Support (YouTube, Netflix, Bilibili, Vimeo, Twitch + Any Site):**
+  - `YouTubeSiteAdapter`: `blob:` watch-URL handoff into `yt-dlp` for `0ms`-lag VOD Lookahead on *any* YouTube video (including raw uncaptioned vlogs/Shorts), plus 0%-CPU native `.ytp-caption-segment` Chinese caption upgrade.
+  - `NetflixSiteAdapter`: DRM-respecting native `.player-timedtext` Chinese subtitle reader with tone-colored Pinyin, hover-to-pause, offline CC-CEDICT popover, and `S`-key Scene Clipping.
+  - **1-Click "Enable on This Site"** button in the popup (`scripting` + `optional_host_permissions`, no `<all_urls>`) to activate PinyinStream on Disney+, Prime Video, Jellyfin, Douyin, or any HTML5 video site.
+- **Zero-`ffmpeg`-Install Sidecar (`imageio-ffmpeg` + `yt-dlp`):** Automatically falls back to bundled `imageio-ffmpeg` when `ffmpeg` is not on `PATH` and resolves audio streams on YouTube/Bilibili/Vimeo/Twitch VODs for both VOD Lookahead and `S`-key `.mp3` Scene Clipping.
+- **`pinyin-stream doctor` CLI & In-Popup Quick Setup Card:** Instant diagnostics CLI plus a 1-click **Copy Launch Command** + **Reconnect** setup card inside the popup when the sidecar is offline.
+- **Store Submission Pack (`docs/STORE_LISTING.md`, `npm run package:source`):** Clean Mozilla AMO reviewer source archive (`release/pinyin-stream-source.zip`) and Path A → Path C roadmap (`docs/ROADMAP_PATH_A_TO_C.md`).
+- **Zero-Chrome Subtitle Box + Corner System Health Dot:** Removed the subtitle header row and moved lookahead/sidecar health into a quiet 8px hover-expandable dot in the top-right corner of the video player.
+
 ## [2.1.0] - 2026-12-29
 
 ### Added

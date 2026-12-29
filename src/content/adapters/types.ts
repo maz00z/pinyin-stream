@@ -25,4 +25,7 @@ export interface SiteAdapter {
     onToggleTheater: () => void
   ): LayoutApplyResult;
   clickNextEpisode?(doc: Document, url: URL): boolean;
+  resolveLookaheadUrl?(doc: Document, video: HTMLVideoElement, url: URL): string | null;
+  readDomCaption?(doc: Document): string | null;
+  setNativeCaptionsHidden?(doc: Document, hidden: boolean): void;
 }

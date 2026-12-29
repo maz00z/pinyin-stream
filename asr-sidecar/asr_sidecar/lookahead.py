@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import subprocess
 import threading
 import time
@@ -22,6 +21,13 @@ from .glossary import (
     build_whisper_prompt,
     parse_glossary,
 )
+from .media import (
+    DEFAULT_USER_AGENT,
+    build_ffmpeg_header_args,
+    ffmpeg_source_label,
+    resolve_audio_stream,
+    resolve_ffmpeg_binary,
+)
 from .models import ModelPaths
 from .protocol import (
     LookaheadCuesEvent,
@@ -40,9 +46,7 @@ INITIAL_CHUNK_SEC = 20.0
 STEADY_CHUNK_SEC = 45.0
 LOOKAHEAD_HORIZON_SEC = 120.0
 BOUNDARY_OVERLAP_SEC = 1.5
-USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:149.0) Gecko/20100101 Firefox/149.0"
-)
+USER_AGENT = DEFAULT_USER_AGENT
 
 
 def merge_intervals(intervals: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -136,13 +140,18 @@ def extract_audio_slice_ffmpeg(
     start_sec: float,
     duration_sec: float,
     page_origin: str,
+    on_resolving: Callable[[], None] | None = None,
 ) -> NDArray[np.float32]:
-    ffmpeg_bin = shutil.which("ffmpeg")
-    if ffmpeg_bin is None:
-        raise RuntimeError("ffmpeg not found on PATH")
+    ffmpeg_bin = resolve_ffmpeg_binary()
+    if ffmpeg_bin == "ffmpeg" and ffmpeg_source_label() == "missing":
+        raise RuntimeError("ffmpeg not found on PATH or via imageio-ffmpeg")
 
-    origin = page_origin.rstrip("/") or "https://kisskh.co"
-    headers = f"Referer: {origin}/\r\nOrigin: {origin}\r\n"
+    resolved = resolve_audio_stream(
+        video_url,
+        page_origin=page_origin,
+        on_resolving=on_resolving,
+    )
+    header_args = build_ffmpeg_header_args(resolved.http_headers)
     cmd = [
         ffmpeg_bin,
         "-hide_banner",
@@ -154,16 +163,13 @@ def extract_audio_slice_ffmpeg(
         "1",
         "-reconnect_delay_max",
         "2",
-        "-headers",
-        headers,
-        "-user_agent",
-        USER_AGENT,
+        *header_args,
         "-ss",
         f"{max(0.0, start_sec):.3f}",
         "-t",
         f"{max(1.0, duration_sec):.3f}",
         "-i",
-        video_url,
+        resolved.audio_url,
         "-vn",
         "-ac",
         "1",
@@ -473,11 +479,27 @@ class VodLookaheadEngine:
                 try:
                     t0 = time.perf_counter()
                     paths, transcriber = self._ensure_transcriber()
+
+                    def _emit_resolving(
+                        _ep_key: str = ep_key,
+                        _start_sec: float = start_sec,
+                    ) -> None:
+                        self._on_status(
+                            LookaheadStatusEvent(
+                                episode_key=_ep_key,
+                                state="fetching",
+                                covered_until_sec=round(_start_sec, 1),
+                                total_cues=self._cue_count(_ep_key),
+                                detail="Resolving stream audio via yt-dlp...",
+                            )
+                        )
+
                     samples = extract_audio_slice_ffmpeg(
                         video_url=video_url,
                         start_sec=fetch_start,
                         duration_sec=fetch_dur,
                         page_origin=page_origin,
+                        on_resolving=_emit_resolving,
                     )
                     rules = parse_glossary(glossary_raw)
                     new_cues = transcribe_pcm_to_cues(

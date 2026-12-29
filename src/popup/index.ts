@@ -11,9 +11,19 @@ import {
 import { webext } from "../core/webext";
 import { loadSettings, saveSettings } from "../content/storage";
 
+const SIDECAR_LAUNCH_CMD =
+  'uvx --from "git+https://github.com/maz00z/pinyin-stream#subdirectory=asr-sidecar" pinyin-stream';
+
 interface PopupElements {
   readonly statusDot: HTMLElement;
   readonly statusText: HTMLElement;
+  readonly enableSiteCard: HTMLElement;
+  readonly enableSiteTitle: HTMLElement;
+  readonly enableSiteHint: HTMLElement;
+  readonly btnEnableSite: HTMLButtonElement;
+  readonly sidecarSetupCard: HTMLElement;
+  readonly btnCopyLaunchCmd: HTMLButtonElement;
+  readonly btnReconnectSidecar: HTMLButtonElement;
   readonly metricsPanel: HTMLElement;
   readonly metricEpisode: HTMLElement;
   readonly metricPlayback: HTMLElement;
@@ -73,6 +83,13 @@ function getElements(): PopupElements {
   return {
     statusDot: requireElement("status-dot", HTMLElement),
     statusText: requireElement("status-text", HTMLElement),
+    enableSiteCard: requireElement("enable-site-card", HTMLElement),
+    enableSiteTitle: requireElement("enable-site-title", HTMLElement),
+    enableSiteHint: requireElement("enable-site-hint", HTMLElement),
+    btnEnableSite: requireElement("btn-enable-site", HTMLButtonElement),
+    sidecarSetupCard: requireElement("sidecar-setup-card", HTMLElement),
+    btnCopyLaunchCmd: requireElement("btn-copy-launch-cmd", HTMLButtonElement),
+    btnReconnectSidecar: requireElement("btn-reconnect-sidecar", HTMLButtonElement),
     metricsPanel: requireElement("metrics-panel", HTMLElement),
     metricEpisode: requireElement("metric-episode", HTMLElement),
     metricPlayback: requireElement("metric-playback", HTMLElement),
@@ -121,9 +138,34 @@ function getElements(): PopupElements {
   };
 }
 
-async function getActiveTabId(): Promise<number | null> {
+interface ActiveTabInfo {
+  readonly tabId: number;
+  readonly url: URL | null;
+}
+
+async function getActiveTabInfo(): Promise<ActiveTabInfo | null> {
   const tabs = await webext.tabs.query({ active: true, currentWindow: true });
-  return tabs[0]?.id ?? null;
+  const tab = tabs[0];
+  if (tab?.id === undefined) {
+    return null;
+  }
+  let parsedUrl: URL | null = null;
+  if (
+    typeof tab.url === "string" &&
+    (tab.url.startsWith("http://") || tab.url.startsWith("https://"))
+  ) {
+    try {
+      parsedUrl = new URL(tab.url);
+    } catch {
+      parsedUrl = null;
+    }
+  }
+  return { tabId: tab.id, url: parsedUrl };
+}
+
+async function getActiveTabId(): Promise<number | null> {
+  const info = await getActiveTabInfo();
+  return info?.tabId ?? null;
 }
 
 async function sendToActiveTab(
@@ -205,10 +247,36 @@ function readSettingsFromInputs(el: PopupElements, current: UserSettings): UserS
   };
 }
 
-function renderDiagnostics(el: PopupElements, diag: DiagnosticsSnapshot | null): void {
+function formatSiteLabel(adapterId: string): string {
+  switch (adapterId) {
+    case "kisskh":
+      return "Kisskh";
+    case "youtube":
+      return "YouTube";
+    case "netflix":
+      return "Netflix";
+    default:
+      return "Video";
+  }
+}
+
+function renderDiagnostics(
+  el: PopupElements,
+  diag: DiagnosticsSnapshot | null,
+  activeTabUrl: URL | null
+): void {
   if (!diag) {
     el.statusDot.dataset["state"] = "idle";
-    el.statusText.textContent = "Open Kisskh, YouTube, Bilibili, Viki, iQIYI, or local video";
+    el.statusText.textContent = activeTabUrl
+      ? `Not yet active on ${activeTabUrl.hostname}`
+      : "Open YouTube, Netflix, Kisskh, Bilibili, Viki, iQIYI, or any video site";
+    el.enableSiteCard.hidden = activeTabUrl === null;
+    if (activeTabUrl) {
+      el.enableSiteTitle.textContent = `Enable on ${activeTabUrl.hostname}`;
+      el.enableSiteHint.textContent =
+        "Grant permission for this site to enable Pinyin overlay, hover dictionary, and clip saving.";
+    }
+    el.sidecarSetupCard.hidden = true;
     el.metricsPanel.hidden = true;
     el.btnRecover.disabled = true;
     el.btnNext.disabled = true;
@@ -221,6 +289,14 @@ function renderDiagnostics(el: PopupElements, diag: DiagnosticsSnapshot | null):
     return;
   }
 
+  el.enableSiteCard.hidden = true;
+  const usingNativeCaptions =
+    diag.subtitles.activeSource === "dom_caption" ||
+    diag.subtitles.activeSource === "custom_srt" ||
+    diag.subtitles.activeSource === "native_zh_track";
+  el.sidecarSetupCard.hidden =
+    !diag.settings.liveAsrEnabled || diag.liveAsr.connected || usingNativeCaptions;
+
   el.metricsPanel.hidden = false;
   el.btnRecover.disabled = !diag.hasVideo;
   el.btnNext.disabled = !diag.supportsAutoplayNext || diag.nextEpisode === null;
@@ -231,7 +307,7 @@ function renderDiagnostics(el: PopupElements, diag: DiagnosticsSnapshot | null):
     diag.subtitles.pipelineStatus === "searching" ? "Searching..." : "Find .srt";
 
   const isStalled = diag.watchdog.stalledMs >= 3_000;
-  const siteLabel = diag.siteAdapterId === "kisskh" ? "Kisskh" : "Video";
+  const siteLabel = formatSiteLabel(diag.siteAdapterId);
   el.statusDot.dataset["state"] = isStalled ? "stalled" : "active";
   el.statusText.textContent = isStalled
     ? `Stalled ${Math.round(diag.watchdog.stalledMs / 1000)}s (tier ${diag.watchdog.tier}/3)`
@@ -277,7 +353,9 @@ function renderDiagnostics(el: PopupElements, diag: DiagnosticsSnapshot | null):
 
   el.metricRecoveries.textContent = String(diag.watchdog.recoveriesCount);
 
-  if (diag.subtitles.activeSource === "lookahead") {
+  if (diag.subtitles.activeSource === "dom_caption") {
+    el.subStatus.textContent = "Netflix / YouTube Chinese captions active • 0ms";
+  } else if (diag.subtitles.activeSource === "lookahead") {
     el.subStatus.textContent = `VOD Lookahead active • 0ms lag (${diag.subtitles.lookaheadCuesCount} cues cached)`;
   } else if (diag.subtitles.activeSource === "live_asr") {
     el.subStatus.textContent = "Live audio fallback active (Lookahead warming up...)";
@@ -327,6 +405,8 @@ async function initPopup(): Promise<void> {
   const el = getElements();
   let latestDiagnostics: DiagnosticsSnapshot | null = null;
   let currentSettings: UserSettings = DEFAULT_SETTINGS;
+  const tabInfo = await getActiveTabInfo();
+  const activeTabUrl = tabInfo?.url ?? null;
 
   try {
     currentSettings = await loadSettings();
@@ -341,7 +421,7 @@ async function initPopup(): Promise<void> {
     currentSettings = latestDiagnostics.settings;
     applySettingsToInputs(el, currentSettings);
   }
-  renderDiagnostics(el, latestDiagnostics);
+  renderDiagnostics(el, latestDiagnostics, activeTabUrl);
 
   const showFeedback = (msg: string): void => {
     el.feedback.textContent = msg;
@@ -362,8 +442,101 @@ async function initPopup(): Promise<void> {
     if (res.diagnostics) {
       latestDiagnostics = res.diagnostics;
     }
-    renderDiagnostics(el, latestDiagnostics);
+    renderDiagnostics(el, latestDiagnostics, activeTabUrl);
   };
+
+  el.btnEnableSite.addEventListener("click", () => {
+    void (async () => {
+      const info = await getActiveTabInfo();
+      if (!info || !info.url) {
+        showFeedback("Unsupported page");
+        return;
+      }
+      const originPattern = `${info.url.origin}/*`;
+      el.btnEnableSite.disabled = true;
+      el.btnEnableSite.textContent = "Enabling...";
+      try {
+        const granted = await webext.permissions.request({ origins: [originPattern] });
+        if (!granted) {
+          showFeedback("Permission declined");
+          return;
+        }
+        await webext.scripting.insertCSS({
+          target: { tabId: info.tabId },
+          files: ["content.css"]
+        });
+        await webext.scripting.executeScript({
+          target: { tabId: info.tabId },
+          files: ["content.js"]
+        });
+
+        let diag: DiagnosticsSnapshot | null = null;
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          await new Promise<void>((resolve) => {
+            window.setTimeout(resolve, 120);
+          });
+          const res = await sendToActiveTab({ type: "get_diagnostics" });
+          if (res.diagnostics) {
+            diag = res.diagnostics;
+            break;
+          }
+        }
+        if (diag) {
+          latestDiagnostics = diag;
+          currentSettings = diag.settings;
+          applySettingsToInputs(el, currentSettings);
+          showFeedback(`Enabled on ${info.url.hostname}`);
+        } else {
+          showFeedback("Injected on this tab");
+        }
+        renderDiagnostics(el, latestDiagnostics, info.url);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Enable failed";
+        showFeedback(msg.slice(0, 48));
+      } finally {
+        el.btnEnableSite.disabled = false;
+        el.btnEnableSite.textContent = "Enable on This Site";
+      }
+    })();
+  });
+
+  el.btnCopyLaunchCmd.addEventListener("click", () => {
+    void (async () => {
+      await navigator.clipboard.writeText(SIDECAR_LAUNCH_CMD);
+      showFeedback("Copied launch command");
+    })();
+  });
+
+  el.btnReconnectSidecar.addEventListener("click", () => {
+    void (async () => {
+      el.btnReconnectSidecar.disabled = true;
+      el.btnReconnectSidecar.textContent = "Reconnecting...";
+      try {
+        const bgReq: BackgroundRequest = {
+          type: "configure_live_asr",
+          enabled: currentSettings.liveAsrEnabled && currentSettings.pinyinEnabled,
+          liveAudioFallback:
+            currentSettings.liveAsrEnabled &&
+            currentSettings.pinyinEnabled &&
+            currentSettings.liveAudioFallbackEnabled,
+          sidecarUrl: currentSettings.sidecarUrl
+        };
+        await webext.runtime.sendMessage(bgReq).catch(() => undefined);
+        await new Promise<void>((resolve) => {
+          window.setTimeout(resolve, 500);
+        });
+        const res = await sendToActiveTab({ type: "get_diagnostics" });
+        if (res.diagnostics) {
+          latestDiagnostics = res.diagnostics;
+        }
+        renderDiagnostics(el, latestDiagnostics, activeTabUrl);
+        showFeedback(latestDiagnostics?.liveAsr.connected ? "Connected!" : "Still offline");
+      } finally {
+        el.btnReconnectSidecar.disabled = false;
+        el.btnReconnectSidecar.textContent = "Reconnect";
+      }
+    })();
+  });
 
   for (const control of [
     el.toggleTheater,
@@ -434,7 +607,7 @@ async function initPopup(): Promise<void> {
       if (res.diagnostics) {
         latestDiagnostics = res.diagnostics;
       }
-      renderDiagnostics(el, latestDiagnostics);
+      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
       showFeedback(res.message || (res.ok ? "Clipped!" : "Clip failed"));
     })();
   });
@@ -446,7 +619,7 @@ async function initPopup(): Promise<void> {
       el.subStatus.textContent = "Searching native Chinese tracks...";
       const res = await sendToActiveTab({ type: "search_captions_now" });
       latestDiagnostics = res.diagnostics;
-      renderDiagnostics(el, latestDiagnostics);
+      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
       showFeedback(
         latestDiagnostics?.subtitles.pipelineStatus === "found" ? "Captions loaded" : "Search done"
       );
@@ -465,7 +638,7 @@ async function initPopup(): Promise<void> {
         candidateId
       });
       latestDiagnostics = res.diagnostics;
-      renderDiagnostics(el, latestDiagnostics);
+      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
       showFeedback("Switched track");
     })();
   });
@@ -490,7 +663,7 @@ async function initPopup(): Promise<void> {
       } else {
         showFeedback("Load failed");
       }
-      renderDiagnostics(el, latestDiagnostics);
+      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
       el.inputSrtFile.value = "";
     })();
   });
@@ -503,7 +676,7 @@ async function initPopup(): Promise<void> {
         currentSettings = latestDiagnostics.settings;
         applySettingsToInputs(el, currentSettings);
       }
-      renderDiagnostics(el, latestDiagnostics);
+      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
       showFeedback("Previewing 8s");
     })();
   });
@@ -512,7 +685,7 @@ async function initPopup(): Promise<void> {
     void (async () => {
       const res = await sendToActiveTab({ type: "clear_subtitle_file" });
       latestDiagnostics = res.diagnostics;
-      renderDiagnostics(el, latestDiagnostics);
+      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
       showFeedback("Cleared");
     })();
   });
@@ -521,7 +694,7 @@ async function initPopup(): Promise<void> {
     void (async () => {
       const res = await sendToActiveTab({ type: "recover_now" });
       latestDiagnostics = res.diagnostics;
-      renderDiagnostics(el, latestDiagnostics);
+      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
       showFeedback("Recovery nudged");
     })();
   });
@@ -530,7 +703,7 @@ async function initPopup(): Promise<void> {
     void (async () => {
       const res = await sendToActiveTab({ type: "next_episode" });
       latestDiagnostics = res.diagnostics;
-      renderDiagnostics(el, latestDiagnostics);
+      renderDiagnostics(el, latestDiagnostics, activeTabUrl);
       showFeedback("Switching episode");
     })();
   });

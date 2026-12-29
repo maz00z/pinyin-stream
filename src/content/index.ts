@@ -124,6 +124,18 @@ function parseCurrentUrl(): URL {
   return new URL(window.location.href);
 }
 
+function isOwnUiNode(node: Node): boolean {
+  const el = node instanceof Element ? node : node.parentElement;
+  if (!el) {
+    return false;
+  }
+  return (
+    el.closest("#kkx-sub-overlay") !== null ||
+    el.closest("#kkx-health-pill") !== null ||
+    el.closest(".kkx-toast-host") !== null
+  );
+}
+
 class PinyinStreamController {
   private adapter: SiteAdapter = resolveSiteAdapter(parseCurrentUrl());
   private settings: UserSettings = DEFAULT_SETTINGS;
@@ -156,6 +168,7 @@ class PinyinStreamController {
   private selectedCandidateId: string | null = null;
   private autoSearchedEpisodeKey: string | null = null;
   private liveAsrPort: WebExtPort | null = null;
+  private captionRenderRafId: number | null = null;
 
   public async start(): Promise<void> {
     this.settings = await loadSettings();
@@ -177,11 +190,25 @@ class PinyinStreamController {
     this.syncDomAndVideo();
     await this.syncLiveAsrBridge();
 
-    const observer = new MutationObserver(() => {
+    const observer = new MutationObserver((records) => {
+      const hasExternalMutation = records.some((record) => !isOwnUiNode(record.target));
+      if (!hasExternalMutation) {
+        return;
+      }
       this.syncDomAndVideo();
+      if (this.adapter.readDomCaption && this.captionRenderRafId === null) {
+        this.captionRenderRafId = window.requestAnimationFrame(() => {
+          this.captionRenderRafId = null;
+          this.renderSubtitles();
+        });
+      }
     });
     if (document.body) {
-      observer.observe(document.body, { childList: true, subtree: true });
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true
+      });
     }
 
     window.setInterval(() => {
@@ -536,7 +563,10 @@ class PinyinStreamController {
       const url = parseCurrentUrl();
       const showTitle = this.adapter.extractTitle(document, url) || document.title || "Untitled";
       const epInfo = this.adapter.extractEpisodeInfo(document, url);
-      const videoUrl = video.currentSrc || video.src || window.location.href;
+      const resolvedUrl = this.adapter.resolveLookaheadUrl
+        ? this.adapter.resolveLookaheadUrl(document, video, url)
+        : null;
+      const videoUrl = resolvedUrl ?? (video.currentSrc || video.src || window.location.href);
 
       const req: BackgroundRequest = {
         type: "save_clip",
@@ -647,7 +677,11 @@ class PinyinStreamController {
       this.settings.liveAsrEnabled,
       this.settings.liveAudioFallbackEnabled
     );
-    if (status.activeSource === "native_zh_track" || status.customCuesCount > 0) {
+    if (
+      status.activeSource === "native_zh_track" ||
+      status.activeSource === "dom_caption" ||
+      status.customCuesCount > 0
+    ) {
       this.autoSearchedEpisodeKey = episodeKey;
       return;
     }
@@ -897,6 +931,11 @@ class PinyinStreamController {
       this.boundVideo !== null
         ? this.adapter.findOverlayHost(document, this.boundVideo)
         : null;
+    const domZh = this.adapter.readDomCaption?.(document) ?? null;
+    this.adapter.setNativeCaptionsHidden?.(
+      document,
+      this.settings.pinyinEnabled && domZh !== null
+    );
     this.subtitles.render(
       document,
       this.boundVideo,
@@ -909,7 +948,8 @@ class PinyinStreamController {
         liveAudioFallbackEnabled: this.settings.liveAudioFallbackEnabled,
         hoverPauseEnabled: this.settings.hoverPauseEnabled,
         hoverDictEnabled: this.settings.hoverDictEnabled,
-        karaokeEnabled: this.settings.karaokeEnabled
+        karaokeEnabled: this.settings.karaokeEnabled,
+        domZhCaption: domZh
       },
       host
     );
@@ -938,6 +978,9 @@ class PinyinStreamController {
     } else if (status.activeSource === "native_zh_track") {
       tone = "ok";
       label = "Site Chinese track active";
+    } else if (status.activeSource === "dom_caption") {
+      tone = "ok";
+      label = "Netflix / YouTube Chinese captions • 0ms";
     } else if (!this.settings.liveAsrEnabled) {
       tone = "idle";
       label = "VOD Lookahead paused";
@@ -998,6 +1041,7 @@ class PinyinStreamController {
   }
 
   private onRouteChanged(newUrl: string): void {
+    this.adapter.setNativeCaptionsHidden?.(document, false);
     this.lastUrl = newUrl;
     this.adapter = resolveSiteAdapter(parseCurrentUrl());
     this.cancelNextCountdown();
@@ -1113,8 +1157,13 @@ class PinyinStreamController {
     if (!this.settings.liveAsrEnabled || !this.settings.pinyinEnabled) {
       return;
     }
-    const videoUrl = video.currentSrc || video.src;
-    if (!videoUrl.startsWith("http://") && !videoUrl.startsWith("https://")) {
+    const resolvedUrl = this.adapter.resolveLookaheadUrl
+      ? this.adapter.resolveLookaheadUrl(document, video, parseCurrentUrl())
+      : video.currentSrc || video.src;
+    if (
+      resolvedUrl === null ||
+      (!resolvedUrl.startsWith("http://") && !resolvedUrl.startsWith("https://"))
+    ) {
       return;
     }
     const now = Date.now();
@@ -1125,7 +1174,7 @@ class PinyinStreamController {
     const req: BackgroundRequest = {
       type: "sync_playback",
       episodeKey: buildEpisodeKey(window.location.href),
-      videoUrl,
+      videoUrl: resolvedUrl,
       currentTime: Number.isFinite(video.currentTime) ? Math.max(0, video.currentTime) : 0,
       duration: Number.isFinite(video.duration) ? Math.max(0, video.duration) : 0,
       pageOrigin: window.location.origin,

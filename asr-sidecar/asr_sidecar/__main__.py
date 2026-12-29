@@ -5,6 +5,7 @@ import asyncio
 from pathlib import Path
 from typing import cast
 
+from .doctor import format_doctor_report, run_doctor
 from .engine import LiveModeChoice
 from .models import ensure_models, ensure_streaming_models
 from .server import AsrWebSocketServer
@@ -15,8 +16,26 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Local Windows WASAPI loopback + Mandarin ASR HTTP/WS sidecar"
     )
+    parser.add_argument(
+        "command",
+        nargs="?",
+        choices=["doctor"],
+        default=None,
+        help="Optional subcommand ('doctor' runs environment diagnostics and exits)",
+    )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument(
+        "--anki-url",
+        default="http://127.0.0.1:8765",
+        help="AnkiConnect HTTP endpoint (default: http://127.0.0.1:8765)",
+    )
+    parser.add_argument(
+        "--doctor",
+        action="store_true",
+        default=False,
+        help="Run environment diagnostics and exit",
+    )
     parser.add_argument(
         "--engine",
         choices=["sensevoice", "whisper-cuda"],
@@ -51,6 +70,15 @@ def main() -> None:
         help="Download and verify required ASR + Silero VAD models, then exit",
     )
     args = parser.parse_args()
+
+    if args.command == "doctor" or args.doctor:
+        report = run_doctor(
+            models_root=args.models_dir,
+            port=args.port,
+            anki_url=str(args.anki_url),
+        )
+        print(format_doctor_report(report), flush=True)
+        return
 
     engine_choice = cast(EngineChoice, args.engine)
     live_mode = cast(LiveModeChoice, args.live_mode)

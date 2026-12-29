@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   GenericSiteAdapter,
   KisskhSiteAdapter,
+  NetflixSiteAdapter,
+  YouTubeSiteAdapter,
   resolveSiteAdapter
 } from "../src/content/adapters";
 
@@ -37,13 +39,15 @@ const KISSKH_HTML = `
 `;
 
 describe("SiteAdapter resolution and implementations", () => {
-  it("routes Kisskh domains to KisskhSiteAdapter and other sites to GenericSiteAdapter", () => {
+  it("routes Kisskh, YouTube, Netflix, and generic sites to the right SiteAdapter", () => {
     expect(resolveSiteAdapter(new URL("https://kisskh.co/Drama/Show/Episode-1")).id).toBe("kisskh");
     expect(resolveSiteAdapter(new URL("https://www.kisskh.ovh/Drama/Show")).id).toBe("kisskh");
     expect(resolveSiteAdapter(new URL("https://kisskh.do/")).id).toBe("kisskh");
     expect(resolveSiteAdapter(new URL("https://kisskh.la/")).id).toBe("kisskh");
     expect(resolveSiteAdapter(new URL("https://kisskh.me/")).id).toBe("kisskh");
-    expect(resolveSiteAdapter(new URL("https://www.youtube.com/watch?v=abc")).id).toBe("generic");
+    expect(resolveSiteAdapter(new URL("https://www.youtube.com/watch?v=abc")).id).toBe("youtube");
+    expect(resolveSiteAdapter(new URL("https://youtu.be/abc123")).id).toBe("youtube");
+    expect(resolveSiteAdapter(new URL("https://www.netflix.com/watch/81234567")).id).toBe("netflix");
     expect(resolveSiteAdapter(new URL("https://www.bilibili.com/video/BV1xx411c7mD")).id).toBe("generic");
     expect(resolveSiteAdapter(new URL("http://localhost:8096/web/index.html")).id).toBe("generic");
   });
@@ -75,7 +79,7 @@ describe("SiteAdapter resolution and implementations", () => {
     expect(clickSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("GenericSiteAdapter handles YouTube metadata and #movie_player host", () => {
+  it("YouTubeSiteAdapter resolves blob watch/shorts URLs, reads Chinese DOM captions, and toggles caption hiding", () => {
     const dom = new JSDOM(`
       <!DOCTYPE html>
       <html>
@@ -85,6 +89,12 @@ describe("SiteAdapter resolution and implementations", () => {
             <div class="html5-video-container">
               <video class="html5-main-video"></video>
             </div>
+            <div class="ytp-caption-window-container">
+              <span class="caption-visual-line">
+                <span class="ytp-caption-segment">今天天气</span>
+                <span class="ytp-caption-segment">真不错</span>
+              </span>
+            </div>
           </div>
           <ytd-watch-metadata>
             <h1><yt-formatted-string>北京咖啡馆日常 EP 3</yt-formatted-string></h1>
@@ -93,8 +103,12 @@ describe("SiteAdapter resolution and implementations", () => {
       </html>
     `);
     const { document } = dom.window;
-    const url = new URL("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-    const adapter = new GenericSiteAdapter();
+    const watchUrl = new URL("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s");
+    const shortsUrl = new URL("https://www.youtube.com/shorts/abcXYZ123?feature=share");
+    const adapter = new YouTubeSiteAdapter();
+
+    expect(adapter.matches(watchUrl)).toBe(true);
+    expect(adapter.matches(new URL("https://youtu.be/dQw4w9WgXcQ"))).toBe(true);
 
     const video = adapter.findVideo(document);
     expect(video?.classList.contains("html5-main-video")).toBe(true);
@@ -102,12 +116,117 @@ describe("SiteAdapter resolution and implementations", () => {
     const host = adapter.findOverlayHost(document, video!);
     expect(host?.id).toBe("movie_player");
     expect(host?.classList.contains("kkx-overlay-host")).toBe(true);
-    expect(adapter.extractTitle(document, url)).toBe("北京咖啡馆日常 EP 3");
-    expect(adapter.extractEpisodeInfo(document, url)).toEqual({
+    expect(adapter.extractTitle(document, watchUrl)).toBe("北京咖啡馆日常 EP 3");
+    expect(adapter.extractEpisodeInfo(document, watchUrl)).toEqual({
       current: 3,
       next: null,
       total: 0
     });
+
+    Object.defineProperty(video!, "currentSrc", {
+      value: "blob:https://www.youtube.com/550e8400-e29b",
+      configurable: true
+    });
+    expect(adapter.resolveLookaheadUrl(document, video!, watchUrl)).toBe(
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    );
+    expect(adapter.resolveLookaheadUrl(document, video!, shortsUrl)).toBe(
+      "https://www.youtube.com/shorts/abcXYZ123"
+    );
+
+    Object.defineProperty(video!, "currentSrc", {
+      value: "https://rr1---sn-example.googlevideo.com/videoplayback",
+      configurable: true
+    });
+    expect(adapter.resolveLookaheadUrl(document, video!, watchUrl)).toBe(
+      "https://rr1---sn-example.googlevideo.com/videoplayback"
+    );
+
+    expect(adapter.readDomCaption(document)).toBe("今天天气 真不错");
+
+    adapter.setNativeCaptionsHidden(document, true);
+    expect(document.documentElement.classList.contains("kkx-hide-yt-captions")).toBe(true);
+    adapter.setNativeCaptionsHidden(document, false);
+    expect(document.documentElement.classList.contains("kkx-hide-yt-captions")).toBe(false);
+
+    const segments = document.querySelectorAll(".ytp-caption-segment");
+    segments.forEach((seg) => {
+      seg.textContent = "English only caption";
+    });
+    expect(adapter.readDomCaption(document)).toBeNull();
+  });
+
+  it("NetflixSiteAdapter reads Chinese timedtext captions, ignores English, hides native captions, and blocks lookahead", () => {
+    const dom = new JSDOM(`
+      <!DOCTYPE html>
+      <html>
+        <head><title>Hidden Love - Netflix</title></head>
+        <body>
+          <div class="watch-video">
+            <div class="watch-video--player-view">
+              <video></video>
+              <div data-uia="video-title"><h4>偷偷藏不住</h4><span>E7</span><span>悄悄喜欢</span></div>
+              <div class="player-timedtext">
+                <div class="player-timedtext-text-container">
+                  <span><span>你今天怎么来这么早？</span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </body>
+      </html>
+    `);
+    const { document } = dom.window;
+    const url = new URL("https://www.netflix.com/watch/81687312");
+    const adapter = new NetflixSiteAdapter();
+
+    expect(adapter.matches(url)).toBe(true);
+    const video = adapter.findVideo(document);
+    expect(video).not.toBeNull();
+    const host = adapter.findOverlayHost(document, video!);
+    expect(host?.classList.contains("watch-video--player-view")).toBe(true);
+    expect(adapter.extractTitle(document, url)).toBe("偷偷藏不住");
+    expect(adapter.extractEpisodeInfo(document, url).current).toBe(7);
+
+    Object.defineProperty(video!, "currentSrc", {
+      value: "blob:https://www.netflix.com/drm-stream",
+      configurable: true
+    });
+    expect(adapter.resolveLookaheadUrl(document, video!, url)).toBeNull();
+
+    expect(adapter.readDomCaption(document)).toBe("你今天怎么来这么早？");
+
+    adapter.setNativeCaptionsHidden(document, true);
+    expect(document.documentElement.classList.contains("kkx-hide-netflix-captions")).toBe(true);
+    adapter.setNativeCaptionsHidden(document, false);
+    expect(document.documentElement.classList.contains("kkx-hide-netflix-captions")).toBe(false);
+
+    const span = document.querySelector(".player-timedtext-text-container span span");
+    if (span) {
+      span.textContent = "Why are you here so early?";
+    }
+    expect(adapter.readDomCaption(document)).toBeNull();
+  });
+
+  it("GenericSiteAdapter resolves blob lookahead URLs for Bilibili, Vimeo, and Twitch VODs", () => {
+    const dom = new JSDOM(`<!DOCTYPE html><html><body><video></video></body></html>`);
+    const { document } = dom.window;
+    const video = document.querySelector("video")!;
+    Object.defineProperty(video, "currentSrc", {
+      value: "blob:https://www.bilibili.com/stream-1",
+      configurable: true
+    });
+    const adapter = new GenericSiteAdapter();
+
+    const biliUrl = new URL("https://www.bilibili.com/video/BV1xx411c7mD");
+    const vimeoUrl = new URL("https://vimeo.com/123456789");
+    const twitchVodUrl = new URL("https://www.twitch.tv/videos/987654321");
+    const twitchLiveUrl = new URL("https://www.twitch.tv/some_live_channel");
+
+    expect(adapter.resolveLookaheadUrl(document, video, biliUrl)).toBe(biliUrl.href);
+    expect(adapter.resolveLookaheadUrl(document, video, vimeoUrl)).toBe(vimeoUrl.href);
+    expect(adapter.resolveLookaheadUrl(document, video, twitchVodUrl)).toBe(twitchVodUrl.href);
+    expect(adapter.resolveLookaheadUrl(document, video, twitchLiveUrl)).toBeNull();
   });
 
   it("GenericSiteAdapter handles Bilibili video area and title", () => {

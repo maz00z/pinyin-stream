@@ -1,33 +1,12 @@
 import { extractEpisodeNumberFromUrl } from "../../core/episodes";
+import {
+  ensureRelativePosition,
+  extractEpisodeFromText,
+  hostnameMatches,
+  isHttpUrl,
+  readFirstNonEmptyText
+} from "./helpers";
 import type { EpisodeInfo, SiteAdapter } from "./types";
-
-function hostnameMatches(hostname: string, domain: string): boolean {
-  const lower = hostname.toLowerCase();
-  return lower === domain || lower.endsWith(`.${domain}`);
-}
-
-function readFirstNonEmptyText(doc: Document, selectors: readonly string[]): string {
-  for (const selector of selectors) {
-    const el = doc.querySelector<HTMLElement>(selector);
-    const text = el?.textContent?.trim() ?? "";
-    if (text.length > 0) {
-      return text;
-    }
-  }
-  return "";
-}
-
-function ensureRelativePosition(doc: Document, host: HTMLElement): HTMLElement {
-  host.classList.add("kkx-overlay-host");
-  const computedPosition = doc.defaultView?.getComputedStyle(host).position ?? "";
-  if (
-    host.style.position.length === 0 &&
-    (computedPosition.length === 0 || computedPosition === "static")
-  ) {
-    host.style.position = "relative";
-  }
-  return host;
-}
 
 function scoreVideoElement(video: HTMLVideoElement): number {
   let score = 0;
@@ -46,24 +25,6 @@ function scoreVideoElement(video: HTMLVideoElement): number {
     score += Math.min(1000, Math.round(area / 1000));
   }
   return score;
-}
-
-function extractEpisodeFromText(text: string): number | null {
-  const patterns = [
-    /\b(?:ep|episode)\.?\s*(\d+(?:\.\d+)?)\b/i,
-    /\bs\d{1,2}\s*e(\d+(?:\.\d+)?)\b/i,
-    /第\s*(\d+)\s*[集话話期]/
-  ];
-  for (const pattern of patterns) {
-    const match = pattern.exec(text);
-    if (match?.[1] !== undefined) {
-      const num = Number(match[1]);
-      if (Number.isFinite(num) && num > 0) {
-        return num;
-      }
-    }
-  }
-  return null;
 }
 
 export class GenericSiteAdapter implements SiteAdapter {
@@ -205,5 +166,27 @@ export class GenericSiteAdapter implements SiteAdapter {
       next: null,
       total: 0
     };
+  }
+
+  public resolveLookaheadUrl(
+    _doc: Document,
+    video: HTMLVideoElement,
+    url: URL
+  ): string | null {
+    const src = video.currentSrc || video.src;
+    if (isHttpUrl(src)) {
+      return src;
+    }
+    if (!src.startsWith("blob:")) {
+      return null;
+    }
+    if (
+      hostnameMatches(url.hostname, "bilibili.com") ||
+      hostnameMatches(url.hostname, "vimeo.com") ||
+      (hostnameMatches(url.hostname, "twitch.tv") && url.pathname.startsWith("/videos/"))
+    ) {
+      return url.href;
+    }
+    return null;
   }
 }

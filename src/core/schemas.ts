@@ -476,6 +476,7 @@ export const DiagnosticsSnapshotSchema = z.object({
     activeSource: z.enum([
       "custom_srt",
       "native_zh_track",
+      "dom_caption",
       "lookahead",
       "live_asr",
       "preview",

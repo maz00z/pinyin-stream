@@ -17,6 +17,30 @@
       </div>
     </header>
 
+    <section class="callout-card" id="enable-site-card" hidden>
+      <div class="callout-title" id="enable-site-title">Enable on This Site</div>
+      <p class="callout-hint" id="enable-site-hint">
+        Grant one-time permission to overlay Mandarin Pinyin &amp; hover dictionary on this page.
+      </p>
+      <button type="button" class="btn btn-primary btn-full" id="btn-enable-site">
+        Enable on This Site
+      </button>
+    </section>
+
+    <section class="callout-card callout-card-warn" id="sidecar-setup-card" hidden>
+      <div class="callout-title">Local ASR Sidecar Offline</div>
+      <p class="callout-hint">
+        Run once in a terminal for 0ms Mandarin ASR + offline CC-CEDICT dictionary:
+      </p>
+      <code class="callout-code">uvx --from "git+https://github.com/maz00z/pinyin-stream#subdirectory=asr-sidecar" pinyin-stream</code>
+      <div class="callout-actions">
+        <button type="button" class="mini-btn mini-btn-accent" id="btn-copy-launch-cmd">
+          Copy 1-Line Launch Command
+        </button>
+        <button type="button" class="mini-btn" id="btn-reconnect-sidecar">Reconnect</button>
+      </div>
+    </section>
+
     <section class="metrics" id="metrics-panel" hidden>
       <div class="metric">
         <span class="metric-label">Episode</span>

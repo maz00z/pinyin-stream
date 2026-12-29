@@ -50,6 +50,67 @@ h1 {
   color: #9ca3af;
 }
 
+.callout-card[hidden] {
+  display: none !important;
+}
+
+.callout-card {
+  margin: 10px 16px 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 107, 53, 0.1);
+  border: 1px solid rgba(255, 107, 53, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.callout-card-warn {
+  background: rgba(245, 158, 11, 0.08);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.callout-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f9fafb;
+}
+
+.callout-hint {
+  margin: 0;
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.35;
+}
+
+.callout-code {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(10, 12, 18, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #fde68a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.35;
+  word-break: break-all;
+  user-select: all;
+}
+
+.callout-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.callout-actions .mini-btn-accent {
+  flex: 1;
+}
+
+.btn-full {
+  width: 100%;
+}
+
 .metrics {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
