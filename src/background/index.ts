@@ -151,9 +151,18 @@ addAsyncMessageListener<BackgroundResponse>(
               currentTime: request.currentTime,
               duration: request.duration,
               pageOrigin: request.pageOrigin,
-              glossary: request.glossary
+              glossary: request.glossary,
+              language: request.language
             });
             return { ok: true, liveAsrState: liveAsrBridge.getState() };
+          }
+          case "tab_audio_control": {
+            liveAsrBridge.sendTabAudioControl(request.active, request.language);
+            return { ok: true, liveAsrState: liveAsrBridge.getState() };
+          }
+          case "tab_audio_pcm": {
+            liveAsrBridge.sendTabAudioPcmBase64(request.pcmBase64);
+            return { ok: true };
           }
           case "lookup_dict": {
             return handleLookupDict(request.text);

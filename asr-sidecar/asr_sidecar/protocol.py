@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .languages import LanguageCode
+
 CJK_PATTERN = re.compile(r"[\u4e00-\u9fff]")
 SENSEVOICE_TAG_PATTERN = re.compile(r"<\|[^|]+\|>")
 
@@ -81,6 +83,14 @@ class SyncPlaybackCommand(BaseModel):
     duration: float = Field(ge=0.0)
     page_origin: str = "https://kisskh.co"
     glossary: str = ""
+    language: LanguageCode = "zh"
+
+
+class TabAudioControlCommand(BaseModel):
+    type: Literal["tab_audio_control"]
+    active: bool
+    language: LanguageCode = "zh"
+    sample_rate: int = Field(default=16000, ge=8000, le=48000)
 
 
 class SetLiveAudioCommand(BaseModel):

@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PinyinStream — Local-First 0ms AI Mandarin Video Immersion</title>
+  <meta name="description" content="Turn YouTube, Netflix, Bilibili, Plex, and any HTML5 video into a 0ms-lag local Mandarin immersion studio. Tone-colored Pinyin, offline CC-CEDICT hover dictionary, karaoke spotlight, and 1-key Anki scene clipping. 100% open-source, $0 API cost." />
+  <style>
+    :root {
+      --bg: #06080f;
+      --surface: rgba(15, 23, 42, 0.72);
+      --surface-solid: #0d1322;
+      --border: rgba(255, 255, 255, 0.11);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #ff6b35;
+      --accent-soft: rgba(255, 107, 53, 0.16);
+      --green: #34d399;
+      --blue: #60a5fa;
+      --amber: #fbbf24;
+      --red: #ff6b6b;
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background:
+        radial-gradient(circle at 18% 8%, rgba(255, 107, 53, 0.14), transparent 36%),
+        radial-gradient(circle at 82% 12%, rgba(56, 189, 248, 0.14), transparent 38%),
+        radial-gradient(circle at 50% 90%, rgba(52, 211, 153, 0.1), transparent 44%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", "Microsoft YaHei", sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .container {
+      width: min(1120px, 92vw);
+      margin: 0 auto;
+    }
+
+    /* Nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(12px);
+      background: rgba(6, 8, 15, 0.78);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 19px;
+      letter-spacing: -0.02em;
+    }
+    .brand-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 12px var(--green);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-cta {
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border);
+      color: var(--text) !important;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    .nav-cta:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 72px 0 48px;
+      text-align: center;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 16px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      color: #a7f3d0;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 22px;
+    }
+    h1 {
+      font-size: clamp(38px, 6vw, 68px);
+      font-weight: 850;
+      letter-spacing: -0.035em;
+      line-height: 1.07;
+      margin-bottom: 20px;
+      background: linear-gradient(135deg, #ffffff 18%, #e2e8f0 58%, #93c5fd 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-sub {
+      font-size: clamp(17px, 2.2vw, 21px);
+      color: var(--muted);
+      max-width: 740px;
+      margin: 0 auto 30px;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 13px 22px;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: transform 140ms ease, background 140ms ease, border-color 140ms ease;
+    }
+    .btn:hover {
+      transform: translateY(-1px);
+      background: rgba(30, 41, 59, 0.9);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #ff6b35, #f97316);
+      border-color: rgba(255, 160, 120, 0.5);
+      color: #ffffff;
+      box-shadow: 0 10px 28px rgba(255, 107, 53, 0.32);
+    }
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #ff7a49, #fb923c);
+    }
+
+    .cmd-box {
+      max-width: 960px;
+      margin: 0 auto 38px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: rgba(11, 16, 29, 0.92);
+      border: 1px solid rgba(96, 165, 250, 0.32);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+      text-align: left;
+    }
+    .cmd-code {
+      font-family: "Cascadia Code", "Fira Code", Consolas, monospace;
+      font-size: 13px;
+      color: #93c5fd;
+      overflow-x: auto;
+      white-space: nowrap;
+      scrollbar-width: none;
+    }
+    .cmd-code::-webkit-scrollbar { display: none; }
+    .copy-btn {
+      flex-shrink: 0;
+      padding: 7px 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(96, 165, 250, 0.45);
+      background: rgba(59, 130, 246, 0.16);
+      color: #dbeafe;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(59, 130, 246, 0.3); }
+
+    .demo-frame {
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 32px 96px rgba(0, 0, 0, 0.72);
+      background: #0a0e19;
+      max-width: 980px;
+      margin: 0 auto;
+    }
+    .demo-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    /* Sections */
+    section { padding: 64px 0; }
+    .section-kicker {
+      color: var(--blue);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    h2 {
+      font-size: clamp(26px, 3.6vw, 38px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      margin-bottom: 14px;
+    }
+    .section-desc {
+      color: var(--muted);
+      font-size: 16.5px;
+      max-width: 680px;
+      margin-bottom: 32px;
+    }
+
+    /* Interactive Sandbox */
+    .playground {
+      padding: 28px;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      text-align: center;
+    }
+    .pg-hint {
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 18px;
+    }
+    .pg-box {
+      position: relative;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 14px 26px;
+      border-radius: 12px;
+      background: rgba(8, 10, 16, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .pg-zh {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+    }
+    .pg-word {
+      display: inline-flex;
+      gap: 4px;
+      padding: 3px 6px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 120ms ease;
+    }
+    .pg-word:hover, .pg-word.active {
+      background: rgba(255, 107, 53, 0.25);
+      box-shadow: inset 0 -2px 0 #ff8c42;
+    }
+    .pg-char {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .pg-py { font-size: 14px; font-weight: 700; }
+    .pg-hz { font-size: 28px; font-weight: 700; line-height: 1.15; }
+    .t1 { color: var(--red); }
+    .t2 { color: var(--amber); }
+    .t3 { color: var(--green); }
+    .t4 { color: var(--blue); }
+    .t5 { color: #cbd5e1; }
+    .pg-en {
+      font-size: 15px;
+      color: #cbd5e1;
+      filter: blur(5px);
+      transition: filter 150ms ease;
+      cursor: pointer;
+    }
+    .pg-en:hover { filter: blur(0); }
+    .pg-dict {
+      margin-top: 16px;
+      min-height: 58px;
+      padding: 12px 18px;
+      border-radius: 10px;
+      background: rgba(12, 16, 28, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 14.5px;
+      text-align: left;
+    }
+    .pg-badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(255, 107, 53, 0.45);
+      color: #fdba74;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    /* Feature Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      padding: 24px;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .card h3 {
+      font-size: 18px;
+      font-weight: 750;
+      margin-bottom: 8px;
+    }
+    .card p {
+      font-size: 14.5px;
+      color: var(--muted);
+    }
+
+    /* Compatibility Table */
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14.5px;
+    }
+    th, td {
+      padding: 14px 18px;
+      text-align: left;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    th {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      background: rgba(15, 23, 42, 0.65);
+    }
+    tr:last-child td { border-bottom: none; }
+    .pill-ok {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.4);
+      color: #6ee7b7;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .pill-beta {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(96, 165, 250, 0.14);
+      border: 1px solid rgba(96, 165, 250, 0.4);
+      color: #93c5fd;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    /* Steps */
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 18px;
+    }
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(255, 107, 53, 0.5);
+      color: #fdba74;
+      font-size: 14px;
+      font-weight: 800;
+      margin-bottom: 12px;
+    }
+
+    footer {
+      padding: 40px 0 56px;
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+      font-size: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    footer a:hover { color: var(--text); }
+
+    @media (max-width: 720px) {
+      .nav-links { display: none; }
+      .cmd-box { flex-direction: column; align-items: stretch; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a href="#" class="brand"><span class="brand-dot"></span> PinyinStream</a>
+      <nav class="nav-links">
+        <a href="#try">Interactive Preview</a>
+        <a href="#platforms">Platforms</a>
+        <a href="#install">60s Setup</a>
+        <a href="#languages">CJK Roadmap</a>
+        <a href="https://github.com/maz00z/pinyin-stream" class="nav-cta">GitHub Repo</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="eyebrow">Open Source • MIT License • 100% Local ($0 API Cost)</div>
+        <h1>Zero-Lag AI Mandarin<br />On Any Video.</h1>
+        <p class="hero-sub">
+          Turn YouTube, Netflix, Bilibili, Plex, and local HTML5 videos into a 0ms-lag Mandarin immersion studio — even when no Chinese subtitles exist.
+        </p>
+
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/maz00z/pinyin-stream/releases/latest">Download Extension (Firefox &amp; Chrome)</a>
+          <a class="btn" href="https://github.com/maz00z/pinyin-stream">Star on GitHub</a>
+          <a class="btn" href="#install">60-Second Setup</a>
+        </div>
+
+        <div class="cmd-box">
+          <code class="cmd-code" id="launch-cmd">uvx --from "git+https://github.com/maz00z/pinyin-stream#subdirectory=asr-sidecar" pinyin-stream</code>
+          <button type="button" class="copy-btn" id="copy-cmd-btn">Copy 1-Line Launch</button>
+        </div>
+
+        <div class="demo-frame">
+          <img src="assets/demo.gif" alt="PinyinStream demo showing 0ms VOD lookahead, tone-colored Pinyin karaoke, hover-to-pause offline CC-CEDICT dictionary, and 1-key Anki scene clipping" />
+        </div>
+      </div>
+    </section>
+
+    <section id="try">
+      <div class="container">
+        <div class="section-kicker">Try The Overlay</div>
+        <h2>Hover any word. Peek blurred English.</h2>
+        <p class="section-desc">
+          PinyinStream splits speech into learner-sized 6–12 character clauses, color-codes all five tones, and auto-pauses when you hover a word for offline CC-CEDICT definitions.
+        </p>
+
+        <div class="playground">
+          <div class="pg-hint">Hover a Mandarin word below to preview the offline CC-CEDICT card (hover English to unblur):</div>
+          <div class="pg-box">
+            <div class="pg-zh" id="pg-zh">
+              <span class="pg-word" data-word="我" data-py="wǒ" data-hsk="HSK 1" data-def="I; me; my">
+                <span class="pg-char"><span class="pg-py t3">wǒ</span><span class="pg-hz t3">我</span></span>
+              </span>
+              <span class="pg-word" data-word="今天" data-py="jīn tiān" data-hsk="HSK 1" data-def="today; at the present">
+                <span class="pg-char"><span class="pg-py t1">jīn</span><span class="pg-hz t1">今</span></span>
+                <span class="pg-char"><span class="pg-py t1">tiān</span><span class="pg-hz t1">天</span></span>
+              </span>
+              <span class="pg-word" data-word="没时间" data-py="méi shí jiān" data-hsk="HSK 2" data-def="to have no time; too busy">
+                <span class="pg-char"><span class="pg-py t2">méi</span><span class="pg-hz t2">没</span></span>
+                <span class="pg-char"><span class="pg-py t2">shí</span><span class="pg-hz t2">时</span></span>
+                <span class="pg-char"><span class="pg-py t1">jiān</span><span class="pg-hz t1">间</span></span>
+              </span>
+              <span class="pg-word" data-word="喝" data-py="hē" data-hsk="HSK 1" data-def="to drink">
+                <span class="pg-char"><span class="pg-py t1">hē</span><span class="pg-hz t1">喝</span></span>
+              </span>
+              <span class="pg-word active" data-word="手冲" data-py="shǒu chōng" data-hsk="HSK 5" data-def="pour-over (coffee); hand-brewed">
+                <span class="pg-char"><span class="pg-py t3">shǒu</span><span class="pg-hz t3">手</span></span>
+                <span class="pg-char"><span class="pg-py t1">chōng</span><span class="pg-hz t1">冲</span></span>
+              </span>
+              <span class="pg-word" data-word="咖啡" data-py="kā fēi" data-hsk="HSK 2" data-def="coffee">
+                <span class="pg-char"><span class="pg-py t1">kā</span><span class="pg-hz t1">咖</span></span>
+                <span class="pg-char"><span class="pg-py t1">fēi</span><span class="pg-hz t1">啡</span></span>
+              </span>
+            </div>
+            <div class="pg-en" title="Hover to peek blurred English">I don't have time to drink pour-over coffee today.</div>
+          </div>
+          <div>
+            <div class="pg-dict" id="pg-dict">
+              <strong id="pg-d-word" style="font-size: 20px;">手冲</strong>
+              <span id="pg-d-py" style="color: #93c5fd; font-weight: 700;">shǒu chōng</span>
+              <span class="pg-badge" id="pg-d-hsk">HSK 5</span>
+              <span id="pg-d-def" style="color: #e2e8f0;">pour-over (coffee); hand-brewed</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="container">
+        <div class="section-kicker">Why PinyinStream</div>
+        <h2>Built for real immersion, not cloud subscriptions.</h2>
+        <div class="grid">
+          <div class="card">
+            <h3>0ms VOD Lookahead ASR</h3>
+            <p>Pre-transcribes audio up to 120 seconds ahead of your playhead using local SenseVoiceSmall-int8 (or optional CUDA faster-whisper) so captions appear in exact sync with zero lag.</p>
+          </div>
+          <div class="card">
+            <h3>CTC Single-Clause Chunking</h3>
+            <p>Uses per-character CTC timestamps to slice rapid drama speech into 6–12 Hanzi clauses with syllable-level Karaoke spotlight — never walls of text.</p>
+          </div>
+          <div class="card">
+            <h3>121k Offline CC-CEDICT</h3>
+            <p>Hover any character to auto-pause playback and inspect multi-character dictionary entries, tones, traditional forms, and HSK levels locally with 0ms latency.</p>
+          </div>
+          <div class="card">
+            <h3>1-Key Anki Scene Clipper (S)</h3>
+            <p>Press S mid-episode to slice the exact native actor .mp3 clip, capture the frame, save to your local SQLite Drama Vault, and export directly to AnkiConnect.</p>
+          </div>
+          <div class="card">
+            <h3>Zero ffmpeg Install</h3>
+            <p>Automatically bundles imageio-ffmpeg and yt-dlp inside the uvx sidecar across Windows, macOS, and Linux. Run one command and start watching.</p>
+          </div>
+          <div class="card">
+            <h3>Cross-Device LAN / Tailscale</h3>
+            <p>Run the sidecar on your desktop GPU and point your laptop's extension popup to your private LAN or Tailscale IP — zero models needed on thin laptops.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="platforms">
+      <div class="container">
+        <div class="section-kicker">Universal Coverage</div>
+        <h2>Streaming Compatibility Matrix</h2>
+        <p class="section-desc">
+          Honest, least-privilege coverage across major streaming sites — plus a 1-click "Enable on This Site" button for any HTML5 video site on the web without <code>&lt;all_urls&gt;</code>.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Platform</th>
+                <th>Mode</th>
+                <th>Latency</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>YouTube</strong> (Videos &amp; Shorts)</td>
+                <td><span class="pill-ok">yt-dlp 0ms Lookahead</span></td>
+                <td>0ms</td>
+                <td>Works even on raw uncaptioned Mandarin vlogs/dramas + 0%-CPU native Chinese CC upgrade</td>
+              </tr>
+              <tr>
+                <td><strong>Netflix</strong> (C-Dramas &amp; Dubs)</td>
+                <td><span class="pill-ok">Native DOM Upgrade</span></td>
+                <td>0ms</td>
+                <td>DRM-respecting upgrade of Netflix Chinese subtitles with tone Pinyin, CC-CEDICT hover &amp; S clip</td>
+              </tr>
+              <tr>
+                <td><strong>Bilibili, Vimeo, Twitch VODs</strong></td>
+                <td><span class="pill-ok">yt-dlp 0ms Lookahead</span></td>
+                <td>0ms</td>
+                <td>Automatic blob URL handoff + disk-cached lookahead cues</td>
+              </tr>
+              <tr>
+                <td><strong>Kisskh, Plex, Jellyfin, Local MP4</strong></td>
+                <td><span class="pill-ok">Direct HTTP Lookahead</span></td>
+                <td>0ms</td>
+                <td>Direct ffmpeg range seek + Kisskh Theater Mode &amp; stall auto-recovery</td>
+              </tr>
+              <tr>
+                <td><strong>Disney+, Prime, Any HTML5 Site</strong></td>
+                <td><span class="pill-beta">1-Click Enable</span></td>
+                <td>0–250ms</td>
+                <td>Per-origin opt-in from popup + cross-platform browser-tab audio streaming fallback</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="container">
+        <div class="section-kicker">Quickstart</div>
+        <h2>Up and running in 60 seconds</h2>
+        <div class="steps">
+          <div class="card">
+            <div class="step-num">1</div>
+            <h3>Install <code>uv</code></h3>
+            <p>One-line Python runner for Windows, macOS, and Linux. No manual Python or <code>ffmpeg</code> setup required.</p>
+          </div>
+          <div class="card">
+            <div class="step-num">2</div>
+            <h3>Launch Local Sidecar</h3>
+            <p>Run the 1-line <code>uvx</code> command above. First launch auto-fetches SenseVoiceSmall-int8, Silero VAD, and CC-CEDICT (121,902 entries).</p>
+          </div>
+          <div class="card">
+            <div class="step-num">3</div>
+            <h3>Load Extension &amp; Play</h3>
+            <p>Download <code>pinyin-stream-firefox.xpi</code> or <code>pinyin-stream-chrome.zip</code> from Releases, open YouTube/Netflix/Bilibili, and press play.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="languages">
+      <div class="container">
+        <div class="section-kicker">Path C — Beyond Mandarin</div>
+        <h2>Built for CJK Expansion</h2>
+        <p class="section-desc">
+          Because SenseVoiceSmall natively transcribes Mandarin, Japanese, Korean, and Cantonese in the same ONNX model, PinyinStream v2.3+ introduces pluggable Language Packs — Mandarin full-featured today, Japanese / Korean / Cantonese Beta ASR + Karaoke ready to test now.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container" style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:14px;">
+      <span>PinyinStream — Open-Source Local Video Immersion (MIT License)</span>
+      <span style="display:flex; gap:20px;">
+        <a href="https://github.com/maz00z/pinyin-stream">GitHub</a>
+        <a href="https://github.com/maz00z/pinyin-stream/releases">Releases</a>
+        <a href="https://github.com/maz00z/pinyin-stream/discussions">Discussions</a>
+      </span>
+    </div>
+  </footer>
+
+  <script>
+    const copyBtn = document.getElementById("copy-cmd-btn");
+    const cmdText = document.getElementById("launch-cmd").textContent.trim();
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(cmdText);
+        copyBtn.textContent = "Copied!";
+        setTimeout(() => { copyBtn.textContent = "Copy 1-Line Launch"; }, 2000);
+      } catch {
+        copyBtn.textContent = "Select & Copy";
+      }
+    });
+
+    const words = document.querySelectorAll(".pg-word");
+    const dWord = document.getElementById("pg-d-word");
+    const dPy = document.getElementById("pg-d-py");
+    const dHsk = document.getElementById("pg-d-hsk");
+    const dDef = document.getElementById("pg-d-def");
+    for (const el of words) {
+      el.addEventListener("mouseenter", () => {
+        for (const w of words) w.classList.remove("active");
+        el.classList.add("active");
+        dWord.textContent = el.dataset.word || "";
+        dPy.textContent = el.dataset.py || "";
+        dHsk.textContent = el.dataset.hsk || "";
+        dDef.textContent = el.dataset.def || "";
+      });
+    }
+  </script>
+</body>
+</html>

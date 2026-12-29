@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from .clipper import SceneClipper
 from .dictionary import CedictDictionary
 from .engine import EngineConfig, LiveMandarinEngine, LiveModeChoice
+from .languages import list_language_packs
 from .lookahead import VodLookaheadEngine
 from .protocol import (
     CaptionEvent,
@@ -23,7 +24,9 @@ from .protocol import (
     SetLiveAudioCommand,
     StatusEvent,
     SyncPlaybackCommand,
+    TabAudioControlCommand,
 )
+from .tab_audio import TabAudioDecoder, TabAudioPipeline
 from .transcriber import EngineChoice
 
 CORS_HEADERS: dict[str, str] = {
@@ -67,6 +70,7 @@ class AsrWebSocketServer:
         clips_dir: Path | None = None,
         anki_url: str = "http://127.0.0.1:8765",
         auto_download_dict: bool = True,
+        tab_audio_decoder: TabAudioDecoder | None = None,
     ) -> None:
         self._host = host
         self._port = port
@@ -122,6 +126,12 @@ class AsrWebSocketServer:
             clips_dir=clips_dir or (models_root.parent / "clips"),
             anki_url=anki_url,
         )
+        self._tab_audio = TabAudioPipeline(
+            models_root=models_root,
+            on_caption=self._handle_tab_caption_threadsafe,
+            on_status=self._handle_status_threadsafe,
+            decoder=tab_audio_decoder,
+        )
 
     @property
     def host(self) -> str:
@@ -142,6 +152,10 @@ class AsrWebSocketServer:
     @property
     def live_audio_enabled(self) -> bool:
         return self._enable_live_audio
+
+    @property
+    def tab_audio(self) -> TabAudioPipeline:
+        return self._tab_audio
 
     async def set_live_audio(self, enabled: bool) -> None:
         async with self._live_audio_lock:
@@ -178,6 +192,13 @@ class AsrWebSocketServer:
 
     def _handle_caption_threadsafe(self, event: CaptionEvent) -> None:
         if not self._enable_live_audio:
+            return
+        self._seq += 1
+        self._last_caption = event
+        self._schedule_broadcast(event.model_dump_json())
+
+    def _handle_tab_caption_threadsafe(self, event: CaptionEvent) -> None:
+        if not self._tab_audio.is_active:
             return
         self._seq += 1
         self._last_caption = event
@@ -239,6 +260,16 @@ class AsrWebSocketServer:
                 "engine": self._engine_name,
                 "live_mode": self._live_mode,
                 "live_audio_enabled": self._enable_live_audio,
+                "tab_audio_active": self._tab_audio.is_active,
+            }
+        )
+
+    async def _handle_languages(self, _request: web.Request) -> web.Response:
+        packs = list_language_packs(self._dictionary.is_ready)
+        return web.json_response(
+            {
+                "ok": True,
+                "languages": [pack.model_dump() for pack in packs],
             }
         )
 
@@ -316,6 +347,18 @@ class AsrWebSocketServer:
             except ValidationError:
                 return
             await self.set_live_audio(live_cmd.enabled)
+        elif msg_type == "tab_audio_control":
+            try:
+                tab_cmd = TabAudioControlCommand.model_validate(data)
+            except ValidationError:
+                return
+            if tab_cmd.active:
+                self._tab_audio.start(
+                    language=tab_cmd.language,
+                    sample_rate=tab_cmd.sample_rate,
+                )
+            else:
+                await asyncio.to_thread(self._tab_audio.stop)
         elif msg_type == "save_clip":
             try:
                 clip_cmd = SaveClipWsCommand.model_validate(data)
@@ -345,6 +388,8 @@ class AsrWebSocketServer:
             )
 
     async def _handle_ws(self, request: web.Request) -> web.WebSocketResponse:
+        if self._loop is None or self._loop.is_closed():
+            self._loop = asyncio.get_running_loop()
         ws = web.WebSocketResponse(heartbeat=30.0)
         await ws.prepare(request)
         self._clients.add(ws)
@@ -358,18 +403,29 @@ class AsrWebSocketServer:
             async for msg in ws:
                 if msg.type == WSMsgType.TEXT:
                     await self._handle_ws_message(ws, str(msg.data))
+                elif msg.type == WSMsgType.BINARY:
+                    if isinstance(msg.data, (bytes, bytearray)):
+                        self._tab_audio.feed_pcm16(bytes(msg.data))
                 elif msg.type == WSMsgType.ERROR:
                     break
         finally:
             self._clients.discard(ws)
+            if not self._clients and self._tab_audio.is_active:
+                await asyncio.to_thread(self._tab_audio.stop)
             print(f"[asr-sidecar] WS client disconnected (total={len(self._clients)})", flush=True)
         return ws
 
+    async def _on_app_cleanup(self, _app: web.Application) -> None:
+        if self._tab_audio.is_active:
+            await asyncio.to_thread(self._tab_audio.stop)
+
     def build_app(self) -> web.Application:
         app = web.Application(middlewares=[_cors_middleware], client_max_size=12 * 1024 * 1024)
+        app.on_cleanup.append(self._on_app_cleanup)
         app.router.add_get("/", self._handle_root)
         app.router.add_get("/ws", self._handle_ws)
         app.router.add_get("/state", self._handle_state)
+        app.router.add_get("/languages", self._handle_languages)
         app.router.add_get("/dict", self._handle_dict)
         app.router.add_post("/clip", self._handle_post_clip)
         app.router.add_get("/clips", self._handle_get_clips)
@@ -408,6 +464,7 @@ class AsrWebSocketServer:
                 await client.close()
             self._clients.clear()
             await runner.cleanup()
+            self._tab_audio.stop()
             self._lookahead.stop()
             if self._live_audio_running:
                 self._engine.stop()

@@ -6,6 +6,7 @@ import io
 import json
 import socket
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from hypothesis import strategies as st
 import asr_sidecar.doctor as doctor_module
 import asr_sidecar.engine as engine_module
 import asr_sidecar.media as media_module
+import asr_sidecar.transcriber as transcriber_module
 from asr_sidecar.audio import pcm16_bytes_to_mono_16k
 from asr_sidecar.clipper import SceneClipper
 from asr_sidecar.dictionary import (
@@ -34,8 +36,15 @@ from asr_sidecar.glossary import (
     build_whisper_prompt,
     parse_glossary,
 )
+from asr_sidecar.languages import (
+    LanguageCode,
+    contains_target_script,
+    get_language_pack,
+    list_language_packs,
+)
 from asr_sidecar.lookahead import (
     BOUNDARY_OVERLAP_SEC,
+    VodLookaheadEngine,
     covered_until,
     merge_intervals,
     merge_timed_cues,
@@ -49,7 +58,7 @@ from asr_sidecar.media import (
     resolve_audio_stream,
     resolve_ffmpeg_binary,
 )
-from asr_sidecar.models import SENSEVOICE_DIR_NAME
+from asr_sidecar.models import SENSEVOICE_DIR_NAME, ModelPaths
 from asr_sidecar.native_host import (
     handle_native_command,
     read_native_message,
@@ -61,6 +70,7 @@ from asr_sidecar.protocol import (
     ClipRequest,
     StatusEvent,
     SyncPlaybackCommand,
+    TabAudioControlCommand,
     TimedCue,
     TimedTokenSpan,
     clean_sensevoice_text,
@@ -68,6 +78,8 @@ from asr_sidecar.protocol import (
 )
 from asr_sidecar.segmenter import HARD_MAX_HANZI, segment_utterance_to_learner_cues
 from asr_sidecar.server import AsrWebSocketServer
+from asr_sidecar.tab_audio import TabAudioPipeline
+from asr_sidecar.transcriber import SenseVoiceTranscriber
 
 _TINY_PNG_B64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0sQAAAAASUVORK5CYII="
@@ -1052,3 +1064,322 @@ def test_doctor_diagnostics_and_report_formatting(
     running_text = format_doctor_report(running_report)
     assert "already running" in running_text
     assert "SenseVoice=missing" in running_text
+
+
+def _make_sine_pcm16(duration_sec: float, sample_rate: int = 16_000, freq: float = 440.0) -> bytes:
+    frames = int(sample_rate * duration_sec)
+    t = np.linspace(0.0, duration_sec, frames, endpoint=False)
+    samples = (np.sin(2.0 * np.pi * freq * t) * 14_000).astype(np.int16)
+    return samples.tobytes()
+
+
+def test_language_packs_and_script_detection() -> None:
+    packs_ready = list_language_packs(cedict_ready=True)
+    packs_unready = list_language_packs(cedict_ready=False)
+    assert [p.code for p in packs_ready] == ["zh", "ja", "ko", "yue", "auto"]
+    assert packs_ready[0].dictionary_ready is True
+    assert packs_unready[0].dictionary_ready is False
+    assert all(p.dictionary_ready is False for p in packs_ready[1:])
+
+    assert get_language_pack("ja").sensevoice_code == "ja"
+    assert get_language_pack("yue").whisper_code == "zh"
+    assert get_language_pack("auto").whisper_code is None
+    assert get_language_pack("unknown").code == "zh"
+
+    assert contains_target_script("今天天气不错", "zh") is True
+    assert contains_target_script("こんにちは", "zh") is False
+    assert contains_target_script("佢喺度做乜", "yue") is True
+    assert contains_target_script("hello", "yue") is False
+
+    assert contains_target_script("こんにちは", "ja") is True
+    assert contains_target_script("カタカナ", "ja") is True
+    assert contains_target_script("東京", "ja") is True
+    assert contains_target_script("안녕하세요", "ja") is False
+    assert contains_target_script("hello", "ja") is False
+
+    assert contains_target_script("안녕하세요", "ko") is True
+    assert contains_target_script("ㅋㅋㅋ", "ko") is True
+    assert contains_target_script("你好", "ko") is False
+    assert contains_target_script("hello", "ko") is False
+
+    assert contains_target_script("你好", "auto") is True
+    assert contains_target_script("あ", "auto") is True
+    assert contains_target_script("Hello world", "auto") is True
+    assert contains_target_script("a", "auto") is False
+    assert contains_target_script("12345!", "auto") is False
+    assert contains_target_script("", "auto") is False
+
+
+def test_segmenter_supports_japanese_and_korean_utterances() -> None:
+    ja_text = "今日はとてもいい天気ですね、公園へ散歩に行きましょう！"
+    ja_tokens = list(ja_text)
+    ja_ts = [round(i * 0.14, 2) for i in range(len(ja_tokens))]
+    ja_cues = segment_utterance_to_learner_cues(
+        raw_tokens=ja_tokens,
+        raw_timestamps=ja_ts,
+        fallback_text=ja_text,
+        seg_start_sec=10.0,
+        seg_end_sec=15.0,
+        language="ja",
+    )
+    assert len(ja_cues) >= 2
+    assert "".join(c.text for c in ja_cues) == ja_text
+    for prev, nxt in zip(ja_cues, ja_cues[1:], strict=False):
+        assert prev.end_sec <= nxt.start_sec
+    for cue in ja_cues:
+        assert len(cue.tokens) == len(cue.text)
+        assert "".join(t.text for t in cue.tokens) == cue.text
+        for tok in cue.tokens:
+            assert cue.start_sec <= tok.start_sec <= tok.end_sec <= cue.end_sec
+        for p_tok, n_tok in zip(cue.tokens, cue.tokens[1:], strict=False):
+            assert p_tok.end_sec <= n_tok.start_sec
+
+    ko_text = "안녕하세요, 오늘 날씨가 정말 좋네요. 같이 커피 마실까요?"
+    ko_tokens = list(ko_text)
+    ko_ts = [round(i * 0.12, 2) for i in range(len(ko_tokens))]
+    ko_cues = segment_utterance_to_learner_cues(
+        raw_tokens=ko_tokens,
+        raw_timestamps=ko_ts,
+        fallback_text=ko_text,
+        seg_start_sec=20.0,
+        seg_end_sec=26.0,
+        language="ko",
+    )
+    assert len(ko_cues) >= 2
+    expected_hangul = "".join(ch for ch in ko_text if "\uac00" <= ch <= "\ud7af")
+    actual_hangul = "".join(ch for c in ko_cues for ch in c.text if "\uac00" <= ch <= "\ud7af")
+    assert actual_hangul == expected_hangul
+    for prev, nxt in zip(ko_cues, ko_cues[1:], strict=False):
+        assert prev.end_sec <= nxt.start_sec
+    for cue in ko_cues:
+        assert len(cue.tokens) >= 1
+        for tok in cue.tokens:
+            assert cue.start_sec <= tok.start_sec <= tok.end_sec <= cue.end_sec
+        for p_tok, n_tok in zip(cue.tokens, cue.tokens[1:], strict=False):
+            assert p_tok.end_sec <= n_tok.start_sec
+
+
+def test_sensevoice_lazy_language_cache_and_lookahead_cache_keys(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created_langs: list[str] = []
+
+    class _FakeResult:
+        def __init__(self, lang: str) -> None:
+            self.text = f"<|{lang}|>テスト" if lang == "ja" else f"<|{lang}|>你好"
+            self.tokens = list("テスト" if lang == "ja" else "你好")
+            self.timestamps = [0.0, 0.2, 0.4] if lang == "ja" else [0.0, 0.2]
+
+    class _FakeStream:
+        def __init__(self, lang: str) -> None:
+            self.result = _FakeResult(lang)
+
+        def accept_waveform(self, _sr: int, _samples: list[float]) -> None:
+            return None
+
+    class _FakeRecognizer:
+        def __init__(self, lang: str) -> None:
+            self.lang = lang
+
+        def create_stream(self) -> _FakeStream:
+            return _FakeStream(self.lang)
+
+        def decode_stream(self, _stream: _FakeStream) -> None:
+            return None
+
+    class _FakeOfflineRecognizer:
+        @staticmethod
+        def from_sense_voice(**kwargs: Any) -> _FakeRecognizer:
+            lang = str(kwargs["language"])
+            created_langs.append(lang)
+            return _FakeRecognizer(lang)
+
+    class _FakeSherpa:
+        OfflineRecognizer = _FakeOfflineRecognizer
+
+    monkeypatch.setattr(transcriber_module, "_sherpa", _FakeSherpa)
+    paths = ModelPaths(
+        sensevoice_model=tmp_path / "model.int8.onnx",
+        sensevoice_tokens=tmp_path / "tokens.txt",
+        silero_vad=tmp_path / "silero_vad.onnx",
+        model_name="SenseVoiceSmall-int8",
+    )
+    transcriber = SenseVoiceTranscriber(model_paths=paths, language="zh")
+    samples = np.ones(1600, dtype=np.float32) * 0.1
+    assert transcriber.transcribe(samples, language="zh").text == "你好"
+    assert transcriber.transcribe_chunk(samples, language="ja").text == "テスト"
+    assert transcriber.transcribe_chunk(samples, language="ja").text == "テスト"
+    assert transcriber.transcribe_chunk(samples, language="ko").text == "你好"
+    assert transcriber.transcribe_chunk(samples, language="yue").text == "你好"
+    assert created_langs == ["zh", "ja", "ko", "yue"]
+
+    engine = VodLookaheadEngine(
+        models_root=tmp_path / "models",
+        cache_dir=tmp_path / "cache",
+        on_cues=lambda _ev: None,
+        on_status=lambda _ev: None,
+    )
+    zh_path = engine._cache_path("ep-1", "zh")  # pyright: ignore[reportPrivateUsage]
+    default_path = engine._cache_path("ep-1")  # pyright: ignore[reportPrivateUsage]
+    ja_path = engine._cache_path("ep-1", "ja")  # pyright: ignore[reportPrivateUsage]
+    ko_path = engine._cache_path("ep-1", "ko")  # pyright: ignore[reportPrivateUsage]
+    assert zh_path == default_path
+    assert zh_path != ja_path
+    assert ja_path != ko_path
+
+    cmd_default = SyncPlaybackCommand.model_validate(
+        {
+            "type": "sync_playback",
+            "episode_key": "ep-1",
+            "video_url": "https://cdn.example.com/ep1.m3u8",
+            "current_time": 0.0,
+            "duration": 100.0,
+        }
+    )
+    assert cmd_default.language == "zh"
+    tab_cmd = TabAudioControlCommand.model_validate(
+        {"type": "tab_audio_control", "active": True, "language": "ja", "sample_rate": 16000}
+    )
+    assert tab_cmd.language == "ja"
+
+
+def test_tab_audio_pipeline_mock_decoder_lifecycle(tmp_path: Path) -> None:
+    captions: list[CaptionEvent] = []
+    decoded_langs: list[LanguageCode] = []
+
+    def mock_decoder(_samples: np.ndarray[Any, np.dtype[np.float32]], lang: LanguageCode) -> str:
+        decoded_langs.append(lang)
+        if lang == "ja":
+            return "おはようございます"
+        return "今天天气真好"
+
+    pipeline = TabAudioPipeline(
+        models_root=tmp_path / "models",
+        on_caption=captions.append,
+        decoder=mock_decoder,
+        window_sec=0.5,
+        min_audio_sec=0.25,
+    )
+
+    pcm_chunk = _make_sine_pcm16(0.6)
+    assert pipeline.is_active is False
+    assert pipeline.feed_pcm16(pcm_chunk) is False
+    assert captions == []
+
+    pipeline.start(language="zh", sample_rate=16_000)
+    assert pipeline.is_active is True
+    assert pipeline.feed_pcm16(pcm_chunk) is True
+
+    deadline = time.monotonic() + 3.0
+    while len(captions) < 1 and time.monotonic() < deadline:
+        time.sleep(0.02)
+
+    assert len(captions) >= 1
+    assert captions[0].text == "今天天气真好"
+    assert captions[0].is_final is True
+    assert decoded_langs[0] == "zh"
+
+    pipeline.set_language("ja")
+    assert pipeline.feed_pcm16(pcm_chunk) is True
+    deadline = time.monotonic() + 3.0
+    while len(captions) < 2 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert len(captions) >= 2
+    assert captions[-1].text == "おはようございます"
+    assert decoded_langs[-1] == "ja"
+
+    pipeline.stop()
+    assert pipeline.is_active is False
+    count_after_stop = len(captions)
+    assert pipeline.feed_pcm16(pcm_chunk) is False
+    time.sleep(0.1)
+    assert len(captions) == count_after_stop
+
+
+def test_server_languages_endpoint_and_ws_tab_audio_roundtrip(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        def mock_decoder(
+            _samples: np.ndarray[Any, np.dtype[np.float32]],
+            lang: LanguageCode,
+        ) -> str:
+            return "こんにちは世界" if lang == "ja" else "你好世界"
+
+        server = AsrWebSocketServer(
+            models_root=tmp_path / "models",
+            port=0,
+            clips_dir=tmp_path / "clips",
+            auto_download_dict=False,
+            tab_audio_decoder=mock_decoder,
+        )
+        app = server.build_app()
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = _bound_port(site)
+        base_url = f"http://127.0.0.1:{port}"
+
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(f"{base_url}/languages") as resp:
+                    assert resp.status == 200
+                    assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+                    lang_data = await resp.json()
+                    assert lang_data["ok"] is True
+                    codes = [item["code"] for item in lang_data["languages"]]
+                    assert codes == ["zh", "ja", "ko", "yue", "auto"]
+
+                async with session.get(f"{base_url}/state") as resp:
+                    assert resp.status == 200
+                    state_before = await resp.json()
+                    assert state_before["tab_audio_active"] is False
+
+                async with session.ws_connect(f"ws://127.0.0.1:{port}/ws") as ws:
+                    _ = await ws.receive_str()
+                    _ = await ws.receive_str()
+
+                    await ws.send_str(
+                        json.dumps(
+                            {
+                                "type": "tab_audio_control",
+                                "active": True,
+                                "language": "ja",
+                                "sample_rate": 16000,
+                            }
+                        )
+                    )
+
+                    await ws.send_bytes(_make_sine_pcm16(1.6, sample_rate=16_000))
+
+                    received_caption: dict[str, Any] | None = None
+                    for _ in range(10):
+                        raw = await asyncio.wait_for(ws.receive_str(), timeout=4.0)
+                        parsed = json.loads(raw)
+                        if parsed.get("type") == "caption":
+                            received_caption = parsed
+                            break
+
+                    assert received_caption is not None
+                    assert received_caption["text"] == "こんにちは世界"
+                    assert received_caption["is_final"] is True
+
+                    async with session.get(f"{base_url}/state") as resp:
+                        state_active = await resp.json()
+                        assert state_active["tab_audio_active"] is True
+
+                    await ws.send_str(
+                        json.dumps({"type": "tab_audio_control", "active": False})
+                    )
+                    for _ in range(10):
+                        raw = await asyncio.wait_for(ws.receive_str(), timeout=4.0)
+                        parsed = json.loads(raw)
+                        if parsed.get("type") == "status" and parsed.get("state") == "ready":
+                            break
+                    async with session.get(f"{base_url}/state") as resp:
+                        state_after = await resp.json()
+                        assert state_after["tab_audio_active"] is False
+        finally:
+            await runner.cleanup()
+
+    asyncio.run(scenario())

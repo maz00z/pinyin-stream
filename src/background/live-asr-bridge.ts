@@ -6,6 +6,7 @@ import {
   normalizeSidecarUrls,
   type LiveAsrState,
   type LookaheadState,
+  type TargetLanguage,
   type TimedCue
 } from "../core/schemas";
 import { webext, type WebExtPort } from "../core/webext";
@@ -78,6 +79,20 @@ export interface PlaybackSyncPayload {
   readonly duration: number;
   readonly pageOrigin: string;
   readonly glossary: string;
+  readonly language: TargetLanguage;
+}
+
+function decodeBase64ToBytes(base64: string): Uint8Array | null {
+  try {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
 }
 
 export const DEFAULT_WS_URL = DEFAULT_SIDECAR_WS_URL;
@@ -148,6 +163,10 @@ export class LiveAsrBridge {
   private wsFallbackTimer: ReturnType<typeof setTimeout> | null = null;
   private lastHttpSeq = -1;
   private pendingSync: PlaybackSyncPayload | null = null;
+  private pendingTabAudioControl: {
+    readonly active: boolean;
+    readonly language: TargetLanguage;
+  } | null = null;
   private readonly ports = new Set<WebExtPort>();
   private modelName: string | null = null;
   private deviceName: string | null = null;
@@ -201,6 +220,68 @@ export class LiveAsrBridge {
     this.flushPendingSync();
   }
 
+  public sendTabAudioControl(active: boolean, language: TargetLanguage): void {
+    this.pendingTabAudioControl = active ? { active, language } : null;
+    if (
+      active &&
+      this.enabled &&
+      (this.socket === null || this.socket.readyState === WebSocket.CLOSED)
+    ) {
+      this.connect();
+      return;
+    }
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    try {
+      this.socket.send(
+        JSON.stringify({
+          type: "tab_audio_control",
+          active,
+          language
+        })
+      );
+    } catch {
+      return;
+    }
+  }
+
+  public sendTabAudioPcmBase64(pcmBase64: string): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    const bytes = decodeBase64ToBytes(pcmBase64);
+    if (!bytes || bytes.byteLength === 0) {
+      return;
+    }
+    try {
+      this.socket.send(bytes.buffer);
+    } catch {
+      return;
+    }
+  }
+
+  private flushPendingTabAudioControl(): void {
+    if (
+      !this.pendingTabAudioControl ||
+      !this.socket ||
+      this.socket.readyState !== WebSocket.OPEN
+    ) {
+      return;
+    }
+    try {
+      this.socket.send(
+        JSON.stringify({
+          type: "tab_audio_control",
+          active: this.pendingTabAudioControl.active,
+          language: this.pendingTabAudioControl.language
+        })
+      );
+    } catch {
+      return;
+    }
+  }
+
   private flushPendingSync(): void {
     if (!this.pendingSync || !this.socket || this.socket.readyState !== WebSocket.OPEN) {
       return;
@@ -214,7 +295,8 @@ export class LiveAsrBridge {
           current_time: this.pendingSync.currentTime,
           duration: this.pendingSync.duration,
           page_origin: this.pendingSync.pageOrigin,
-          glossary: this.pendingSync.glossary
+          glossary: this.pendingSync.glossary,
+          language: this.pendingSync.language
         })
       );
     } catch {
@@ -420,6 +502,7 @@ export class LiveAsrBridge {
         this.lastError = null;
         this.flushLiveAudioSetting();
         this.flushPendingSync();
+        this.flushPendingTabAudioControl();
         void this.broadcastStatus();
       });
 

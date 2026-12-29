@@ -8,7 +8,9 @@
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)
 ![Local First](https://img.shields.io/badge/API%20cost-%240%20Local--First-10b981.svg)
 
-PinyinStream turns any HTML5 `<video>`—on **YouTube, Netflix, Bilibili, Viki, iQIYI, Twitch, Vimeo, Plex, local video files, or any site you enable in 1 click**—into a zero-lag Mandarin immersion studio, even when **no Chinese subtitles exist**. Everything runs 100% locally on your machine with `$0` API costs and zero cloud telemetry.
+PinyinStream turns any HTML5 `<video>`—on **YouTube, Netflix, Bilibili, Viki, iQIYI, Twitch, Vimeo, Plex, local video files, or any site you enable in 1 click**—into a zero-lag Mandarin (plus Beta Japanese, Korean & Cantonese) immersion studio, even when **no subtitles exist**. Everything runs 100% locally on your machine with `$0` API costs and zero cloud telemetry.
+
+**[🌐 Live Landing Page & Interactive Demo](https://maz00z.github.io/pinyin-stream/)** • **[📦 Download Latest Release (`v2.3.0`)](https://github.com/maz00z/pinyin-stream/releases/latest)**
 
 ![PinyinStream Demo — 0ms VOD Lookahead, Karaoke Spotlight, Hover-to-Define CC-CEDICT, and 1-Key Anki Clipping](docs/assets/demo.gif)
 
@@ -26,7 +28,7 @@ PinyinStream turns any HTML5 `<video>`—on **YouTube, Netflix, Bilibili, Viki, 
 | **Kisskh / Plex / Jellyfin / Local MP4 & HLS** | **Direct HTTP Range VOD Lookahead** | `0ms` | Low | Direct `ffmpeg` range seek + Kisskh Theater Mode & stall auto-recovery |
 | **Viki / iQIYI** | Native ZH track / VOD Lookahead | `0ms` | Low | Automatic Chinese `<track>` upgrade + hover dictionary |
 | **Disney+, Prime Video, Douyin, Any Other Site** | **1-Click "Enable on This Site"** in popup | `0ms`–`250ms` | Low | Least-privilege per-origin activation (no `<all_urls>` permission!) |
-| **Live Streams / Raw DRM (no ZH subs)** | Optional **Live Speaker Audio Fallback** | ~`250ms` | Medium | Toggleable in popup (OFF by default; Windows WASAPI) |
+| **Live Streams / Raw HTML5 (no subs)** | Optional **Cross-Platform Tab Audio Streaming** (or Windows WASAPI) | ~`250ms` | Medium | Toggleable in popup (OFF by default); streams 16kHz PCM per tab over WebSocket on Windows, macOS & Linux |
 
 ---
 

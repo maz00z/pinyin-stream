@@ -9,6 +9,10 @@ export const PinyinDisplayModeSchema = z.enum([
 
 export type PinyinDisplayMode = z.infer<typeof PinyinDisplayModeSchema>;
 
+export const TargetLanguageSchema = z.enum(["zh", "ja", "ko", "yue"]);
+
+export type TargetLanguage = z.infer<typeof TargetLanguageSchema>;
+
 export const DEFAULT_SIDECAR_URL = "http://127.0.0.1:8766";
 export const DEFAULT_SIDECAR_WS_URL = "ws://127.0.0.1:8766";
 
@@ -96,6 +100,7 @@ export const UserSettingsSchema = z.object({
   autoplayNext: z.boolean().default(true),
   autoResume: z.boolean().default(true),
   pinyinEnabled: z.boolean().default(true),
+  targetLanguage: TargetLanguageSchema.default("zh"),
   pinyinMode: PinyinDisplayModeSchema.default("pinyin_hanzi"),
   toneColors: z.boolean().default(true),
   subtitleOffsetSec: z.number().finite().min(-30).max(30).default(0),
@@ -531,7 +536,17 @@ export const BackgroundRequestSchema = z.discriminatedUnion("type", [
     currentTime: z.number().finite().nonnegative(),
     duration: z.number().finite().nonnegative(),
     pageOrigin: z.string().min(1),
-    glossary: z.string().default("")
+    glossary: z.string().default(""),
+    language: TargetLanguageSchema.default("zh")
+  }),
+  z.object({
+    type: z.literal("tab_audio_control"),
+    active: z.boolean(),
+    language: TargetLanguageSchema.default("zh")
+  }),
+  z.object({
+    type: z.literal("tab_audio_pcm"),
+    pcmBase64: z.string().min(1)
   }),
   z.object({
     type: z.literal("lookup_dict"),

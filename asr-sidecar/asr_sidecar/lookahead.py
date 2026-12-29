@@ -21,6 +21,7 @@ from .glossary import (
     build_whisper_prompt,
     parse_glossary,
 )
+from .languages import LanguageCode, contains_target_script
 from .media import (
     DEFAULT_USER_AGENT,
     build_ffmpeg_header_args,
@@ -34,7 +35,6 @@ from .protocol import (
     LookaheadStatusEvent,
     SyncPlaybackCommand,
     TimedCue,
-    contains_hanzi,
 )
 from .segmenter import segment_utterance_to_learner_cues
 from .transcriber import EngineChoice, Transcriber, create_transcriber
@@ -207,6 +207,7 @@ def transcribe_pcm_to_cues(
     transcriber: Transcriber,
     silero_vad_path: Path,
     glossary_rules: GlossaryRules | None = None,
+    language: LanguageCode = "zh",
 ) -> list[TimedCue]:
     if samples.size < VAD_WINDOW_SIZE:
         return []
@@ -241,8 +242,8 @@ def transcribe_pcm_to_cues(
         if seg_samples.size < int(0.18 * TARGET_SAMPLE_RATE):
             continue
 
-        result = transcriber.transcribe(seg_samples, initial_prompt=prompt)
-        if not result.text or not contains_hanzi(result.text):
+        result = transcriber.transcribe(seg_samples, initial_prompt=prompt, language=language)
+        if not result.text or not contains_target_script(result.text, language):
             continue
 
         seg_start_sec = chunk_start_sec + seg_start_sample / TARGET_SAMPLE_RATE
@@ -254,6 +255,7 @@ def transcribe_pcm_to_cues(
             fallback_text=result.text,
             seg_start_sec=seg_start_sec,
             seg_end_sec=seg_end_sec,
+            language=language,
         )
         if rules.replacements:
             split_cues = [apply_glossary_to_cue(cue, rules) for cue in split_cues]
@@ -278,6 +280,7 @@ class EpisodeLookaheadState:
     duration: float
     current_time: float
     glossary: str = ""
+    language: LanguageCode = "zh"
     intervals: list[tuple[float, float]] = field(default_factory=_empty_intervals)
     cues: list[TimedCue] = field(default_factory=_empty_cues)
 
@@ -370,7 +373,10 @@ class VodLookaheadEngine:
         with self._lock:
             ep = self._episodes.get(cmd.episode_key)
             if ep is None:
-                loaded_intervals, loaded_cues = self._load_disk_cache(cmd.episode_key)
+                loaded_intervals, loaded_cues = self._load_disk_cache(
+                    cmd.episode_key,
+                    cmd.language,
+                )
                 if rules.replacements and loaded_cues:
                     loaded_cues = [apply_glossary_to_cue(cue, rules) for cue in loaded_cues]
                 ep = EpisodeLookaheadState(
@@ -380,6 +386,7 @@ class VodLookaheadEngine:
                     duration=cmd.duration,
                     current_time=cmd.current_time,
                     glossary=cmd.glossary,
+                    language=cmd.language,
                     intervals=loaded_intervals,
                     cues=loaded_cues,
                 )
@@ -389,12 +396,26 @@ class VodLookaheadEngine:
                     cached_cov = covered_until(loaded_intervals, cmd.current_time)
             else:
                 glossary_changed = cmd.glossary != ep.glossary
+                language_changed = cmd.language != ep.language
                 ep.video_url = cmd.video_url
                 ep.page_origin = cmd.page_origin
                 ep.duration = max(ep.duration, cmd.duration)
                 ep.current_time = cmd.current_time
                 ep.glossary = cmd.glossary
-                if glossary_changed and rules.replacements and ep.cues:
+                if language_changed:
+                    ep.language = cmd.language
+                    loaded_intervals, loaded_cues = self._load_disk_cache(
+                        cmd.episode_key,
+                        cmd.language,
+                    )
+                    if rules.replacements and loaded_cues:
+                        loaded_cues = [apply_glossary_to_cue(cue, rules) for cue in loaded_cues]
+                    ep.intervals = loaded_intervals
+                    ep.cues = loaded_cues
+                    if loaded_cues:
+                        cues_to_send = list(loaded_cues)
+                        cached_cov = covered_until(loaded_intervals, cmd.current_time)
+                elif glossary_changed and rules.replacements and ep.cues:
                     ep.cues = [apply_glossary_to_cue(cue, rules) for cue in ep.cues]
                     self._save_disk_cache(ep)
                     cues_to_send = list(ep.cues)
@@ -415,14 +436,21 @@ class VodLookaheadEngine:
 
         self._wakeup.set()
 
-    def _cache_path(self, episode_key: str) -> Path:
-        digest = hashlib.sha256(f"v3:{self._engine_name}:{episode_key}".encode()).hexdigest()[:24]
+    def _cache_path(self, episode_key: str, language: LanguageCode = "zh") -> Path:
+        raw_key = (
+            f"v3:{self._engine_name}:{episode_key}"
+            if language == "zh"
+            else f"v3:{self._engine_name}:{language}:{episode_key}"
+        )
+        digest = hashlib.sha256(raw_key.encode()).hexdigest()[:24]
         return self._cache_dir / f"{digest}.json"
 
     def _load_disk_cache(
-        self, episode_key: str
+        self,
+        episode_key: str,
+        language: LanguageCode = "zh",
     ) -> tuple[list[tuple[float, float]], list[TimedCue]]:
-        path = self._cache_path(episode_key)
+        path = self._cache_path(episode_key, language)
         if not path.exists():
             return ([], [])
         try:
@@ -434,7 +462,7 @@ class VodLookaheadEngine:
             return ([], [])
 
     def _save_disk_cache(self, ep: EpisodeLookaheadState) -> None:
-        path = self._cache_path(ep.episode_key)
+        path = self._cache_path(ep.episode_key, ep.language)
         payload = {
             "episode_key": ep.episode_key,
             "intervals": [[round(a, 2), round(b, 2)] for a, b in merge_intervals(ep.intervals)],
@@ -462,7 +490,7 @@ class VodLookaheadEngine:
                 job = self._pick_next_job()
                 if job is None:
                     break
-                ep_key, video_url, page_origin, glossary_raw, start_sec, end_sec = job
+                ep_key, video_url, page_origin, glossary_raw, language, start_sec, end_sec = job
                 fetch_start = max(0.0, start_sec - BOUNDARY_OVERLAP_SEC) if start_sec > 0.0 else 0.0
                 fetch_dur = max(2.0, end_sec - fetch_start)
 
@@ -508,12 +536,13 @@ class VodLookaheadEngine:
                         transcriber=transcriber,
                         silero_vad_path=paths.silero_vad,
                         glossary_rules=rules,
+                        language=language,
                     )
                     decode_ms = max(0, int(round((time.perf_counter() - t0) * 1000)))
 
                     with self._lock:
                         ep = self._episodes.get(ep_key)
-                        if ep is None:
+                        if ep is None or ep.language != language:
                             continue
                         ep.intervals = merge_intervals([*ep.intervals, (start_sec, end_sec)])
                         ep.cues = merge_timed_cues(ep.cues, new_cues)
@@ -568,7 +597,7 @@ class VodLookaheadEngine:
             ep = self._episodes.get(ep_key)
             return len(ep.cues) if ep else 0
 
-    def _pick_next_job(self) -> tuple[str, str, str, str, float, float] | None:
+    def _pick_next_job(self) -> tuple[str, str, str, str, LanguageCode, float, float] | None:
         with self._lock:
             if self._active_key is None:
                 return None
@@ -583,6 +612,7 @@ class VodLookaheadEngine:
                 ep.video_url,
                 ep.page_origin,
                 ep.glossary,
+                ep.language,
                 planned[0],
                 planned[1],
             )

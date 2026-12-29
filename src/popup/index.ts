@@ -3,6 +3,7 @@ import {
   DEFAULT_SETTINGS,
   normalizeSidecarUrls,
   PinyinDisplayModeSchema,
+  TargetLanguageSchema,
   type BackgroundRequest,
   type ContentRequest,
   type DiagnosticsSnapshot,
@@ -49,6 +50,7 @@ interface PopupElements {
   readonly inputGlossary: HTMLInputElement;
   readonly btnSaveGlossary: HTMLButtonElement;
   readonly btnSaveClip: HTMLButtonElement;
+  readonly selectTargetLanguage: HTMLSelectElement;
   readonly selectPinyinMode: HTMLSelectElement;
   readonly subStatus: HTMLElement;
   readonly candidateRow: HTMLElement;
@@ -115,6 +117,7 @@ function getElements(): PopupElements {
     inputGlossary: requireElement("input-glossary", HTMLInputElement),
     btnSaveGlossary: requireElement("btn-save-glossary", HTMLButtonElement),
     btnSaveClip: requireElement("btn-save-clip", HTMLButtonElement),
+    selectTargetLanguage: requireElement("select-target-language", HTMLSelectElement),
     selectPinyinMode: requireElement("select-pinyin-mode", HTMLSelectElement),
     subStatus: requireElement("sub-status", HTMLElement),
     candidateRow: requireElement("candidate-row", HTMLElement),
@@ -212,12 +215,14 @@ function applySettingsToInputs(el: PopupElements, settings: UserSettings): void 
   el.toggleAnki.checked = settings.ankiEnabled;
   el.inputAnkiDeck.value = settings.ankiDeck;
   el.inputGlossary.value = settings.glossary;
+  el.selectTargetLanguage.value = settings.targetLanguage;
   el.selectPinyinMode.value = settings.pinyinMode;
   el.inputSidecarUrl.value = settings.sidecarUrl;
   el.inputWyzieKey.value = settings.wyzieApiKey;
 }
 
 function readSettingsFromInputs(el: PopupElements, current: UserSettings): UserSettings {
+  const langParsed = TargetLanguageSchema.safeParse(el.selectTargetLanguage.value);
   const modeParsed = PinyinDisplayModeSchema.safeParse(el.selectPinyinMode.value);
   const deck = el.inputAnkiDeck.value.trim();
   const sidecarUrl = normalizeSidecarUrls(el.inputSidecarUrl.value).httpBaseUrl;
@@ -231,6 +236,7 @@ function readSettingsFromInputs(el: PopupElements, current: UserSettings): UserS
     liveAudioFallbackEnabled: el.toggleLiveAudioFallback.checked,
     sidecarUrl,
     pinyinEnabled: el.togglePinyin.checked,
+    targetLanguage: langParsed.success ? langParsed.data : current.targetLanguage,
     autoSearchCaptions: el.toggleAutoSearch.checked,
     allowTranslatedCaptions: current.allowTranslatedCaptions,
     toneColors: el.toggleToneColors.checked,
@@ -554,6 +560,7 @@ async function initPopup(): Promise<void> {
     el.toggleHoverDict,
     el.toggleBlurEnglish,
     el.toggleAnki,
+    el.selectTargetLanguage,
     el.selectPinyinMode
   ]) {
     control.addEventListener("change", () => {

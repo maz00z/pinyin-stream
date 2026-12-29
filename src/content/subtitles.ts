@@ -1,6 +1,8 @@
+import { resolveLanguageAnnotator } from "../core/languages";
 import type {
   DictSegment,
   PinyinDisplayMode,
+  TargetLanguage,
   TextTrackDiagnostics,
   TimedCue,
   TimedTokenSpan
@@ -10,17 +12,23 @@ import {
   annotateMandarin,
   classifyKaraokeTokenState,
   classifyTrackLanguage,
-  containsChinese,
   findActiveCueWithLinger,
-  formatAnnotatedPinyin,
   parseSubtitleText,
   SAMPLE_MANDARIN_CUE,
   type SubtitleCue
 } from "../core/subtitles";
 import { DictionaryClient, resolveSegmentAtCharIndex } from "./dictionary";
 
+const SAMPLE_PREVIEW_CUES: Readonly<Record<TargetLanguage, { readonly text: string; readonly en: string }>> = {
+  zh: { text: SAMPLE_MANDARIN_CUE.zh, en: SAMPLE_MANDARIN_CUE.en },
+  ja: { text: "今日はコーヒーを飲む時間がありません。", en: "I don't have time to drink coffee today." },
+  ko: { text: "오늘은 커피를 마실 시간이 없어요.", en: "I don't have time to drink coffee today." },
+  yue: { text: "我今日冇時間飲手沖咖啡。", en: "I don't have time to drink pour-over coffee today." }
+};
+
 export interface SubtitleOverlayConfig {
   readonly enabled: boolean;
+  readonly targetLanguage?: TargetLanguage;
   readonly mode: PinyinDisplayMode;
   readonly toneColors: boolean;
   readonly offsetSec: number;
@@ -538,6 +546,9 @@ export class MandarinSubtitleOverlay {
         video && Number.isFinite(video.currentTime) ? Math.max(0, video.currentTime) : 0;
     }
 
+    const targetLang: TargetLanguage = config.targetLanguage ?? "zh";
+    const annotator = resolveLanguageAnnotator(targetLang);
+
     const nowMs = Date.now();
     const isPreview = nowMs < this.previewUntilMs;
 
@@ -554,8 +565,9 @@ export class MandarinSubtitleOverlay {
     let cueEndSec = video && Number.isFinite(video.currentTime) ? video.currentTime + 1 : 3;
 
     if (isPreview) {
-      zhText = SAMPLE_MANDARIN_CUE.zh;
-      enText = SAMPLE_MANDARIN_CUE.en;
+      const sample = SAMPLE_PREVIEW_CUES[targetLang];
+      zhText = sample.text;
+      enText = sample.en;
     } else if (video) {
       const lingerSec = video.paused ? CUE_LINGER_PAUSED_SEC : CUE_LINGER_PLAYING_SEC;
       const { zhTrack, enTrack } = this.findLanguageTracks(video);
@@ -631,7 +643,7 @@ export class MandarinSubtitleOverlay {
         }
         const activeEn = readActiveCueText(enTrack);
         if (activeEn) {
-          if (zhText === null && containsChinese(activeEn.text)) {
+          if (zhText === null && annotator.containsTargetScript(activeEn.text)) {
             zhText = activeEn.text;
             cueStartSec = activeEn.startSec;
             cueEndSec = activeEn.endSec;
@@ -660,17 +672,19 @@ export class MandarinSubtitleOverlay {
     if (!isPreview) {
       this.lastActiveClip = {
         zhText,
-        pinyin: formatAnnotatedPinyin(zhText),
+        pinyin: annotator.formatReading(zhText),
         enText: enText ?? "",
         startSec: cueStartSec,
         endSec: cueEndSec
       };
     }
 
+    const effectiveToneColors = config.toneColors && annotator.info.supportsToneColors;
     const hasKaraokeTokens = config.karaokeEnabled && activeTokens !== undefined && activeTokens.length > 0;
     const signature = [
+      targetLang,
       config.mode,
-      config.toneColors ? "c" : "p",
+      effectiveToneColors ? "c" : "p",
       hasKaraokeTokens ? `k${activeTokens?.length ?? 0}` : "nk",
       zhText,
       showEn ? enText : "",
@@ -690,13 +704,14 @@ export class MandarinSubtitleOverlay {
     this.hoveredCharIdx = null;
     parts.popover.hidden = true;
 
-    if (config.hoverDictEnabled && !isLivePartial) {
+    if (config.hoverDictEnabled && annotator.info.supportsOfflineDict && !isLivePartial) {
       void this.dictClient.lookup(zhText);
     }
 
     parts.overlay.hidden = false;
-    parts.overlay.dataset["toneColors"] = String(config.toneColors);
-    parts.overlay.dataset["mode"] = config.mode;
+    parts.overlay.dataset["lang"] = targetLang;
+    parts.overlay.dataset["toneColors"] = String(effectiveToneColors);
+    parts.overlay.dataset["mode"] = annotator.info.supportsPinyinMode ? config.mode : "hanzi_only";
     parts.overlay.dataset["partial"] = String(isLivePartial);
     parts.overlay.dataset["karaoke"] = String(hasKaraokeTokens);
 
@@ -719,7 +734,7 @@ export class MandarinSubtitleOverlay {
       }
       const lineEl = doc.createElement("div");
       lineEl.className = "kkx-sub-zh-line";
-      const annotated = annotateMandarin(line);
+      const annotated = annotator.annotate(line);
       const remainingTimings =
         hasKaraokeTokens ? flatTokens.slice(tokenSliceOffset) : [];
       const aligned = hasKaraokeTokens
@@ -753,16 +768,16 @@ export class MandarinSubtitleOverlay {
 
         let tokenEl: HTMLElement;
 
-        if (config.mode === "pinyin_only") {
-          const py = doc.createElement("span");
-          py.className = `kkx-sub-py-only kkx-zh-tok ${toneClass}`;
-          py.textContent = token.pinyin;
-          tokenEl = py;
-        } else if (config.mode === "hanzi_only") {
+        if (!annotator.info.supportsPinyinMode || config.mode === "hanzi_only") {
           const hz = doc.createElement("span");
           hz.className = `kkx-sub-hz-only kkx-zh-tok ${toneClass}`;
           hz.textContent = token.origin;
           tokenEl = hz;
+        } else if (config.mode === "pinyin_only") {
+          const py = doc.createElement("span");
+          py.className = `kkx-sub-py-only kkx-zh-tok ${toneClass}`;
+          py.textContent = token.pinyin;
+          tokenEl = py;
         } else {
           const ruby = doc.createElement("ruby");
           ruby.className = `kkx-sub-ruby kkx-zh-tok ${toneClass}`;
@@ -810,6 +825,10 @@ export class MandarinSubtitleOverlay {
     const config = this.lastConfig;
     const parts = this.overlayParts;
     if (!config || !config.hoverDictEnabled || !parts) {
+      return;
+    }
+    const annotator = resolveLanguageAnnotator(config.targetLanguage ?? "zh");
+    if (!annotator.info.supportsOfflineDict) {
       return;
     }
     if (!(target instanceof HTMLElement)) {

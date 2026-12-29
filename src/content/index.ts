@@ -12,6 +12,7 @@ import {
   type LiveAsrState,
   type MediaEventEntry,
   type ResourceTimingEntry,
+  type TargetLanguage,
   type UserSettings
 } from "../core/schemas";
 import {
@@ -35,6 +36,7 @@ import {
   saveSettings
 } from "./storage";
 import { MandarinSubtitleOverlay } from "./subtitles";
+import { TabAudioStreamer } from "./tab-audio";
 import { ToastManager } from "./toast";
 
 const MAX_EVENT_LOG = 30;
@@ -143,6 +145,10 @@ class PinyinStreamController {
   private liveAsrState: LiveAsrState = DEFAULT_LIVE_ASR_STATE;
   private readonly toast = new ToastManager();
   private readonly subtitles = new MandarinSubtitleOverlay();
+  private readonly tabAudio = new TabAudioStreamer();
+  private readonly tabAudioBlockedVideos = new WeakSet<HTMLVideoElement>();
+  private tabAudioControlActive = false;
+  private tabAudioControlLanguage: TargetLanguage = "zh";
   private readonly eventLog: MediaEventEntry[] = [];
 
   private boundVideo: HTMLVideoElement | null = null;
@@ -411,6 +417,7 @@ class PinyinStreamController {
         return { ok: true, diagnostics: this.buildDiagnostics() };
       case "update_settings": {
         const glossaryChanged = request.settings.glossary !== this.settings.glossary;
+        const languageChanged = request.settings.targetLanguage !== this.settings.targetLanguage;
         this.settings = request.settings;
         await saveSettings(this.settings);
         this.applyEnglishBlurClass();
@@ -418,10 +425,15 @@ class PinyinStreamController {
         await this.syncLiveAsrBridge();
         if (!this.settings.liveAsrEnabled || !this.settings.liveAudioFallbackEnabled) {
           this.subtitles.clearLiveCaption();
+          this.stopTabAudio("toggle_off");
         }
-        if (glossaryChanged && this.boundVideo) {
+        if ((glossaryChanged || languageChanged) && this.boundVideo) {
+          if (languageChanged) {
+            this.subtitles.clearLookahead();
+          }
           void this.syncPlaybackToLookahead(this.boundVideo, true);
         }
+        this.syncTabAudioStreamer();
         this.renderSubtitles();
         return { ok: true, diagnostics: this.buildDiagnostics() };
       }
@@ -850,6 +862,7 @@ class PinyinStreamController {
     this.settings = { ...this.settings, pinyinEnabled: !this.settings.pinyinEnabled };
     await saveSettings(this.settings);
     await this.syncLiveAsrBridge();
+    this.syncTabAudioStreamer();
     this.renderSubtitles();
     this.toast.show({
       id: "pinyin-toggle",
@@ -941,6 +954,7 @@ class PinyinStreamController {
       this.boundVideo,
       {
         enabled: this.settings.pinyinEnabled,
+        targetLanguage: this.settings.targetLanguage,
         mode: this.settings.pinyinMode,
         toneColors: this.settings.toneColors,
         offsetSec: this.settings.subtitleOffsetSec,
@@ -1041,6 +1055,7 @@ class PinyinStreamController {
   }
 
   private onRouteChanged(newUrl: string): void {
+    this.stopTabAudio("route_change");
     this.adapter.setNativeCaptionsHidden?.(document, false);
     this.lastUrl = newUrl;
     this.adapter = resolveSiteAdapter(parseCurrentUrl());
@@ -1091,6 +1106,7 @@ class PinyinStreamController {
       this.subtitles.clearHoverPause();
       this.logEvent("video:play");
       void this.syncPlaybackToLookahead(video, true);
+      this.syncTabAudioStreamer();
     });
 
     video.addEventListener("playing", () => {
@@ -1140,6 +1156,7 @@ class PinyinStreamController {
     });
 
     video.addEventListener("ended", () => {
+      this.stopTabAudio("video_ended");
       this.logEvent("video:ended");
       this.handleVideoEnded();
     });
@@ -1178,13 +1195,116 @@ class PinyinStreamController {
       currentTime: Number.isFinite(video.currentTime) ? Math.max(0, video.currentTime) : 0,
       duration: Number.isFinite(video.duration) ? Math.max(0, video.duration) : 0,
       pageOrigin: window.location.origin,
-      glossary: this.settings.glossary
+      glossary: this.settings.glossary,
+      language: this.settings.targetLanguage
     };
     try {
       await webext.runtime.sendMessage(req);
     } catch {
       return;
     }
+  }
+
+  private sendTabAudioControl(active: boolean): void {
+    if (!active && !this.tabAudioControlActive) {
+      return;
+    }
+    this.tabAudioControlActive = active;
+    this.tabAudioControlLanguage = this.settings.targetLanguage;
+    const req: BackgroundRequest = {
+      type: "tab_audio_control",
+      active,
+      language: this.settings.targetLanguage
+    };
+    void webext.runtime.sendMessage(req).catch(() => undefined);
+  }
+
+  private stopTabAudio(reason?: string): void {
+    const wasActive = this.tabAudio.isActive() || this.tabAudioControlActive;
+    this.tabAudio.stop();
+    if (wasActive) {
+      this.sendTabAudioControl(false);
+      if (reason) {
+        this.logEvent("tab_audio:stop", reason);
+      }
+    }
+  }
+
+  private syncTabAudioStreamer(): void {
+    const video = this.boundVideo;
+    if (
+      !this.settings.pinyinEnabled ||
+      !this.settings.liveAsrEnabled ||
+      !this.settings.liveAudioFallbackEnabled ||
+      !video ||
+      !video.isConnected ||
+      video.ended ||
+      video.readyState < 1 ||
+      this.tabAudioBlockedVideos.has(video)
+    ) {
+      this.stopTabAudio("inactive");
+      return;
+    }
+
+    const domZh = this.adapter.readDomCaption?.(document) ?? null;
+    const status = this.subtitles.getStatus(
+      video,
+      this.settings.liveAsrEnabled,
+      this.settings.liveAudioFallbackEnabled,
+      domZh
+    );
+    const hasNativeOrCustom =
+      status.customCuesCount > 0 ||
+      status.activeSource === "native_zh_track" ||
+      status.activeSource === "dom_caption";
+    const resolvedLookaheadUrl = this.adapter.resolveLookaheadUrl
+      ? this.adapter.resolveLookaheadUrl(document, video, parseCurrentUrl())
+      : video.currentSrc || video.src;
+    const hasDirectLookaheadUrl =
+      resolvedLookaheadUrl !== null &&
+      (resolvedLookaheadUrl.startsWith("http://") ||
+        resolvedLookaheadUrl.startsWith("https://")) &&
+      this.liveAsrState.lookahead.state !== "error";
+    const hasLookaheadCoverage =
+      status.lookaheadCuesCount > 0 &&
+      this.subtitles.isTimeCoveredByLookahead(video.currentTime);
+
+    if (hasNativeOrCustom || hasDirectLookaheadUrl || hasLookaheadCoverage) {
+      this.stopTabAudio("superseded");
+      return;
+    }
+
+    if (this.tabAudio.isActive() && this.tabAudio.getBoundVideo() === video) {
+      if (this.tabAudioControlLanguage !== this.settings.targetLanguage) {
+        this.sendTabAudioControl(true);
+      }
+      return;
+    }
+
+    const res = this.tabAudio.start(video, {
+      onPcmFrame: (pcmBase64) => {
+        const req: BackgroundRequest = {
+          type: "tab_audio_pcm",
+          pcmBase64
+        };
+        void webext.runtime.sendMessage(req).catch(() => undefined);
+      },
+      onAutoStop: (reason) => {
+        this.tabAudioBlockedVideos.add(video);
+        this.sendTabAudioControl(false);
+        this.logEvent("tab_audio:autostop", reason);
+      }
+    });
+
+    if (!res.ok) {
+      this.tabAudioBlockedVideos.add(video);
+      this.stopTabAudio();
+      this.logEvent("tab_audio:unavailable", res.reason);
+      return;
+    }
+
+    this.sendTabAudioControl(true);
+    this.logEvent("tab_audio:start", this.settings.targetLanguage);
   }
 
   private async maybeAutoResumeOrPlay(video: HTMLVideoElement): Promise<void> {
@@ -1265,6 +1385,7 @@ class PinyinStreamController {
         void this.syncPlaybackToLookahead(this.boundVideo, false);
       }
     }
+    this.syncTabAudioStreamer();
     this.renderSubtitles();
     void this.maybeAutoSearchCaptions();
 

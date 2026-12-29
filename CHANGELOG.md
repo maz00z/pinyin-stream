@@ -2,6 +2,16 @@
 
 All notable changes to **PinyinStream** are documented in this file.
 
+## [2.3.0] - 2026-12-29
+
+### Added
+- **Marketing Landing Page (`docs/index.html` + GitHub Pages):** Zero-dependency product landing page with interactive tone-colored Pinyin hover playground, streaming compatibility matrix, 1-click `uvx` copy box, and crisp 2.1 MB `demo.gif` (`https://maz00z.github.io/pinyin-stream/`).
+- **Cross-Platform Browser-Tab Audio Streaming (`tab-audio.ts` + `tab_audio.py`):** Captures `<video>` audio via `captureStream`/`mozCaptureStream` + zero-gain `AudioContext`, downsamples to 16kHz mono Int16 PCM, and streams binary WebSocket frames straight into the sidecar's Silero VAD + SenseVoice pipeline across Windows, macOS, and Linux (no OS audio drivers required, opt-in via Live Audio toggle).
+- **Path C Foundation — Pluggable CJK Language Packs (`src/core/languages/` + `asr_sidecar/languages.py`):**
+  - Added `LanguageAnnotator` contract (`MandarinAnnotator`, `JapaneseAnnotator`, `KoreanAnnotator`, `CantoneseAnnotator`) and `GET /languages` sidecar endpoint.
+  - Added **Language** selector in the popup (`zh` Mandarin full-featured default; `ja` Japanese, `ko` Korean, and `yue` Cantonese Beta ASR + Karaoke + Scene Clipping powered natively by SenseVoiceSmall).
+  - Lazy per-language SenseVoice recognizer caching and language-scoped lookahead disk cache keys (preserving existing Mandarin caches).
+
 ## [2.2.0] - 2026-12-29
 
 ### Added

@@ -1,0 +1,362 @@
+import fc from "fast-check";
+import { JSDOM } from "jsdom";
+import { describe, expect, it } from "vitest";
+import { MandarinSubtitleOverlay } from "../src/content/subtitles";
+import {
+  downsampleFloat32ToInt16Pcm,
+  encodeInt16PcmToBase64,
+  TabAudioStreamer,
+  TARGET_PCM_SAMPLE_RATE
+} from "../src/content/tab-audio";
+import {
+  CantoneseAnnotator,
+  JapaneseAnnotator,
+  KoreanAnnotator,
+  MandarinAnnotator,
+  resolveLanguageAnnotator,
+  TARGET_LANGUAGES
+} from "../src/core/languages";
+import {
+  BackgroundRequestSchema,
+  DEFAULT_SETTINGS,
+  TargetLanguageSchema,
+  UserSettingsSchema
+} from "../src/core/schemas";
+import {
+  annotateMandarin,
+  containsChinese,
+  formatAnnotatedPinyin
+} from "../src/core/subtitles";
+
+describe("Pluggable LanguageAnnotator architecture", () => {
+  it("exposes all four target languages and resolves annotators by code", () => {
+    expect(TARGET_LANGUAGES.map((info) => info.code)).toEqual(["zh", "ja", "ko", "yue"]);
+    expect(resolveLanguageAnnotator("zh")).toBeInstanceOf(MandarinAnnotator);
+    expect(resolveLanguageAnnotator("ja")).toBeInstanceOf(JapaneseAnnotator);
+    expect(resolveLanguageAnnotator("ko")).toBeInstanceOf(KoreanAnnotator);
+    expect(resolveLanguageAnnotator("yue")).toBeInstanceOf(CantoneseAnnotator);
+  });
+
+  it("preserves identical Mandarin behavior in MandarinAnnotator", () => {
+    const zh = resolveLanguageAnnotator("zh");
+    expect(zh.info.supportsToneColors).toBe(true);
+    expect(zh.info.supportsPinyinMode).toBe(true);
+    expect(zh.info.supportsOfflineDict).toBe(true);
+
+    const sample = "今天没时间喝手冲咖啡。";
+    expect(zh.containsTargetScript(sample)).toBe(containsChinese(sample));
+    expect(zh.containsTargetScript("hello world")).toBe(false);
+    expect(zh.annotate(sample)).toEqual(annotateMandarin(sample));
+    expect(zh.formatReading(sample)).toBe(formatAnnotatedPinyin(sample));
+  });
+
+  it("detects and tokenizes Japanese Hiragana, Katakana, and Kanji cleanly", () => {
+    const ja = resolveLanguageAnnotator("ja");
+    expect(ja.info.code).toBe("ja");
+    expect(ja.info.supportsToneColors).toBe(false);
+    expect(ja.info.supportsPinyinMode).toBe(false);
+    expect(ja.info.supportsOfflineDict).toBe(false);
+
+    expect(ja.containsTargetScript("こんにちは")).toBe(true);
+    expect(ja.containsTargetScript("コーヒー")).toBe(true);
+    expect(ja.containsTargetScript("東京")).toBe(true);
+    expect(ja.containsTargetScript("안녕하세요")).toBe(false);
+    expect(ja.containsTargetScript("Hello 123")).toBe(false);
+
+    const text = "今日は、コーヒー！";
+    const tokens = ja.annotate(text);
+    expect(tokens.map((t) => t.origin).join("")).toBe(text);
+    const targetTokens = tokens.filter((t) => t.isZh);
+    expect(targetTokens.map((t) => t.origin)).toEqual(["今", "日", "は", "コ", "ー", "ヒ", "ー"]);
+    const punctTokens = tokens.filter((t) => !t.isZh);
+    expect(punctTokens.map((t) => t.origin)).toEqual(["、", "！"]);
+    expect(ja.formatReading(text)).toBe("");
+    expect(ja.annotate("   ")).toEqual([]);
+  });
+
+  it("detects and tokenizes Korean Hangul syllables cleanly", () => {
+    const ko = resolveLanguageAnnotator("ko");
+    expect(ko.info.code).toBe("ko");
+    expect(ko.info.supportsToneColors).toBe(false);
+    expect(ko.info.supportsPinyinMode).toBe(false);
+    expect(ko.info.supportsOfflineDict).toBe(false);
+
+    expect(ko.containsTargetScript("안녕하세요")).toBe(true);
+    expect(ko.containsTargetScript("ㅋㅋㅋ")).toBe(true);
+    expect(ko.containsTargetScript("こんにちは")).toBe(false);
+    expect(ko.containsTargetScript("Hello")).toBe(false);
+
+    const text = "안녕, 세상!";
+    const tokens = ko.annotate(text);
+    expect(tokens.map((t) => t.origin).join("")).toBe(text);
+    expect(tokens.filter((t) => t.isZh).map((t) => t.origin)).toEqual(["안", "녕", "세", "상"]);
+    expect(tokens.filter((t) => !t.isZh).map((t) => t.origin)).toEqual([", ", "!"]);
+    expect(ko.formatReading(text)).toBe("");
+  });
+
+  it("detects and tokenizes Cantonese Hanzi cleanly", () => {
+    const yue = resolveLanguageAnnotator("yue");
+    expect(yue.info.code).toBe("yue");
+    expect(yue.info.supportsToneColors).toBe(false);
+    expect(yue.info.supportsPinyinMode).toBe(false);
+    expect(yue.info.supportsOfflineDict).toBe(false);
+
+    expect(yue.containsTargetScript("你食咗飯未呀")).toBe(true);
+    expect(yue.containsTargetScript("hello")).toBe(false);
+
+    const text = "你食咗飯未？";
+    const tokens = yue.annotate(text);
+    expect(tokens.map((t) => t.origin).join("")).toBe(text);
+    expect(tokens.filter((t) => t.isZh)).toHaveLength(5);
+    expect(yue.formatReading(text)).toBe("");
+  });
+});
+
+describe("TargetLanguageSchema and tab audio request schemas", () => {
+  it("defaults targetLanguage to zh in UserSettingsSchema and validates all enum codes", () => {
+    expect(DEFAULT_SETTINGS.targetLanguage).toBe("zh");
+    expect(UserSettingsSchema.parse({}).targetLanguage).toBe("zh");
+    expect(UserSettingsSchema.parse({ targetLanguage: "ja" }).targetLanguage).toBe("ja");
+    expect(TargetLanguageSchema.safeParse("ko").success).toBe(true);
+    expect(TargetLanguageSchema.safeParse("yue").success).toBe(true);
+    expect(TargetLanguageSchema.safeParse("fr").success).toBe(false);
+  });
+
+  it("validates sync_playback language default and tab_audio_control / tab_audio_pcm", () => {
+    const syncDefault = BackgroundRequestSchema.parse({
+      type: "sync_playback",
+      episodeKey: "/watch?v=abc",
+      videoUrl: "https://example.com/v.mp4",
+      currentTime: 10,
+      duration: 120,
+      pageOrigin: "https://example.com"
+    });
+    expect(syncDefault.type).toBe("sync_playback");
+    if (syncDefault.type === "sync_playback") {
+      expect(syncDefault.language).toBe("zh");
+    }
+
+    const ctrl = BackgroundRequestSchema.parse({
+      type: "tab_audio_control",
+      active: true,
+      language: "ja"
+    });
+    expect(ctrl).toEqual({ type: "tab_audio_control", active: true, language: "ja" });
+
+    const ctrlDefault = BackgroundRequestSchema.parse({
+      type: "tab_audio_control",
+      active: false
+    });
+    expect(ctrlDefault).toEqual({ type: "tab_audio_control", active: false, language: "zh" });
+
+    const pcm = BackgroundRequestSchema.parse({
+      type: "tab_audio_pcm",
+      pcmBase64: "AAAA"
+    });
+    expect(pcm).toEqual({ type: "tab_audio_pcm", pcmBase64: "AAAA" });
+
+    expect(
+      BackgroundRequestSchema.safeParse({ type: "tab_audio_pcm", pcmBase64: "" }).success
+    ).toBe(false);
+  });
+});
+
+describe("MandarinSubtitleOverlay multi-language rendering and Karaoke spotlight", () => {
+  it("renders Japanese cues cleanly with Karaoke spotlight and active clip context", () => {
+    const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="host"><video></video></div></body></html>`);
+    const { document } = dom.window;
+    const host = document.getElementById("host");
+    const video = document.querySelector("video");
+    if (!host || !video) {
+      throw new Error("Expected fixture elements");
+    }
+    Object.defineProperty(video, "currentTime", { value: 5.1, writable: true });
+
+    const overlay = new MandarinSubtitleOverlay();
+    overlay.mergeLookaheadCues("ep-ja", 0, 30, 30, [
+      {
+        startSec: 5.0,
+        endSec: 6.2,
+        text: "今日は元気！",
+        tokens: [
+          { text: "今日", startSec: 5.0, endSec: 5.4 },
+          { text: "は", startSec: 5.4, endSec: 5.6 },
+          { text: "元気", startSec: 5.6, endSec: 6.2 }
+        ]
+      }
+    ]);
+
+    overlay.render(
+      document,
+      video,
+      {
+        enabled: true,
+        targetLanguage: "ja",
+        mode: "pinyin_hanzi",
+        toneColors: true,
+        offsetSec: 0,
+        liveAsrEnabled: true,
+        liveAudioFallbackEnabled: false,
+        hoverPauseEnabled: true,
+        hoverDictEnabled: true,
+        karaokeEnabled: true
+      },
+      host
+    );
+
+    const overlayEl = host.querySelector<HTMLElement>("#kkx-sub-overlay");
+    expect(overlayEl?.hidden).toBe(false);
+    expect(overlayEl?.dataset["lang"]).toBe("ja");
+    expect(overlayEl?.dataset["toneColors"]).toBe("false");
+    expect(overlayEl?.dataset["mode"]).toBe("hanzi_only");
+    expect(host.querySelectorAll("ruby")).toHaveLength(0);
+
+    const tokens = host.querySelectorAll<HTMLElement>("span.kkx-sub-hz-only.kkx-zh-tok");
+    expect(tokens).toHaveLength(5);
+    expect(tokens[0]?.textContent).toBe("今");
+    expect(tokens[0]?.classList.contains("kkx-tok-active")).toBe(true);
+    expect(tokens[4]?.classList.contains("kkx-tok-active")).toBe(false);
+
+    overlay.updateKaraokeHighlight(5.95, 0, true);
+    expect(tokens[0]?.classList.contains("kkx-tok-spoken")).toBe(true);
+    expect(tokens[1]?.classList.contains("kkx-tok-spoken")).toBe(true);
+    expect(tokens[4]?.classList.contains("kkx-tok-active")).toBe(true);
+
+    const clip = overlay.getActiveClipContext(video);
+    expect(clip).toEqual({
+      zhText: "今日は元気！",
+      pinyin: "",
+      enText: "",
+      startSec: 5.0,
+      endSec: 6.2
+    });
+  });
+
+  it("renders Korean cues cleanly with Karaoke spotlight", () => {
+    const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="host"><video></video></div></body></html>`);
+    const { document } = dom.window;
+    const host = document.getElementById("host");
+    const video = document.querySelector("video");
+    if (!host || !video) {
+      throw new Error("Expected fixture elements");
+    }
+    Object.defineProperty(video, "currentTime", { value: 2.1, writable: true });
+
+    const overlay = new MandarinSubtitleOverlay();
+    overlay.mergeLookaheadCues("ep-ko", 0, 20, 20, [
+      {
+        startSec: 2.0,
+        endSec: 3.0,
+        text: "안녕 세상",
+        tokens: [
+          { text: "안녕", startSec: 2.0, endSec: 2.4 },
+          { text: "세상", startSec: 2.5, endSec: 3.0 }
+        ]
+      }
+    ]);
+
+    overlay.render(
+      document,
+      video,
+      {
+        enabled: true,
+        targetLanguage: "ko",
+        mode: "pinyin_only",
+        toneColors: true,
+        offsetSec: 0,
+        liveAsrEnabled: true,
+        liveAudioFallbackEnabled: false,
+        hoverPauseEnabled: true,
+        hoverDictEnabled: false,
+        karaokeEnabled: true
+      },
+      host
+    );
+
+    const overlayEl = host.querySelector<HTMLElement>("#kkx-sub-overlay");
+    expect(overlayEl?.dataset["lang"]).toBe("ko");
+    expect(host.querySelectorAll("ruby")).toHaveLength(0);
+
+    const tokens = host.querySelectorAll<HTMLElement>("span.kkx-sub-hz-only.kkx-zh-tok");
+    expect(tokens).toHaveLength(4);
+    expect(tokens.item(0)?.textContent).toBe("안");
+    expect(tokens.item(0)?.classList.contains("kkx-tok-active")).toBe(true);
+
+    overlay.updateKaraokeHighlight(2.8, 0, true);
+    expect(tokens.item(0)?.classList.contains("kkx-tok-spoken")).toBe(true);
+    expect(tokens.item(3)?.classList.contains("kkx-tok-active")).toBe(true);
+  });
+});
+
+describe("TabAudioStreamer PCM downsampling and graceful DRM fallback", () => {
+  it("downsamples 48kHz Float32 audio cleanly to 16kHz Int16 PCM with clamping", () => {
+    const input = new Float32Array(4800);
+    input.fill(0.5);
+    const pcm = downsampleFloat32ToInt16Pcm(input, 48_000, TARGET_PCM_SAMPLE_RATE);
+    expect(pcm.length).toBe(1600);
+    expect(pcm[0]).toBe(Math.round(0.5 * 0x7fff));
+    expect(pcm[1599]).toBe(Math.round(0.5 * 0x7fff));
+
+    const extremes = new Float32Array([-2.0, -1.0, 0.0, 1.0, 2.5, Number.NaN]);
+    const direct = downsampleFloat32ToInt16Pcm(extremes, 16_000, 16_000);
+    expect(Array.from(direct)).toEqual([-32768, -32768, 0, 32767, 32767, 0]);
+
+    expect(downsampleFloat32ToInt16Pcm(new Float32Array(0), 48_000).length).toBe(0);
+    expect(downsampleFloat32ToInt16Pcm(input, 0).length).toBe(0);
+  });
+
+  it("encodes Int16 PCM little-endian bytes to base64 accurately", () => {
+    const pcm = new Int16Array([0, 1, -1, 32767, -32768]);
+    const b64 = encodeInt16PcmToBase64(pcm);
+    const decoded = Buffer.from(b64, "base64");
+    expect(decoded.byteLength).toBe(pcm.length * 2);
+    for (let i = 0; i < pcm.length; i += 1) {
+      expect(decoded.readInt16LE(i * 2)).toBe(pcm[i]);
+    }
+  });
+
+  it("satisfies output length and range invariants across arbitrary sample rates", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 8_000, max: 96_000 }),
+        fc.array(fc.float({ min: -2, max: 2, noNaN: true }), { minLength: 16, maxLength: 512 }),
+        (sampleRate, samples) => {
+          const input = Float32Array.from(samples);
+          const out = downsampleFloat32ToInt16Pcm(input, sampleRate, TARGET_PCM_SAMPLE_RATE);
+          const expectedLen =
+            sampleRate === TARGET_PCM_SAMPLE_RATE
+              ? input.length
+              : Math.floor(input.length / (sampleRate / TARGET_PCM_SAMPLE_RATE));
+          expect(out.length).toBe(expectedLen);
+          for (let i = 0; i < out.length; i += 1) {
+            const val = out[i] ?? 0;
+            expect(val).toBeGreaterThanOrEqual(-32768);
+            expect(val).toBeLessThanOrEqual(32767);
+          }
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it("fails gracefully on DRM-protected or unsupported video elements without throwing", () => {
+    const dom = new JSDOM(`<!DOCTYPE html><html><body><video></video></body></html>`);
+    const video = dom.window.document.querySelector("video");
+    if (!video) {
+      throw new Error("Expected video element");
+    }
+
+    const streamer = new TabAudioStreamer();
+    const noApiRes = streamer.start(video, { onPcmFrame: () => undefined });
+    expect(noApiRes.ok).toBe(false);
+    expect(streamer.isActive()).toBe(false);
+
+    Object.defineProperty(video, "mediaKeys", { value: {}, configurable: true });
+    const drmRes = streamer.start(video, { onPcmFrame: () => undefined });
+    expect(drmRes.ok).toBe(false);
+    if (!drmRes.ok) {
+      expect(drmRes.reason).toContain("DRM");
+    }
+    expect(streamer.isActive()).toBe(false);
+  });
+});
