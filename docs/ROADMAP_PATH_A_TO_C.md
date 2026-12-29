@@ -28,7 +28,12 @@ Eliminate installation friction ("open terminal + install ffmpeg + load develope
 - [ ] **1-Click Store Listings (Human Maintainer Sign-Off):**
   - Publish signed Firefox Add-on on **Mozilla Add-ons (AMO)** (using `release/pinyin-stream-firefox.xpi` + `release/pinyin-stream-source.zip` + `docs/STORE_LISTING.md`).
   - Publish on **Chrome Web Store** (using `release/pinyin-stream-chrome.zip` + `docs/STORE_LISTING.md`).
-- [ ] **Optional Native Desktop Tray Installer (v2.3+):** Single-file PyInstaller / Tauri / Rust tray binary for non-technical users who never want to open a terminal even once.
+- [x] **Native Desktop Tray Installer (`v3.0`, `desktop-app/`):** Pure Rust + Tauri v2 companion tray app with 4-step live guided onboarding wizard, styled macOS drag-and-drop `.dmg`, Windows NSIS `.exe`, and Linux `.AppImage`/`.deb` release automation.
+- [ ] **Universal Custom Player Hardening (`v3.2.0` — Queued Next):**
+  - **Embedded `<iframe>` players (`allFrames: true`):** Pass `allFrames: true` in `scripting.insertCSS` / `scripting.executeScript` and route diagnostics from the active video frame so embedded iframe players work automatically on custom sites.
+  - **Sticky per-origin opt-in (`scripting.registerContentScripts`):** Persist user-approved custom origins across reloads and future visits (with an optional "Disable on This Site" unregister toggle — strictly per-origin, zero `<all_urls>`).
+  - **Shadow DOM `<video>` traversal & standard custom player captions:** Traverse open `shadowRoot` trees inside `GenericSiteAdapter.findVideo()` and read custom DOM caption overlays (`.vjs-text-track-display`, `.jw-captions`, `.plyr__captions`, `.art-subtitle`).
+- [ ] **Landing Page & Demo Video Redesign (Pinned for Later):** Refresh `docs/index.html` and launch demo video visual craft separately before major marketing push.
 
 #### A3. Distribution & Trust Hygiene
 - [x] 3-OS GitHub Actions CI (`ubuntu-latest`, `macos-latest`, `windows-latest`) on public repo (`$0`).
@@ -55,12 +60,8 @@ Once Path A store listings are live, extract Mandarin-specific annotation & dict
 | **Cantonese (`yue`)** | `yue` | PyCantonese / ToJyutping (tone-colored Jyutping) | CC-Canto (`50k+` entries) | 6–12 Hanzi (14 cap) |
 
 ### Path C Execution Milestones
-1. **Language Pack Interface (`v3.0-alpha`):**
-   - Extension: `LanguageAnnotator` interface in `src/core/languages/types.ts` (tokenization, ruby text, tone/accent styling, script detection).
-   - Sidecar: `DictionaryProvider` + `language` field on `SyncPlaybackCommand` (`"auto" | "zh" | "ja" | "ko" | "yue"`).
-2. **Japanese Pack (`v3.0` — Highest Community Demand):**
-   - Anime, J-drama, and Japanese YouTube immersion with `0ms` VOD Lookahead + Furigana ruby + offline JMdict hover-to-define + 1-key Anki mining.
-3. **Korean & Cantonese Packs (`v3.1`):**
-   - K-drama + Korean YouTube + Hong Kong cinema / Cantonese YouTube.
-4. **Cross-Platform Browser-Tab Audio Streaming (`v3.2`):**
-   - Stream `16kHz` PCM frames from a single browser tab over WebSocket into `Streaming Zipformer` for DRM streams without native subtitles on Windows, macOS, and Linux alike (eliminating OS-specific loopback drivers).
+1. [x] **Language Pack Interface (`v2.3`):** `LanguageAnnotator` contract (`src/core/languages/`), `GET /languages`, and language-scoped lookahead cache.
+2. [x] **Full Japanese Pack (`v3.0` → `v3.1` SOTA):** Offline `fugashi` (MeCab) + `unidic-lite` Furigana `<ruby>`, deep verb/adjective lemmatization, `JMdict` (`449k` entries, JLPT N5–N1 badges) — verified `100.0%` on 23-case drama/anime benchmark at `0.977ms` p99.
+3. [x] **Full Korean Pack (`v3.0` → `v3.1` SOTA):** Offline `kiwipiepy` (C++ Kiwi) irregular-verb lemmatization + glossary support, official Revised Romanization with liaison/assimilation, `KengDic` (`106k` entries, TOPIK 1–6 badges) — verified `100.0%` on 22-case K-drama benchmark at `0.646ms` p99.
+4. [x] **Cross-Platform Browser-Tab Audio Streaming (`v2.3`):** `16kHz` PCM streaming over WebSocket per tab across Windows, macOS, and Linux.
+5. [ ] **Cantonese Pack (`v3.3`):** Offline Jyutping ruby + `CC-Canto` hover dictionary (`SenseVoiceSmall` `yue` already wired).
